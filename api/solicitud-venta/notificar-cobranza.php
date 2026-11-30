@@ -8,6 +8,7 @@ header('X-Content-Type-Options: nosniff');
 
 require_once __DIR__ . '/autorizacion.php';
 require_once __DIR__ . '/notificaciones.php';
+require_once __DIR__ . '/importes-venta.php';
 require_once __DIR__ . '/sharepoint-grupos.php';
 require_once __DIR__ . '/notificaciones-flujo.php';
 
@@ -80,6 +81,7 @@ try {
         'vendedorCorreo' => $vendedorCorreo,
         'tipoVenta' => $tipoVenta,
         'precio' => $precioTexto,
+        ...svImportesVentaCorreo($principal),
         'componentes' => (string) $componentes,
         'fecha' => $fecha,
         'reviewUrl' => $reviewUrl,
@@ -217,6 +219,8 @@ function ncbPlantillaCobranza(array $datos): string
     $vendedorCorreo = $h($datos['vendedorCorreo'] ?? '');
     $tipoVenta = $h($datos['tipoVenta'] ?? '');
     $precio = $h($datos['precio'] ?? '');
+    $precioLista = $h($datos['precioLista'] ?? 'No disponible');
+    $valorTotalConIntereses = $h($datos['valorTotalConIntereses'] ?? 'No disponible');
     $componentes = $h($datos['componentes'] ?? '');
     $fecha = $h($datos['fecha'] ?? '');
     $reviewUrl = $h($datos['reviewUrl'] ?? '');
@@ -239,7 +243,9 @@ function ncbPlantillaCobranza(array $datos): string
         . '<tr><td style="font-weight:700;border-bottom:1px solid #eee7e1">Cliente</td><td style="border-bottom:1px solid #eee7e1">' . $cliente . '</td></tr>'
         . '<tr><td style="font-weight:700;border-bottom:1px solid #eee7e1">Vendedor</td><td style="border-bottom:1px solid #eee7e1">' . $vendedorDetalle . '</td></tr>'
         . '<tr><td style="font-weight:700;border-bottom:1px solid #eee7e1">Tipo de venta</td><td style="border-bottom:1px solid #eee7e1">' . $tipoVenta . '</td></tr>'
-        . '<tr><td style="font-weight:700;border-bottom:1px solid #eee7e1">Precio total</td><td style="border-bottom:1px solid #eee7e1">' . $precio . '</td></tr>'
+        . '<tr><td style="font-weight:700;border-bottom:1px solid #eee7e1">Precio de venta</td><td style="border-bottom:1px solid #eee7e1">' . $precio . '</td></tr>'
+        . '<tr><td style="font-weight:700;border-bottom:1px solid #eee7e1">Precio de lista</td><td style="border-bottom:1px solid #eee7e1">' . $precioLista . '</td></tr>'
+        . '<tr><td style="font-weight:700;border-bottom:1px solid #eee7e1">Valor total con intereses</td><td style="border-bottom:1px solid #eee7e1">' . $valorTotalConIntereses . '</td></tr>'
         . '<tr><td style="font-weight:700;border-bottom:1px solid #eee7e1">Componentes</td><td style="border-bottom:1px solid #eee7e1">' . $componentes . '</td></tr>'
         . '<tr><td style="font-weight:700">Fecha de solicitud</td><td>' . $fecha . '</td></tr>'
         . '</table>'

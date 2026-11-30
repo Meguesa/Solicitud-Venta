@@ -1,0 +1,243 @@
+'use strict';
+const fs=require('node:fs'),os=require('node:os'),path=require('node:path'),assert=require('node:assert/strict');
+const {spawn}=require('node:child_process');
+const {chromium}=require('playwright');
+const root=fs.mkdtempSync(path.join(os.tmpdir(),'sv-qa-integral-'));
+const doc=path.join(root,'web'), db=path.join(root,'fixture.json');
+const api=path.join(doc,'api','solicitud-venta-qa');
+const folio='SV-2026-000001',base='http://127.0.0.1:18742';
+const version='enganche-2026-11-30-v1';
+let count=0,server,browser,phpLogs='';
+const failures=[];
+const pass=x=>{count++;console.log('PASS INTEGRAL | '+x)};
+async function runCase(label,fn){
+  try {await fn();pass(label);}
+  catch(e){failures.push({caso:label,error:String(e?.message||e)});console.error('FAIL INTEGRAL | '+label+' | '+(e.stack||e));console.error('PHP local (últimas líneas): '+phpLogs.split('\n').slice(-16).join('\n'));}
+  finally {if(browser)await Promise.all(browser.contexts().map(c=>c.close().catch(()=>{})));}
+}
+const read=()=>JSON.parse(fs.readFileSync(db,'utf8'));
+const save=s=>fs.writeFileSync(db,JSON.stringify(s));
+const file=(s,n)=>JSON.parse(Buffer.from(s.files[folio][n],'base64').toString());
+const wait=ms=>new Promise(r=>setTimeout(r,ms));
+function fixture(tipo,operacion,pago,opts={}){
+  const credito=pago==='CREDITO',enganche=credito?20000:100000;
+  const main={Title:folio,field_1:'BORRADOR',field_2:'2026-11-30',Vendedor_Correo:'vendedor@example.invalid',Vendedor_Nombre:'Vendedor ficticio',Solicitud_Grupo:folio,Componente_Numero:1,Componente_Total:opts.multi?2:1,Es_Principal:true,Tipo_Componente:tipo,Tipo_Solicitud:tipo,field_47:operacion,field_48:tipo+' '+operacion,field_6:'RFC-FICTICIO',field_8:'CLIENTE QA',field_9:'FICTICIO',field_18:'APODACA',field_62:pago,field_63:100000,field_64:enganche,field_65:100000-enganche,field_69:'TRANSFERENCIA',field_76:credito?100000:null,field_82:credito?(opts.anual?102000:96000):null,field_81:opts.anual?2:0,field_78:credito?80000:0,field_66:24,field_67:4000,field_103:'PENDIENTE',field_102:'PENDIENTE',Precio_Base_Componente:opts.multi?60000:100000,Monto_Componente:opts.multi?60000:100000};
+  const items={'1':{id:'1',fields:main}};
+  if(opts.multi)items['2']={id:'2',fields:{...main,Title:folio+'-02',Componente_Numero:2,Es_Principal:false,Tipo_Componente:'NICHO',Tipo_Solicitud:'NICHO',Precio_Base_Componente:40000,Monto_Componente:40000}};
+  save({items,files:{}});
+}
+async function post(endpoint,body,actor='vendedor'){
+  const res=await fetch(base+'/api/solicitud-venta-qa/'+endpoint,{method:'POST',headers:{'Content-Type':'application/json','X-QA-Actor':actor},body:JSON.stringify(body)});
+  const raw=await res.text();
+  let data;try{data=JSON.parse(raw)}catch{throw Error(endpoint+' HTTP '+res.status+' '+raw.slice(0,500))}
+  return {status:res.status,...data};
+}
+async function ok(endpoint,body,actor){let r=await post(endpoint,body,actor);assert.equal(r.ok,true,endpoint+' '+JSON.stringify(r));return r}
+async function no(endpoint,body,code,actor){let r=await post(endpoint,body,actor);assert.equal(r.error,code,endpoint+' '+JSON.stringify(r));assert.equal(r.ok,false);return r}
+async function upload(tipo,signature,{acepta=true,versionEnvio=version,actor='vendedor',mime='image/png'}={}) {
+  const fd=new FormData();fd.append('folio',folio);fd.append('tipoDocumento',tipo);
+  fd.append('aceptaCondicionesEnganche',String(acepta));fd.append('condicionesEngancheVersion',versionEnvio);
+  fd.append('archivo',new Blob([Buffer.from(signature.split(',')[1],'base64')],{type:mime}),'firma-qa.png');
+  const res=await fetch(base+'/api/solicitud-venta-qa/archivos.php',{method:'POST',headers:{'X-QA-Actor':actor},body:fd});
+  const raw=await res.text();let result;try{result=JSON.parse(raw)}catch{throw Error('archivos.php HTTP '+res.status+' '+raw.slice(0,800))}
+  return {status:res.status,...result};
+}
+async function approveWorkflow(){
+  checkState('PENDIENTE VOBO');
+  await no('vobo.php?etapa=comercial',{accion:'aprobar',folio},'VOBO_FORBIDDEN','vendedor');
+  await no('vobo.php?etapa=cobranza',{accion:'aprobar',folio},'COBRANZA_FORBIDDEN','comercial');
+  const comercial=await ok('vobo.php?etapa=comercial',{accion:'aprobar',folio},'comercial');
+  assert.equal(comercial.estatus,'PENDIENTE COBRANZA');checkState('PENDIENTE COBRANZA');
+  await no('vobo.php?etapa=comercial',{accion:'aprobar',folio},'INVALID_STATUS','comercial');
+  const cobranza=await ok('vobo.php?etapa=cobranza',{accion:'aprobar',folio},'cobranza');
+  assert.equal(cobranza.estatus,'APROBADA');checkState('APROBADA');
+  assert.equal(read().items['1'].fields.VoBo_Estatus,'APROBADO');
+  assert.equal(read().items['1'].fields.Cobranza_Estatus,'APROBADO');
+}
+function checkState(status){for(const row of Object.values(read().items))assert.equal(row.fields.field_1,status)}
+function authCheck(){const s=read(),a=file(s,'_AUTORIZACION_VENDEDOR.json');assert.equal(a.correo,'vendedor@example.invalid');assert.equal(a.folio,folio);assert.equal(a.usuarioId,'oid-vendedor');assert.match(a.documentoSha256,/^[a-f0-9]{64}$/);assert.equal(s.items['1'].fields.field_103,'FIRMADO');assert(!s.files[folio]['FIRMA_VENDEDOR.png'])}
+function tokenOf(r){const u=new URL(r.firmaUrl);assert.equal(u.pathname,'/firma-qa/');return u.searchParams.get('token')}
+async function remoteStart(){await ok('preparar-firma-remota.php',{folio});const r=await ok('iniciar-firma-remota.php',{folio,detalleSolicitud:[{titulo:'Cliente',campos:[{etiqueta:'Municipio',valor:'APODACA',tipo:'texto'}]}]});checkState('PENDIENTE FIRMA');authCheck();return tokenOf(r)}
+async function signPage(token,opts={}){
+ const ctx=await browser.newContext({viewport:opts.mobile?{width:390,height:844}:{width:1280,height:900},isMobile:!!opts.mobile,hasTouch:!!opts.mobile});
+ // Bloqueo de red a cualquier destino fuera del servidor local de pruebas.
+ await ctx.route('**/*',route=>route.request().url().startsWith(base+'/')?route.continue():route.abort());
+ const page=await ctx.newPage();
+ const errors=[];page.on('pageerror',e=>errors.push(e.stack||e.message));
+ await page.goto(base+'/firma-qa/?token='+encodeURIComponent(token));
+ await page.locator('#signatureContent').waitFor({state:'visible',timeout:10000});
+ assert.match(await page.locator('#condicionesEngancheTexto').textContent(),/no reembolsable/);
+ if(opts.credito){assert.match(await page.locator('#precioLista').textContent(),/100,000/);assert.match(await page.locator('#valorTotalConIntereses').textContent(),opts.anual?/122,000/:/116,000/);}
+ else {assert(await page.locator('#precioListaWrap').evaluate(x=>x.hidden));}
+ await page.locator('#btnFirmar').click();
+ assert.match(await page.locator('#formMessage').textContent(),/Aviso de Privacidad/);
+ await page.locator('#consentimiento').check();
+ await page.locator('#btnFirmar').click();
+ assert.match(await page.locator('#formMessage').textContent(),/condiciones del enganche/);
+ await page.locator('#aceptaCondicionesEnganche').check();
+ await page.locator('#btnFirmar').click();
+ assert.match(await page.locator('#formMessage').textContent(),/Firma dentro/);
+ const canvas=page.locator('#firmaCanvas');await canvas.scrollIntoViewIfNeeded();
+ const box=await canvas.boundingBox();assert(box&&box.width>50);
+ await page.mouse.move(box.x+15,box.y+20);await page.mouse.down();
+ for(let i=1;i<=30;i++)await page.mouse.move(box.x+15+i*2,box.y+20+(i%7)*5);
+ await page.mouse.up();
+ await page.locator('#btnFirmar').click();
+ await page.locator('#signedPanel').waitFor({state:'visible',timeout:10000});
+ assert.equal(errors.length,0,errors.join('\n'));
+ checkState('PENDIENTE VOBO');const s=read(),e=file(s,'_CONDICIONES_ENGANCHE.json');
+ assert.equal(e.version,version);assert.equal(e.metodo,'REMOTA');assert.equal(s.items['1'].fields.field_102,'FIRMADO');
+ assert.equal(file(s,'_FIRMA_REMOTA.json').firmado,true);
+ assert(s.files[folio]['_CONSENTIMIENTO_PRIVACIDAD.json']);
+ const sig='data:image/png;base64,'+s.files[folio]['FIRMA_CLIENTE.png'];
+ await no('firma-remota-publica.php',{accion:'firmar',token,consentimiento:true,firmaDataUrl:sig,aceptaCondicionesEnganche:true,condicionesEngancheVersion:version},'ALREADY_SIGNED');
+ await ctx.close();return sig;
+}
+async function main(){
+ fs.cpSync('_deploy_qa',doc,{recursive:true});
+ // Solo modificar una copia temporal, fuera del directorio publicable.
+ fs.copyFileSync('tests/qa/graph_simulado.php',path.join(api,'_common.php'));
+ fs.writeFileSync(path.join(api,'notificaciones-flujo.php'),"<?php function svNotificarEntradaVoboComercial(...$args): array { return ['enviado'=>false,'destinatarios'=>[],'grupo'=>'CORREO_SIMULADO']; }");
+ const pl=path.join(api,'pdf-final-lib.php');let pdf=fs.readFileSync(pl,'utf8');
+ pdf=pdf.replace(/function svPdfCurlRaw\(string \$url, array \$headers\): array\s*\{/, 'function svPdfCurlRaw(string $url, array $headers): array { return qaPdfCurlRaw($url, $headers);');
+ assert(pdf.includes('return qaPdfCurlRaw('));fs.writeFileSync(pl,pdf);
+ const fileEndpoint=path.join(api,'archivos.php');
+ let uploadCode=fs.readFileSync(fileEndpoint,'utf8');
+ const fakeConfig=path.join(root,'fixture-config.php');fs.writeFileSync(fakeConfig,'<?php return [];');
+ const originalConfig="$configPath = '/home/juanpab1/portal-config/solicitud-venta-qa.php';";
+ assert(uploadCode.includes(originalConfig),'Ruta de configuración de QA no encontrada');
+ uploadCode=uploadCode.replace(originalConfig,'$configPath = '+JSON.stringify(fakeConfig)+';');
+ const curlHeader=/function ejecutarCurlRaw\(string \$url, string \$method, array \$headers, \?string \$body = null, int \$timeout = 15\): array\s*\{/;
+ assert(curlHeader.test(uploadCode),'No se localizó el transporte real de archivos.php');
+ uploadCode=uploadCode.replace(curlHeader,m=>m+' return qaArchivosCurlRaw($url,$method,$headers,$body);');
+ assert(uploadCode.includes('return qaArchivosCurlRaw('));fs.writeFileSync(fileEndpoint,uploadCode);
+ fs.writeFileSync(path.join(api,'autorizacion.php'),"<?php require_once __DIR__.'/_common.php'; function svSolicitudRequireAuthentication(): void {} function svSolicitudUsuario(): array {$a=$_SERVER['HTTP_X_QA_ACTOR']??'vendedor'; return ['id'=>'oid-'.$a,'email'=>$a.'@example.invalid','name'=>'Usuario ficticio '.$a];} function svQaAllowedEmail(string $email): bool {return str_ends_with($email,'@example.invalid');} function svSolicitudEstaAutenticado(): bool {return ($_SERVER['HTTP_X_QA_ACTOR']??'vendedor')!=='sin-sesion';} function svSolicitudCanVobo(): bool {return ($_SERVER['HTTP_X_QA_ACTOR']??'vendedor')==='comercial';} function svSolicitudCanCobranzaVobo(): bool {return ($_SERVER['HTTP_X_QA_ACTOR']??'vendedor')==='cobranza';} function svSolicitudVoboRole(): string {return 'COMERCIAL';}");
+ fixture('SERVICIO','PREVISION','CREDITO');
+ server=spawn('php',['-S','127.0.0.1:18742','-t',doc],{env:{...process.env,QA_FIXTURE_JSON:db},stdio:['ignore','ignore','pipe']});
+ server.stderr.on('data',x=>{phpLogs=(phpLogs+x).slice(-18000)});
+ for(let i=0;i<50;i++){try{await fetch(base+'/firma-qa/index.html');break}catch{await wait(100)}}
+ browser=await chromium.launch({headless:true});
+ // Render real de la página de captura con sesión ficticia, sin llamadas externas.
+ await runCase('Formulario real y corrida mensual/anual en DOM',async()=>{
+ const ctx=await browser.newContext({viewport:{width:1280,height:900}});
+ await ctx.route('**/*',route=>{
+   const url=route.request().url();
+   if(!url.startsWith(base+'/'))return route.abort();
+   // No acceder a Graph desde el formulario en estas comprobaciones.
+   if(url.includes('/api/'))return route.fulfill({status:200,contentType:'application/json',body:'{"ok":true,"items":[],"solicitudes":[]}'});
+   return route.continue();
+ });
+ const page=await ctx.newPage();
+ const jsErrors=[];page.on('pageerror',e=>jsErrors.push(e.stack||e.message));
+ await page.goto(base+'/solicitud-venta-qa/');
+ await page.locator('#firmasSection').waitFor({state:'attached',timeout:10000});
+ await page.locator('#financiamientoIntegrado').waitFor({state:'attached',timeout:10000});
+ await page.locator('#wizardHeader').waitFor({state:'attached',timeout:10000});
+ await page.locator('#wizardNav').waitFor({state:'attached',timeout:10000});
+ await page.locator('#modalidadFirma').waitFor({state:'attached',timeout:10000});
+ await page.locator('#consentimientoPrivacidadPresencial').waitFor({state:'attached',timeout:10000});
+ await page.waitForTimeout(3250);
+ assert.equal(jsErrors.length,0,jsErrors.join('\n'));
+ assert(await page.locator('#solicitudForm').evaluate(form => ['firmasSection','componentesSection','documentosSection'].every(id=>document.getElementById(id)?.parentElement===form)), 'Las secciones de captura deben seguir perteneciendo directamente al formulario.');
+ for(const id of ['clienteCiudad','laboralCiudad','clienteDomicilioAnterior','clienteAntiguedadDomicilioAnterior','firmaVendedor'])assert.equal(await page.locator('#'+id).count(),0,id);
+ assert.equal(await page.locator('#clienteMunicipio').count(),1);assert.equal(await page.locator('#laboralMunicipio').count(),1);
+ assert.match(await page.locator('#autorizacionVendedorIdentidad').textContent(),/vendedor@example.invalid/);
+ assert.equal(await page.locator('#btnVolverMisSolicitudes').count(),1);
+ assert.equal(await page.locator('#btnRegresarInicioSolicitud').count(),0,'No duplicar navegación a Mis solicitudes');
+ await page.evaluate(()=>{
+   const put=(id,v)=>{document.getElementById(id).value=v};
+   put('formaPago','CREDITO');put('precioTotal','100000');put('enganche','20000');
+   for(const [id,v] of Object.entries({financiamientoIntegrado:'CALCULADO',financiamientoTotalBase:'100000',financiamientoEngancheBase:'20000',financiamientoPdfNombre:'CORRIDA_QA.pdf',financiamientoMesesBase:'24',financiamientoImporteMensualBase:'4000',financiamientoMontoFinanciarBase:'80000',financiamientoPrecioListaBase:'100000',financiamientoTotalPagarBase:'96000',financiamientoFechaBase:'2026-12-01',financiamientoTasaBase:'12',financiamientoPagosAnualesBase:'0'}))put(id,v);
+   window.solicitudFinanciamientoIntegracion.actualizarEstado();
+ });
+ const summary=page.locator('#financiamientoIntegracionSummary');
+ assert.match(await summary.textContent(),/Precio de lista/);assert.match(await summary.textContent(),/100,000/);assert.match(await summary.textContent(),/116,000/);
+ await page.evaluate(()=>{document.getElementById('financiamientoTotalPagarBase').value='102000';document.getElementById('financiamientoPagosAnualesBase').value='2';document.getElementById('financiamientoImporteAnualidadBase').value='3000';window.solicitudFinanciamientoIntegracion.actualizarEstado()});
+ assert.match(await summary.textContent(),/122,000/);assert.match(await summary.textContent(),/Anualidad/);
+ assert.equal(jsErrors.length,0,jsErrors.join('\n'));
+ });
+ // PNG de prueba autónomo: las pruebas presenciales y negativas no dependen de que
+ // la firma remota anterior termine. Nunca se utiliza una firma de un cliente real.
+ const sigPage=await browser.newPage();
+ const firma=await sigPage.evaluate(()=>{const c=document.createElement('canvas');c.width=640;c.height=210;const x=c.getContext('2d');x.fillStyle='#fff';x.fillRect(0,0,640,210);x.strokeStyle='#111';x.lineWidth=3;x.beginPath();x.moveTo(25,90);for(let i=1;i<140;i++)x.lineTo(25+i*4,90+Math.sin(i/6)*45+Math.cos(i/3)*12);x.stroke();return c.toDataURL('image/png');});
+ await sigPage.close();assert(Buffer.from(firma.split(',')[1],'base64').length>500);
+ // 3 tipos x 2 operaciones x 2 pagos: endpoint real de inicio y pantalla real de firma.
+ for(const tipo of ['SERVICIO','LOTE','NICHO'])for(const operacion of ['PREVISION','USO INMEDIATO'])for(const pago of ['CONTADO','CREDITO']){
+   const credito=pago==='CREDITO',anual=credito&&tipo==='NICHO',multi=tipo==='LOTE';
+   await runCase('Firma remota real + API + Graph simulado: '+tipo+' / '+operacion+' / '+pago+(multi?' / múltiple':'')+(anual?' / anualidades':''),async()=>{
+     fixture(tipo,operacion,pago,{anual,multi});
+     const token=await remoteStart();
+     const snap=await ok('firma-remota-publica.php',{accion:'cargar',token});
+     assert.equal(snap.snapshot.componentes.length,multi?2:1);assert.equal(snap.snapshot.venta.valorTotalConIntereses,credito?(anual?122000:116000):100000);
+     await signPage(token,{credito,anual,mobile:operacion==='USO INMEDIATO'});
+     await approveWorkflow();
+   });
+ }
+ // API real: errores de autorización, vínculo, expiración, versión y evidencia.
+ await runCase('Rechazar vendedor ajeno y sesión ausente',async()=>{
+   fixture('SERVICIO','PREVISION','CREDITO');await no('iniciar-firma-remota.php',{folio},'DRAFT_FORBIDDEN','otro');await no('iniciar-firma-remota.php',{folio},'SESSION_REQUIRED','sin-sesion');checkState('BORRADOR');
+ });
+ await runCase('Rechazar grupo incompleto',async()=>{
+   fixture('SERVICIO','PREVISION','CREDITO',{multi:true});let s=read();delete s.items['2'];save(s);await no('iniciar-firma-remota.php',{folio},'COMPONENT_COUNT_MISMATCH');checkState('BORRADOR');
+ });
+ await runCase('Rechazar token incorrecto',async()=>{
+   fixture('SERVICIO','PREVISION','CREDITO');await remoteStart();await no('firma-remota-publica.php',{accion:'cargar',token:folio+'.'+'0'.repeat(64)},'TOKEN_FORBIDDEN');
+ });
+ const signed=(token)=>({accion:'firmar',token,consentimiento:true,firmaDataUrl:firma,aceptaCondicionesEnganche:true,condicionesEngancheVersion:version});
+ await runCase('Rechazo backend de cláusula no aceptada o versión anterior',async()=>{
+   fixture('SERVICIO','PREVISION','CREDITO');const token=await remoteStart();
+   await no('firma-remota-publica.php',{...signed(token),aceptaCondicionesEnganche:false},'ENGANCHE_CONSENT_REQUIRED');await no('firma-remota-publica.php',{...signed(token),condicionesEngancheVersion:'anterior'},'ENGANCHE_CONSENT_REQUIRED');checkState('PENDIENTE FIRMA');
+ });
+ await runCase('Rechazo de evidencia de vendedor ausente',async()=>{
+   fixture('SERVICIO','PREVISION','CREDITO');const token=await remoteStart();const s=read();delete s.files[folio]['_AUTORIZACION_VENDEDOR.json'];save(s);await no('firma-remota-publica.php',signed(token),'SELLER_SIGNATURE_REQUIRED');checkState('PENDIENTE FIRMA');
+ });
+ await runCase('Rechazar enlace expirado',async()=>{
+   fixture('SERVICIO','PREVISION','CREDITO');const token=await remoteStart();const s=read();const state=file(s,'_FIRMA_REMOTA.json');state.expiraUtc='2000-01-01T00:00:00Z';s.files[folio]['_FIRMA_REMOTA.json']=Buffer.from(JSON.stringify(state)).toString('base64');save(s);await no('firma-remota-publica.php',{accion:'cargar',token},'TOKEN_EXPIRED');
+ });
+ await runCase('Rechazar snapshot alterado',async()=>{
+   fixture('SERVICIO','PREVISION','CREDITO');const token=await remoteStart();const s=read();const state=file(s,'_FIRMA_REMOTA.json');state.snapshot.venta.precioTotal=1;s.files[folio]['_FIRMA_REMOTA.json']=Buffer.from(JSON.stringify(state)).toString('base64');save(s);await no('firma-remota-publica.php',{accion:'cargar',token},'SNAPSHOT_INVALID');
+ });
+ // Probar los controles antes de aceptar una firma presencial.
+ await runCase('Carga presencial multipart: consentimiento, usuario y formato',async()=>{
+   fixture('SERVICIO','PREVISION','CREDITO');
+   assert.equal((await upload('FIRMA_CLIENTE',firma,{acepta:false})).error,'ENGANCHE_CONSENT_REQUIRED');
+   assert.equal((await upload('FIRMA_CLIENTE',firma,{versionEnvio:'antigua'})).error,'ENGANCHE_CONSENT_REQUIRED');
+   assert.equal((await upload('FIRMA_VENDEDOR',firma)).error,'SELLER_ELECTRONIC_AUTHORIZATION');
+   const ajeno=await upload('FIRMA_CLIENTE',firma,{actor:'otro'});assert.equal(ajeno.ok,false);
+   const pdfFalso='data:application/pdf;base64,'+Buffer.from('%PDF-1.4\n'+'0'.repeat(600)+'\n%%EOF').toString('base64');
+   assert.equal((await upload('FIRMA_CLIENTE',pdfFalso,{mime:'application/pdf'})).error,'INVALID_SIGNATURE');
+   assert.equal(read().items['1'].fields.field_102,'PENDIENTE');assert(!read().files[folio]);checkState('BORRADOR');
+ });
+ await runCase('Rechazar firma marcada sin evidencia o con evidencia alterada',async()=>{
+   fixture('SERVICIO','PREVISION','CREDITO');let s=read();s.items['1'].fields.field_102='FIRMADO';s.files[folio]={'FIRMA_CLIENTE.png':firma.split(',')[1]};save(s);
+   await no('validar.php',{folio},'ENGANCHE_CONSENT_REQUIRED');checkState('BORRADOR');
+   const uploadOk=await upload('FIRMA_CLIENTE',firma);assert.equal(uploadOk.ok,true,JSON.stringify(uploadOk));
+   s=read();const e=file(s,'_CONDICIONES_ENGANCHE.json');e.texto+=' ALTERADO';s.files[folio]['_CONDICIONES_ENGANCHE.json']=Buffer.from(JSON.stringify(e)).toString('base64');save(s);
+   await no('validar.php',{folio},'ENGANCHE_CONSENT_REQUIRED');checkState('BORRADOR');
+ });
+ // Presencial: probar carga multipart y validar.php reales con firma ficticia.
+ for(const tipo of ['SERVICIO','LOTE','NICHO'])for(const operacion of ['PREVISION','USO INMEDIATO'])for(const pago of ['CONTADO','CREDITO']){
+   await runCase('Presencial: validación PHP real, autorización y PDF preliminar: '+tipo+' / '+operacion+' / '+pago,async()=>{
+   fixture(tipo,operacion,pago,{multi:tipo==='LOTE'});
+   const cargada=await upload('FIRMA_CLIENTE',firma);assert.equal(cargada.ok,true,JSON.stringify(cargada));
+   const s=read(),e=file(s,'_CONDICIONES_ENGANCHE.json');
+   assert.equal(e.version,version);assert.equal(e.metodo,'PRESENCIAL');assert.equal(e.aceptado,true);
+   const crypto=require('node:crypto');
+   assert.equal(e.firmaClienteSha256,crypto.createHash('sha256').update(Buffer.from(firma.split(',')[1],'base64')).digest('hex'));
+   assert.equal(s.items['1'].fields.field_102,'FIRMADO');
+   const result=await ok('validar.php',{folio});checkState('PENDIENTE VOBO');authCheck();
+   assert.equal(result.pdfPreliminar?.generado,true,JSON.stringify(result));
+   assert(read().files[folio]['SOLICITUD_PRELIMINAR_'+folio+'.pdf']);
+   await approveWorkflow();
+   });
+ }
+ await runCase('Corrección comercial y rechazo de aprobaciones indebidas',async()=>{
+   fixture('SERVICIO','PREVISION','CREDITO',{multi:true});const cargada=await upload('FIRMA_CLIENTE',firma);assert.equal(cargada.ok,true,JSON.stringify(cargada));await ok('validar.php',{folio});
+   await no('vobo.php?etapa=comercial',{accion:'correccion',folio,motivo:'no'},'CORRECTION_REASON_REQUIRED','comercial');
+   await ok('vobo.php?etapa=comercial',{accion:'correccion',folio,motivo:'Prueba ficticia de corrección'},'comercial');checkState('CORRECCION');
+   await no('vobo.php?etapa=comercial',{accion:'aprobar',folio},'INVALID_STATUS','comercial');
+ });
+ console.log('RESUMEN_SIMULACION_INTEGRAL '+JSON.stringify({aprobadas:count,fallidas:failures.length,fallos:failures,alcance:'Navegador local, carga multipart, endpoints PHP de firma y dos Vo.Bo., Graph simulado; no prueba SSO real ni entrega de correo'}));
+ if(failures.length)process.exitCode=1;
+}
+main().catch(e=>{console.error(e.stack||e);console.error('PHP local logs:',phpLogs);process.exitCode=1}).finally(async()=>{if(browser)await browser.close();if(server)server.kill();fs.rmSync(root,{recursive:true,force:true})});

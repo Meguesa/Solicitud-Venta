@@ -49,7 +49,7 @@
       </div>`;
 
     const modo = section.querySelector(".remote-signature-mode");
-    if (modo?.nextSibling) section.insertBefore(panel, modo.nextSibling);
+    if (modo && modo.parentElement) modo.after(panel);
     else section.appendChild(panel);
 
     document.getElementById("btnRegenerarFirmaRemota")?.addEventListener("click", regenerarEnlace);

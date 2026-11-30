@@ -68,7 +68,7 @@
         </span>
       </label>
       <small>Aviso de Privacidad: versión 11/09/2026 · Consentimiento: ${CONSENTIMIENTO_VERSION}</small>`;
-    if (grid) section.insertBefore(wrap, grid);
+    if (grid && grid.parentElement) grid.before(wrap);
     else section.appendChild(wrap);
   }
 

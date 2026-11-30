@@ -184,7 +184,7 @@ final class SvPdfDocumento
         $this->y += $h + 7.0;
     }
 
-    public function signaturePair(?string $clientPng, ?string $sellerPng, string $clientName, string $sellerName): void
+    public function signaturePair(?string $clientPng, ?string $sellerPng, string $clientName, string $sellerName, array $sellerAuth = []): void
     {
         $this->ensureSpace(230.0);
         $gap = 10.0;
@@ -196,7 +196,11 @@ final class SvPdfDocumento
         $top = $this->y;
 
         $this->signatureBox($x1, $top, $w, $h, 'FIRMA DEL CLIENTE / TITULAR', $clientPng, $clientName);
-        $this->signatureBox($x2, $top, $w, $h, 'FIRMA DEL VENDEDOR', $sellerPng, $sellerName);
+        if ($sellerAuth) {
+            $this->signatureBox($x2, $top, $w, $h, 'AUTORIZACION ELECTRONICA DEL VENDEDOR', null, (string) ($sellerAuth['nombre'] ?? $sellerName), $sellerAuth);
+        } else {
+            $this->signatureBox($x2, $top, $w, $h, 'FIRMA DEL VENDEDOR', $sellerPng, $sellerName);
+        }
         $this->y += $h + 8.0;
     }
 
@@ -326,7 +330,7 @@ final class SvPdfDocumento
         }
     }
 
-    private function signatureBox(float $x, float $yTop, float $w, float $h, string $label, ?string $png, string $name): void
+    private function signatureBox(float $x, float $yTop, float $w, float $h, string $label, ?string $png, string $name, array $auth = []): void
     {
         $this->rectStrokeTop($x, $yTop, $w, $h, [0.18, 0.18, 0.18], 0.8);
         $this->rectFillStrokeTop($x, $yTop, $w, 19.0, [0.93, 0.93, 0.93], [0.18, 0.18, 0.18], 0.55);
@@ -335,7 +339,14 @@ final class SvPdfDocumento
         $imageTop = $yTop + 27.0;
         $imageHeight = 118.0;
         $imageWidth = $w - 20.0;
-        if (is_string($png) && $png !== '') {
+        if ($auth) {
+            $this->text($x + 10.0, $imageTop + 16.0, 'Autorizado con sesion del Portal', 8.0, true, [0.08, 0.18, 0.12]);
+            foreach ($this->wrap((string) ($auth['correo'] ?? ''), 40) as $idx => $line) {
+                $this->text($x + 10.0, $imageTop + 32.0 + $idx * 10.0, $line, 7.2, false, [0.20, 0.20, 0.20]);
+            }
+            $this->text($x + 10.0, $imageTop + 63.0, 'Fecha UTC: ' . (string) ($auth['autorizadoUtc'] ?? ''), 7.0, false, [0.20, 0.20, 0.20]);
+            $this->text($x + 10.0, $imageTop + 77.0, 'Evidencia electronica vinculada al folio.', 6.7, false, [0.20, 0.20, 0.20]);
+        } elseif (is_string($png) && $png !== '') {
             try {
                 $resource = $this->registerPng($png);
                 $this->drawImageFit($resource, $x + 10.0, $imageTop, $imageWidth, $imageHeight);
@@ -343,7 +354,7 @@ final class SvPdfDocumento
                 $this->text($x + 12.0, $imageTop + 54.0, 'Firma registrada en expediente', 7.2, false, [0.30, 0.30, 0.30]);
             }
         } else {
-            $this->text($x + 12.0, $imageTop + 54.0, 'Firma registrada en expediente', 7.2, false, [0.30, 0.30, 0.30]);
+            $this->text($x + 12.0, $imageTop + 54.0, 'Firma no disponible', 7.2, false, [0.30, 0.30, 0.30]);
         }
 
         $lineY = $yTop + 157.0;

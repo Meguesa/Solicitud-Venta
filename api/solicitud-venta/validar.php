@@ -7,6 +7,7 @@ header('Cache-Control: no-store');
 header('X-Content-Type-Options: nosniff');
 
 require_once __DIR__ . '/_common.php';
+require_once __DIR__ . '/evidencias-venta.php';
 require_once __DIR__ . '/notificaciones-flujo.php';
 require_once __DIR__ . '/pdf-final-lib.php';
 require_once __DIR__ . '/pdf-branding.php';
@@ -54,14 +55,14 @@ try {
 
     $principalFields = is_array($principal['fields'] ?? null) ? $principal['fields'] : [];
     validarPrincipal($principalFields, $folio, $correoUsuario);
+    svValidarIdentificacionPrincipal($principalFields);
 
     $solicitudGrupo = strtoupper(trim((string) ($principalFields['Solicitud_Grupo'] ?? '')));
     if ($solicitudGrupo === '') $solicitudGrupo = $folio;
 
     $firmaCliente = strtoupper(trim((string) ($principalFields['field_102'] ?? '')));
-    $firmaVendedor = strtoupper(trim((string) ($principalFields['field_103'] ?? '')));
-    if ($firmaCliente !== 'FIRMADO' || $firmaVendedor !== 'FIRMADO') {
-        svResponderError(409, 'SIGNATURES_REQUIRED', 'La firma del cliente y la firma del vendedor deben estar guardadas antes de enviar a Vo.Bo.');
+    if ($firmaCliente !== 'FIRMADO') {
+        svResponderError(409, 'SIGNATURES_REQUIRED', 'La firma del cliente debe estar guardada antes de enviar a Vo.Bo.');
     }
 
     $items = obtenerItemsGrupo(
@@ -154,6 +155,22 @@ try {
     // solicitud al flujo de Vo.Bo. Antes solo recibia la fecha del formulario,
     // por lo que el PDF terminaba mostrando 00:00.
     $fechaEnvioUtc = gmdate('Y-m-d\TH:i:s\Z');
+    $driveFirma = svPdfDriveExpedientes($graphToken, $config['siteId']);
+    svPdfAsegurarCarpeta($graphToken, $driveFirma, $folio);
+    // El indicador de SharePoint no demuestra por sí solo la aceptación.
+    $firmaClientePng = svPdfDescargarFirma($graphToken, $driveFirma, $folio, 'FIRMA_CLIENTE');
+    $condicionesAceptadas = svEvidenciaLeer($graphToken, $driveFirma, $folio, '_CONDICIONES_ENGANCHE.json');
+    if (!svCondicionesFirmaValidas($condicionesAceptadas, $firmaClientePng)) {
+        // Conservar las solicitudes históricas que ya tenían ambas firmas
+        // manuscritas. No usar este camino cuando existe evidencia nueva.
+        $autorizacionPrevia = svEvidenciaLeer($graphToken, $driveFirma, $folio, '_AUTORIZACION_VENDEDOR.json');
+        $firmaVendedorLegada = $condicionesAceptadas || $autorizacionPrevia ? null
+            : svPdfDescargarFirma($graphToken, $driveFirma, $folio, 'FIRMA_VENDEDOR');
+        if (!$firmaClientePng || !$firmaVendedorLegada || strtoupper(trim((string)($principalFields['field_103'] ?? ''))) !== 'FIRMADO') {
+            svResponderError(409, 'ENGANCHE_CONSENT_REQUIRED', 'No existe evidencia válida de aceptación del enganche. El cliente debe leer las condiciones vigentes y firmar nuevamente.');
+        }
+    }
+    svAutorizacionVendedorRegistrar($graphToken, $config, $driveFirma, $folio, $itemIdPrincipal, $items, $claims, 'ENVIO_A_VOBO');
 
     $actualizados = [];
     try {
@@ -274,9 +291,10 @@ try {
 function obtenerItemPrincipal(string $token, string $siteId, string $listId, string $itemId): array
 {
     $campos = implode(',', [
-        'Title', 'field_1', 'field_2', 'field_8', 'field_9', 'field_48', 'field_63',
+        'Title', 'field_1', 'field_2', 'field_8', 'field_9', 'field_48', 'field_62', 'field_63', 'field_64', 'field_76', 'field_82',
         'Vendedor_Nombre', 'Vendedor_Correo', 'Solicitud_Grupo', 'Componente_Numero',
-        'Componente_Total', 'field_102', 'field_103'
+        'Componente_Total', 'field_102', 'field_103',
+        'field_5', 'field_6', 'field_7', 'Cliente_Tipo_ID'
     ]);
     $url = 'https://graph.microsoft.com/v1.0/sites/' . rawurlencode($siteId)
         . '/lists/' . rawurlencode($listId)
@@ -290,6 +308,20 @@ function obtenerItemPrincipal(string $token, string $siteId, string $listId, str
 }
 
 /** @param array<string,mixed> $fields */
+/** La solicitud debe tener por lo menos una identificación del cliente. */
+function svValidarIdentificacionPrincipal(array $fields): void
+{
+    $validacion = svIdentificacionClienteValida($fields);
+    if ($validacion['ok']) return;
+
+    if ($validacion['error'] === 'CLIENT_ID_TYPE_REQUIRED') {
+        svResponderError(409, 'CLIENT_ID_TYPE_REQUIRED',
+            'Selecciona el tipo de identificacion del numero capturado.');
+    }
+    svResponderError(409, 'CLIENT_IDENTIFICATION_REQUIRED',
+        'Captura al menos uno: numero de identificacion, RFC o CURP antes de enviar.');
+}
+
 function validarPrincipal(array $fields, string $folio, string $correoUsuario): void
 {
     $title = strtoupper(trim((string) ($fields['Title'] ?? '')));

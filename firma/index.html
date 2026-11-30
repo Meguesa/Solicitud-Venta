@@ -47,7 +47,9 @@
           <div><span>Tipo de venta</span><strong id="tipoVenta">—</strong></div>
           <div><span>Forma de pago</span><strong id="formaPago">—</strong></div>
           <div><span>Método de pago</span><strong id="metodoPago">—</strong></div>
-          <div><span>Precio total</span><strong id="precioTotal">$0.00</strong></div>
+          <div><span>Precio de venta</span><strong id="precioTotal">$0.00</strong></div>
+          <div id="precioListaWrap" hidden><span>Precio de lista</span><strong id="precioLista">—</strong></div>
+          <div id="valorTotalConInteresesWrap" hidden><span>Valor total con intereses (incluye enganche)</span><strong id="valorTotalConIntereses">—</strong></div>
           <div><span>Enganche</span><strong id="enganche">$0.00</strong></div>
           <div><span>Saldo</span><strong id="saldo">$0.00</strong></div>
         </div>
@@ -72,6 +74,12 @@
         <h2>Consentimiento y firma</h2>
         <p class="muted">Antes de firmar, revisa la solicitud y el Aviso de Privacidad.</p>
 
+        <div id="condicionesEngancheRemota" hidden>
+          <h3>Condiciones de cancelación y devolución del enganche</h3>
+          <p id="condicionesEngancheTexto"></p>
+          <label class="consent-line"><input id="aceptaCondicionesEnganche" type="checkbox"><span>Declaro que leí y acepto las condiciones del enganche.</span></label>
+          <p class="consent-version" id="condicionesEngancheVersion"></p>
+        </div>
         <label class="consent-line" for="consentimiento">
           <input id="consentimiento" type="checkbox">
           <span>Confirmo que revisé la información de la Solicitud de Venta y que los datos y condiciones mostrados corresponden a lo acordado. Asimismo, declaro que leí el <a href="https://portal.juanpablo.com.mx/privacidad.php" target="_blank" rel="noopener noreferrer">Aviso de Privacidad de MEGUESA, S.A. de C.V.</a> y autorizo el tratamiento de mis datos personales y, cuando corresponda, datos patrimoniales o financieros para elaborar, evaluar, formalizar, administrar y dar seguimiento a esta Solicitud de Venta.</span>
@@ -90,6 +98,6 @@
     </div>
   </main>
   <script src="./consentimiento.js?v=20260911-privacy-1"></script>
-  <script src="./firma.js?v=20260911-privacy-1"></script>
+  <script src="./firma.js?v=20261130-mejoras-qa-2"></script>
 </body>
 </html>

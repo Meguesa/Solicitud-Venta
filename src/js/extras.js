@@ -53,7 +53,9 @@
       <p class="upload-help">Formatos permitidos: JPG, PNG, WEBP y PDF. Máximo 12 MB por archivo.</p>
     `;
 
-    form.insertBefore(section, actions);
+    let actionsAnchor = actions;
+    while (actionsAnchor && actionsAnchor.parentElement !== form) actionsAnchor = actionsAnchor.parentElement;
+    form.insertBefore(section, actionsAnchor || null);
     section.querySelectorAll("input[type=file]").forEach((input) => {
       input.addEventListener("change", () => actualizarArchivoSeleccionado(input));
     });
@@ -111,6 +113,9 @@
     return archivos;
   }
 
+  const CONDICIONES_ENGANCHE_VERSION = "enganche-2026-11-30-v1";
+  const CONDICIONES_ENGANCHE_TEXTO = "El solicitante reconoce que el enganche se aplicará al precio de los bienes y/o servicios solicitados. En servicios funerarios a futuro, podrá rescindir el contrato dentro de los cinco días hábiles siguientes a su firma y recibir la devolución íntegra de lo pagado dentro de los cinco días hábiles siguientes a la notificación escrita de cancelación. Transcurridos los plazos legales aplicables, el enganche podrá ser no reembolsable por cancelación imputable al solicitante, únicamente en la medida permitida por el contrato de adhesión correspondiente y la legislación aplicable. Esta condición no implica renuncia a los derechos del consumidor.";
+
   function configurarFirmas() {
     const form = document.getElementById("solicitudForm");
     const actions = form?.querySelector(".form-actions");
@@ -124,17 +129,40 @@
         <span>F</span>
         <div>
           <h3>Firmas</h3>
-          <p>El cliente y el vendedor deben firmar antes de validar y enviar la solicitud.</p>
+          <p>El cliente firma la solicitud. La autorización electrónica del vendedor se registra al enviarla desde su sesión autenticada.</p>
         </div>
       </div>
       <div class="signature-grid">
         ${crearCeldaFirma("Firma del cliente", "firmaCliente", "FIRMA_CLIENTE")}
-        ${crearCeldaFirma("Firma del vendedor", "firmaVendedor", "FIRMA_VENDEDOR")}
+        <div class="signature-card" data-signature-type="FIRMA_VENDEDOR">
+          <div class="signature-header"><strong>Autorización electrónica del vendedor</strong></div>
+          <p id="autorizacionVendedorIdentidad"></p>
+          <p>Al enviar la solicitud, confirmo que revisé y autorizo la información capturada. El sistema registrará mi usuario, folio, fecha y evidencia.</p>
+          <small data-signature-status="FIRMA_VENDEDOR">Se registrará automáticamente al enviar.</small>
+        </div>
       </div>`;
 
-    form.insertBefore(section, actions);
+    const condiciones = document.createElement("div");
+    condiciones.id = "condicionesEnganchePresencial";
+    condiciones.className = "privacy-consent-box";
+    condiciones.innerHTML = `<strong>Condiciones de cancelación y devolución del enganche</strong><p>${CONDICIONES_ENGANCHE_TEXTO}</p><label class="privacy-consent-line"><input id="aceptaCondicionesEnganche" type="checkbox"> El cliente declara que leyó y acepta estas condiciones.</label><small>Versión: ${CONDICIONES_ENGANCHE_VERSION}</small>`;
+    const signatureGrid = section.querySelector(".signature-grid");
+    if (signatureGrid && signatureGrid.parentElement) signatureGrid.before(condiciones);
+    else section.appendChild(condiciones);
+    let actionsAnchor = actions;
+    while (actionsAnchor && actionsAnchor.parentElement !== form) actionsAnchor = actionsAnchor.parentElement;
+    form.insertBefore(section, actionsAnchor || null);
+    const identidad = section.querySelector("#autorizacionVendedorIdentidad");
+    const actualizarIdentidad = () => {
+      const u = window.solicitudVentaAuth?.getUser?.();
+      if (identidad) identidad.textContent = u ? [u.name, u.username].filter(Boolean).join(" · ") : "Sesión del Portal";
+    };
+    actualizarIdentidad();
+    setTimeout(actualizarIdentidad, 350);
+    const sincronizar = () => { condiciones.hidden = document.getElementById("modalidadFirma")?.value === "REMOTA"; };
+    document.addEventListener("change", event => { if (event.target?.id === "modalidadFirma") sincronizar(); });
+    setTimeout(sincronizar, 300);
     prepararFirma("firmaCliente", "FIRMA_CLIENTE");
-    prepararFirma("firmaVendedor", "FIRMA_VENDEDOR");
   }
 
   function crearCeldaFirma(titulo, id, tipo) {
@@ -180,6 +208,11 @@
 
     canvas.addEventListener("pointerdown", (event) => {
       event.preventDefault();
+      if (tipo === "FIRMA_CLIENTE" && !document.getElementById("aceptaCondicionesEnganche")?.checked) {
+        mostrarMensajeExtra("El cliente debe leer y aceptar las condiciones del enganche antes de firmar.", "error");
+        document.getElementById("aceptaCondicionesEnganche")?.focus();
+        return;
+      }
       canvas.setPointerCapture(event.pointerId);
       const p = punto(event);
       state.dibujando = true;
@@ -297,6 +330,7 @@
       if (envioEnCurso) return;
 
       if (typeof window.actualizarRequiredVisibles === "function") window.actualizarRequiredVisibles();
+      if (typeof window.validarIdentificacionCliente === "function") window.validarIdentificacionCliente();
       if (typeof window.actualizarInformacionLaboral === "function") window.actualizarInformacionLaboral();
 
       const validacionComponentes = typeof window.solicitudVentaComponentesValidar === "function"
@@ -319,8 +353,8 @@
         return;
       }
 
-      if (!firmaDisponible(firmas.firmaCliente) || !firmaDisponible(firmas.firmaVendedor)) {
-        mostrarMensajeExtra("La firma del cliente y la firma del vendedor son obligatorias antes de validar la solicitud.", "error");
+      if (!firmaDisponible(firmas.firmaCliente)) {
+        mostrarMensajeExtra("La firma del cliente es obligatoria antes de validar la solicitud.", "error");
         document.getElementById("firmasSection")?.scrollIntoView({ behavior: "smooth", block: "center" });
         return;
       }
@@ -423,6 +457,9 @@
   }
 
   async function subirFirma(folio, state) {
+    if (state.tipo === "FIRMA_CLIENTE" && !document.getElementById("aceptaCondicionesEnganche")?.checked) {
+      throw new Error("El cliente debe aceptar las condiciones del enganche antes de guardar su firma.");
+    }
     const blob = await new Promise((resolve, reject) => {
       state.canvas.toBlob((value) => value ? resolve(value) : reject(new Error("No fue posible generar la imagen de la firma.")), "image/png", 0.95);
     });
@@ -441,6 +478,10 @@
     formData.append("folio", folio);
     formData.append("tipoDocumento", tipoDocumento);
     formData.append("archivo", file, file.name);
+    if (tipoDocumento === "FIRMA_CLIENTE") {
+      formData.append("aceptaCondicionesEnganche", document.getElementById("aceptaCondicionesEnganche")?.checked ? "true" : "false");
+      formData.append("condicionesEngancheVersion", CONDICIONES_ENGANCHE_VERSION);
+    }
 
     const response = await fetch("/api/solicitud-venta/archivos.php", {
       method: "POST",
@@ -538,9 +579,14 @@
     if (guardar) guardar.disabled = true;
     if (validar) validar.disabled = true;
 
+    const avisoComercial = resultado?.notificacionComercial;
+    const avisoPendiente = avisoComercial && avisoComercial.enviado !== true;
     mostrarMensajeExtra(
-      `Solicitud ${folio} enviada a Vo.Bo. correctamente${total ? ` con ${total} componente(s)` : ""}. Estatus: ${estatus}.`,
-      "ok"
+      `Solicitud ${folio} enviada a Vo.Bo. correctamente${total ? ` con ${total} componente(s)` : ""}. Estatus: ${estatus}.`
+      + (avisoPendiente
+        ? " Atención: no se confirmó el aviso por correo a Gerencia Comercial. Comunícate con el área para revisar la bandeja y el estado de notificación."
+        : ""),
+      avisoPendiente ? "error" : "ok"
     );
   }
 
@@ -565,6 +611,8 @@
     });
 
     const firmasEstado = {};
+    const vendedor = document.querySelector('[data-signature-status="FIRMA_VENDEDOR"]');
+    firmasEstado.FIRMA_VENDEDOR = vendedor?.dataset.registrada === "1" || /firma ya guardada en el expediente/i.test(vendedor?.textContent || "");
     Object.values(firmas).forEach((state) => {
       firmasEstado[state.tipo] = firmaDisponible(state);
     });
@@ -588,6 +636,11 @@
     });
 
     const firmasGuardadas = estado?.firmas && typeof estado.firmas === "object" ? estado.firmas : {};
+    const vendedor = document.querySelector('[data-signature-status="FIRMA_VENDEDOR"]');
+    if (vendedor) {
+      vendedor.dataset.registrada = firmasGuardadas.FIRMA_VENDEDOR ? "1" : "0";
+      vendedor.textContent = firmasGuardadas.FIRMA_VENDEDOR ? "Autorización / firma registrada en expediente." : "Se registrará automáticamente al enviar.";
+    }
     Object.values(firmas).forEach((state) => {
       const cargada = Boolean(firmasGuardadas[state.tipo]);
       state.yaCargada = cargada;

@@ -7,6 +7,7 @@ header('Cache-Control: no-store');
 header('X-Content-Type-Options: nosniff');
 
 require_once __DIR__ . '/_common.php';
+require_once __DIR__ . '/evidencias-venta.php';
 
 if (($_SERVER['REQUEST_METHOD'] ?? '') !== 'POST') {
     responderError(405, 'METHOD_NOT_ALLOWED', 'Metodo no permitido.');
@@ -34,6 +35,16 @@ $claims = svUsuarioAutenticado($tenantId, $clientId);
 $correoUsuario = strtolower(trim((string) ($claims['preferred_username'] ?? $claims['upn'] ?? '')));
 $folio = strtoupper(trim((string) ($_POST['folio'] ?? '')));
 $tipoDocumento = strtoupper(trim((string) ($_POST['tipoDocumento'] ?? '')));
+if ($tipoDocumento === 'FIRMA_CLIENTE') {
+    $aceptacion = ['aceptaCondicionesEnganche' => ($_POST['aceptaCondicionesEnganche'] ?? '') === 'true',
+        'condicionesEngancheVersion' => (string) ($_POST['condicionesEngancheVersion'] ?? '')];
+    if (!svAceptaCondicionesEnganche($aceptacion, svCondicionesEnganche())) {
+        responderError(409, 'ENGANCHE_CONSENT_REQUIRED', 'El cliente debe aceptar las condiciones del enganche vigentes antes de guardar su firma.');
+    }
+}
+if ($tipoDocumento === 'FIRMA_VENDEDOR') {
+    responderError(409, 'SELLER_ELECTRONIC_AUTHORIZATION', 'La autorización del vendedor se registra al enviar la solicitud.');
+}
 
 if (!preg_match('/^SV-(\d{4})-(\d{6,})$/', $folio, $folioMatch)) {
     responderError(400, 'INVALID_FOLIO', 'El folio no es valido.');
@@ -78,6 +89,9 @@ $mimePermitidos = [
 if (!isset($mimePermitidos[$mime])) {
     responderError(400, 'FILE_TYPE', 'Solo se permiten archivos JPG, PNG, WEBP o PDF.');
 }
+if ($tipoDocumento === 'FIRMA_CLIENTE' && ($mime !== 'image/png' || $size < 500 || @getimagesize($tmpName) === false)) {
+    responderError(400, 'INVALID_SIGNATURE', 'La firma del cliente debe ser una imagen PNG válida.');
+}
 if ($tipoDocumento === 'CORRIDA_FINANCIERA' && $mime !== 'application/pdf') {
     responderError(400, 'FINANCING_PDF_REQUIRED', 'La corrida financiera debe guardarse como archivo PDF.');
 }
@@ -111,6 +125,9 @@ try {
     if (!is_string($contenido)) throw new RuntimeException('No fue posible leer el archivo recibido.');
 
     $driveItem = subirArchivoGraph($graphToken, $driveId, $folio, $nombreFinal, $mime, $contenido);
+    if ($tipoDocumento === 'FIRMA_CLIENTE') {
+        svGuardarCondicionesEnganche($graphToken, $driveId, $folio, svCondicionesEnganche(), $contenido, 'PRESENCIAL');
+    }
     actualizarIndicadoresDocumento($graphToken, $siteId, $listId, $itemId, $tipoDocumento);
 } catch (Throwable $error) {
     error_log('Solicitud Venta archivo: ' . $error->getMessage());

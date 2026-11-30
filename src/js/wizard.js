@@ -65,13 +65,17 @@
         <strong id="wizardStepTitle">Componentes de la venta</strong>
       </div>
       <div class="wizard-progress-track" aria-hidden="true"><span id="wizardProgressBar"></span></div>`;
-    form.insertBefore(header, banner.nextElementSibling);
+    let bannerAnchor = banner;
+    while (bannerAnchor && bannerAnchor.parentElement !== form) bannerAnchor = bannerAnchor.parentElement;
+    form.insertBefore(header, bannerAnchor?.nextElementSibling || form.firstElementChild);
+    let actionsAnchor = actions;
+    while (actionsAnchor && actionsAnchor.parentElement !== form) actionsAnchor = actionsAnchor.parentElement;
 
     summary = document.createElement('section');
     summary.id = 'wizardSummary';
     summary.className = 'wizard-summary';
     summary.hidden = true;
-    form.insertBefore(summary, actions);
+    form.insertBefore(summary, actionsAnchor || null);
 
     nav = document.createElement('div');
     nav.id = 'wizardNav';
@@ -80,7 +84,7 @@
       <button id="wizardBack" type="button" class="wizard-button wizard-button-secondary">← Atrás</button>
       <div class="wizard-nav-copy"><span id="wizardNavHint">Completa esta sección para continuar.</span></div>
       <button id="wizardNext" type="button" class="wizard-button wizard-button-primary">Siguiente →</button>`;
-    form.insertBefore(nav, actions);
+    form.insertBefore(nav, actionsAnchor || null);
 
     document.getElementById('wizardBack')?.addEventListener('click', atras);
     document.getElementById('wizardNext')?.addEventListener('click', adelante);

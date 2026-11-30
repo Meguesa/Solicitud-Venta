@@ -320,7 +320,9 @@ $pdfPreliminarUi = <<<'HTML'
         <button id="btnCompartirPdfPreliminar" class="primary-button" type="button">Compartir PDF</button>
       </div>`;
 
-    form.insertBefore(section, actions);
+    let actionsAnchor = actions;
+    while (actionsAnchor && actionsAnchor.parentElement !== form) actionsAnchor = actionsAnchor.parentElement;
+    form.insertBefore(section, actionsAnchor || null);
 
     section.querySelector('#btnVerPdfPreliminar')?.addEventListener('click', () => {
       window.open(urlPdf(folio), '_blank', 'noopener');
