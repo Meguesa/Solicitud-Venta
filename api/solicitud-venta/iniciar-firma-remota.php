@@ -7,6 +7,7 @@ header('Cache-Control: no-store');
 header('X-Content-Type-Options: nosniff');
 
 require_once __DIR__ . '/_common.php';
+require_once __DIR__ . '/importes-venta.php';
 
 if (($_SERVER['REQUEST_METHOD'] ?? '') !== 'POST') {
     svResponderError(405, 'METHOD_NOT_ALLOWED', 'Metodo no permitido.');
@@ -123,7 +124,7 @@ function frObtenerPrincipal(string $token, string $siteId, string $listId, strin
 {
     $campos = implode(',', [
         'Title','field_1','field_2','Vendedor_Correo','Solicitud_Grupo','Componente_Total','field_103',
-        'field_8','field_9','field_21','field_22','field_48','field_61','field_62','field_63','field_64','field_65','field_69','Paquete'
+        'field_8','field_9','field_21','field_22','field_48','field_61','field_62','field_63','field_64','field_65','field_69','field_76','field_82','Paquete'
     ]);
     $url = 'https://graph.microsoft.com/v1.0/sites/' . rawurlencode($siteId)
         . '/lists/' . rawurlencode($listId) . '/items/' . rawurlencode($itemId)
@@ -210,6 +211,8 @@ function frCrearSnapshot(string $folio, string $grupo, array $principalFields, a
             'descripcion' => (string) ($principalFields['field_61'] ?? ''),
             'formaPago' => (string) ($principalFields['field_62'] ?? ''),
             'precioTotal' => (float) ($principalFields['field_63'] ?? 0),
+            'precioLista' => svImportesVenta($principalFields)['precioLista'],
+            'valorTotalConIntereses' => svImportesVenta($principalFields)['valorTotalConIntereses'],
             'enganche' => (float) ($principalFields['field_64'] ?? 0),
             'saldo' => (float) ($principalFields['field_65'] ?? 0),
             'metodoPago' => (string) ($principalFields['field_69'] ?? ''),

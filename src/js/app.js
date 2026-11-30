@@ -159,7 +159,7 @@ function integrarCamposFaltantes() {
       <label>Interés de financiamiento (%)<input id="interesFinanciamiento" type="number" min="0" step="0.01" data-required-when-visible></label>
       <label>Periodo de pagos<select id="periodoPagos" data-required-when-visible><option value="">Selecciona</option><option>MENSUAL</option><option>QUINCENAL</option><option>SEMANAL</option><option>OTRO</option></select></label>
       <label>Pagos anuales<input id="pagosAnuales" type="number" min="1" step="1" value="12" data-required-when-visible></label>
-      <label>Total a pagar<input id="totalPagar" type="number" min="0" step="0.01" readonly data-required-when-visible></label>
+      <label>Pagos financiados (sin enganche)<input id="totalPagar" type="number" min="0" step="0.01" readonly data-required-when-visible></label>
     `;
     financiamiento.insertBefore(extra, financiamiento.lastElementChild);
   }
@@ -251,7 +251,7 @@ function actualizarInformacionLaboral() {
   const omitirDetalle = ocupacionLaboralSinDetalle();
   const idsDetalle = [
     "laboralEmpresa", "laboralDomicilio", "laboralNumero", "laboralColonia", "laboralEstado", "laboralCp",
-    "laboralCiudad", "laboralMunicipio", "laboralTelefono", "laboralExtension", "laboralActividad", "laboralSector",
+    "laboralMunicipio", "laboralTelefono", "laboralExtension", "laboralActividad", "laboralSector",
     "laboralAntiguedad", "laboralAntiguedadAnterior"
   ];
 
@@ -280,13 +280,10 @@ function aplicarEjemplosCampos() {
     clienteColonia: "Ej. MITRAS CENTRO",
     clienteEstado: "Ej. NUEVO LEON",
     clienteCp: "Ej. 64000",
-    clienteCiudad: "Ej. MONTERREY",
     clienteMunicipio: "Ej. MONTERREY",
     clienteTelefono: "Ej. 81 1234 5678",
     clienteCelular: "Ej. 81 9876 5432",
     clienteCorreo: "Ej. cliente@correo.com",
-    clienteDomicilioAnterior: "Ej. CALLE HIDALGO 123, CENTRO",
-    clienteAntiguedadDomicilioAnterior: "Ej. 3 AÑOS",
     clienteEdadesDependientes: "Ej. 5, 9, 14 / NO APLICA",
     clienteConyuge: "Ej. MARIA LOPEZ GARCIA / NO APLICA",
     laboralEmpresa: "Ej. EMPRESA ABC, S.A. DE C.V.",
@@ -295,7 +292,6 @@ function aplicarEjemplosCampos() {
     laboralColonia: "Ej. OBISPADO",
     laboralEstado: "Ej. NUEVO LEON",
     laboralCp: "Ej. 64060",
-    laboralCiudad: "Ej. MONTERREY",
     laboralMunicipio: "Ej. MONTERREY",
     laboralTelefono: "Ej. 81 1234 5678",
     laboralExtension: "Ej. 125 / SIN EXTENSION",
@@ -549,15 +545,14 @@ function construirPayloadBorrador() {
     clienteEdad: numeroValor("edadCliente"), clienteFechaNacimiento: valor("fechaNacimiento"), clienteSexo: valor("clienteSexo"), clienteEstadoCivil: valor("clienteEstadoCivil"),
     clienteNacionalidad: valor("clienteNacionalidad"), clienteRegimenMatrimonial: valor("clienteRegimenMatrimonial"), clienteVivienda: valor("clienteVivienda"),
     clienteEscolaridad: valor("clienteEscolaridad"), clienteDomicilio: valor("clienteDomicilio"), clienteNumero: valor("clienteNumero"), clienteColonia: valor("clienteColonia"),
-    clienteEstado: valor("clienteEstado"), clienteCp: valor("clienteCp"), clienteCiudad: valor("clienteCiudad"), clienteMunicipio: valor("clienteMunicipio"),
+    clienteEstado: valor("clienteEstado"), clienteCp: valor("clienteCp"), clienteMunicipio: valor("clienteMunicipio"),
     clienteTelefono: valor("clienteTelefono"), clienteCelular: valor("clienteCelular"), clienteCorreo: valor("clienteCorreo"),
-    clienteDomicilioAnterior: valor("clienteDomicilioAnterior"), clienteAntiguedadDomicilioAnterior: valor("clienteAntiguedadDomicilioAnterior"),
     clienteDependientes: numeroValor("clienteDependientes"), clienteEdadesDependientes: valor("clienteEdadesDependientes"), clienteConyuge: valor("clienteConyuge"),
     clienteConyugeFechaNacimiento: valor("clienteConyugeFechaNacimiento"), clienteConyugeEdad: numeroValor("clienteConyugeEdad"),
 
     laboralEmpresa: sinDetalleLaboral ? "" : valor("laboralEmpresa"), laboralOcupacion: valor("laboralOcupacion"),
     laboralDomicilio: sinDetalleLaboral ? "" : valor("laboralDomicilio"), laboralNumero: sinDetalleLaboral ? "" : valor("laboralNumero"),
-    laboralColonia: sinDetalleLaboral ? "" : valor("laboralColonia"), laboralCiudad: sinDetalleLaboral ? "" : valor("laboralCiudad"),
+    laboralColonia: sinDetalleLaboral ? "" : valor("laboralColonia"),
     laboralMunicipio: sinDetalleLaboral ? "" : valor("laboralMunicipio"), laboralEstado: sinDetalleLaboral ? "" : valor("laboralEstado"),
     laboralCp: sinDetalleLaboral ? "" : valor("laboralCp"), laboralTelefono: sinDetalleLaboral ? "" : valor("laboralTelefono"),
     laboralExtension: sinDetalleLaboral ? "" : valor("laboralExtension"), laboralActividad: sinDetalleLaboral ? "" : valor("laboralActividad"),

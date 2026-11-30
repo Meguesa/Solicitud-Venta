@@ -178,7 +178,7 @@ function frpValidarEstado(array $estado, string $folio, string $tokenPlano): voi
 function frpObtenerPrincipal(string $token, string $siteId, string $listId, string $itemId): array
 {
     $campos = implode(',', [
-        'Title', 'field_1', 'field_2', 'field_8', 'field_9', 'field_48', 'field_63',
+        'Title', 'field_1', 'field_2', 'field_8', 'field_9', 'field_48', 'field_62', 'field_63', 'field_64', 'field_76', 'field_82',
         'Vendedor_Nombre', 'Vendedor_Correo', 'Solicitud_Grupo', 'Componente_Total',
         'field_102', 'field_103'
     ]);

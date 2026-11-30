@@ -495,7 +495,7 @@
       const anualidadHtml = anualidades > 0
         ? `<div><span>Anualidad</span><strong>${anualidades} × ${formatoMoneda(numero('importeAnualidad'))}</strong></div>`
         : '';
-      summary.innerHTML = `<div><span>Monto financiado</span><strong>${formatoMoneda(numero('montoFinanciar'))}</strong></div><div><span>Plazo</span><strong>${Math.trunc(numero('mensualidades'))} meses</strong></div><div><span>Tasa anual</span><strong>${numero('interesFinanciamiento').toFixed(2)}%</strong></div><div><span>Mensualidad</span><strong>${formatoMoneda(numero('importeMensual'))}</strong></div>${anualidadHtml}`;
+      summary.innerHTML = `<div><span>Precio de lista</span><strong>${formatoMoneda(numero('precioLista'))}</strong></div><div><span>Valor total con intereses (incluye enganche)</span><strong>${formatoMoneda(Math.round((numero('enganche') + numero('totalPagar')) * 100) / 100)}</strong></div><div><span>Monto financiado</span><strong>${formatoMoneda(numero('montoFinanciar'))}</strong></div><div><span>Plazo</span><strong>${Math.trunc(numero('mensualidades'))} meses</strong></div><div><span>Tasa anual</span><strong>${numero('interesFinanciamiento').toFixed(2)}%</strong></div><div><span>Mensualidad</span><strong>${formatoMoneda(numero('importeMensual'))}</strong></div>${anualidadHtml}`;
       summary.hidden = false;
       return;
     }

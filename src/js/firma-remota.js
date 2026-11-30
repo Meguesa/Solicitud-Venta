@@ -3,7 +3,7 @@
   const ESTADO_ENDPOINT = "/api/solicitud-venta/estado-solicitud.php";
   const CAMPOS_MONEDA = new Set([
     "precioTotal", "enganche", "saldo", "importeMensualidad", "precioLista",
-    "bonificacion", "montoFinanciar", "totalPagar"
+    "bonificacion", "montoFinanciar", "totalPagar", "valorTotalConIntereses"
   ]);
   let inicializado = false;
   let enviando = false;

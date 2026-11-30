@@ -95,6 +95,13 @@
     texto("formaPago", venta.formaPago || "—");
     texto("metodoPago", venta.metodoPago || "—");
     texto("precioTotal", moneda(venta.precioTotal));
+    if (Object.prototype.hasOwnProperty.call(venta, "valorTotalConIntereses")) {
+      const credito = ["CREDITO", "CRÉDITO"].includes(String(venta.formaPago || "").toUpperCase());
+      document.getElementById("precioListaWrap").hidden = !credito;
+      document.getElementById("valorTotalConInteresesWrap").hidden = !credito;
+      texto("precioLista", venta.precioLista == null ? "No disponible" : moneda(venta.precioLista));
+      texto("valorTotalConIntereses", venta.valorTotalConIntereses == null ? "No disponible" : moneda(venta.valorTotalConIntereses));
+    }
     texto("enganche", moneda(venta.enganche));
     texto("saldo", moneda(venta.saldo));
 
