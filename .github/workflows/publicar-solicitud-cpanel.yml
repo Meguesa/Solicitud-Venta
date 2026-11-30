@@ -181,10 +181,13 @@ jobs:
           browser_status=${PIPESTATUS[0]}
           php tests/qa/simulacion_pdf_correo.php 2>&1 | tee qa-auditoria-resultados/simulacion_pdf_correo.log
           pdf_status=${PIPESTATUS[0]}
+          php tests/qa/contratos_procap.php 2>&1 | tee qa-auditoria-resultados/contratos_procap.log
+          contrato_status=${PIPESTATUS[0]}
           set -e
           echo "Simulacion navegador/endpoints: $browser_status; PDF/correo: $pdf_status"
           test "$browser_status" = 0
           test "$pdf_status" = 0
+          test "$contrato_status" = 0
 
       - name: Publicar reporte completo de simulaciones
         if: always()
