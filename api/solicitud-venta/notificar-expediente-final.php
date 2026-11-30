@@ -9,6 +9,7 @@ header('X-Content-Type-Options: nosniff');
 require_once __DIR__ . '/autorizacion.php';
 require_once __DIR__ . '/notificaciones.php';
 require_once __DIR__ . '/importes-venta.php';
+require_once __DIR__ . '/contratos-procap.php';
 require_once __DIR__ . '/notificaciones-flujo.php';
 require_once __DIR__ . '/sharepoint-grupos.php';
 require_once __DIR__ . '/pdf-final-lib.php';
@@ -131,6 +132,10 @@ try {
             'contenidoLocal' => $pdf,
         ];
     }
+
+    // Prototipo QA: un formato por componente aprobado; no guardar datos históricos.
+    $contratos = svContratoAdjuntos($folio, $grupo);
+    foreach ($contratos as $contrato) $adjuntos[] = $contrato;
 
     // Para el correo final, consolidar frente y reverso de cada identificacion
     // en un solo PDF. Los originales permanecen intactos en SharePoint.
@@ -281,7 +286,7 @@ function nefDestinatariosFinales(string $graphToken): array
         svSharePointCorreosGrupo($sharePointToken, $siteWebUrl, $grupo)
     );
     if (!$destinatarios) throw new RuntimeException('El grupo ' . $grupo . ' no contiene correos validos.');
-    return [$grupo, $destinatarios];
+    return [$grupo, svContratoDestinatarios($destinatarios)];
 }
 
 /** @param array<int,array<string,mixed>> $adjuntos @return array<int,array<int,array<string,mixed>>> */
@@ -528,6 +533,7 @@ function nefPlantillaFinal(array $datos): string
         . '<div style="font-size:12px;letter-spacing:1.5px;font-weight:700;color:#225b8a">JARDINES DE JUAN PABLO</div>'
         . '<h1 style="font-size:24px;margin:8px 0 6px">Expediente final aprobado</h1>'
         . '<p style="margin:0;color:#665d58;line-height:1.5">La Solicitud de Venta concluyo sus Vo.Bo. Comercial y de Cobranza. Se adjunta el expediente autorizado.</p>'
+        . '<p style="margin:10px 0 0;color:#665d58">Para captura en ProcaP: los formatos BORRADOR_PROCAP se generan por componente y requieren revisión antes de imprimir. No sustituyen el contrato definitivo.</p>'
         . $notaParte . '</td></tr>'
         . '<tr><td style="padding:0 28px 22px">'
         . '<table role="presentation" width="100%" cellspacing="0" cellpadding="8" style="border-collapse:collapse;font-size:14px">'
