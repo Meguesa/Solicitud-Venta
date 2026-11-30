@@ -8,6 +8,7 @@ header('X-Content-Type-Options: nosniff');
 header('X-Robots-Tag: noindex, nofollow, noarchive');
 
 require_once __DIR__ . '/_common.php';
+require_once __DIR__ . '/evidencias-venta.php';
 require_once __DIR__ . '/notificaciones-flujo.php';
 
 if (($_SERVER['REQUEST_METHOD'] ?? '') !== 'POST') {
@@ -65,6 +66,10 @@ try {
         svResponderError(400, 'CONSENT_REQUIRED', 'Debes aceptar la solicitud antes de firmar.');
     }
 
+    $condiciones = is_array($snapshot['condicionesEnganche'] ?? null) ? $snapshot['condicionesEnganche'] : [];
+    if ($condiciones && !svAceptaCondicionesEnganche($payload, $condiciones)) {
+        svResponderError(409, 'ENGANCHE_CONSENT_REQUIRED', 'Debes leer y aceptar las condiciones del enganche antes de firmar.');
+    }
     $firmaDataUrl = trim((string) ($payload['firmaDataUrl'] ?? ''));
     if (!preg_match('/^data:image\/png;base64,(.+)$/s', $firmaDataUrl, $firmaMatch)) {
         svResponderError(400, 'INVALID_SIGNATURE', 'La firma no tiene un formato valido.');
@@ -90,6 +95,9 @@ try {
 
     $firmaItem = frpSubirArchivo($graphToken, $driveId, $folio, 'FIRMA_CLIENTE.png', 'image/png', $firmaBinaria);
     frpActualizarMetadataFirma($graphToken, $firmaItem, $folio, $snapshot);
+    if ($condiciones) {
+        svGuardarCondicionesEnganche($graphToken, $driveId, $folio, $condiciones, $firmaBinaria, 'REMOTA', (string) ($estado['snapshotSha256'] ?? ''));
+    }
 
     $firmadoUtc = gmdate('c');
     $consentimientoTexto = 'Declaro que revise la informacion de la solicitud, que los datos y condiciones mostrados corresponden a lo acordado y que manifiesto mi consentimiento mediante esta firma electronica.';
@@ -101,6 +109,7 @@ try {
         'snapshotSha256' => (string) ($estado['snapshotSha256'] ?? ''),
         'firmaSha256' => hash('sha256', $firmaBinaria),
         'consentimiento' => $consentimientoTexto,
+        'condicionesEnganche' => $condiciones ?: null,
         'ip' => (string) ($_SERVER['REMOTE_ADDR'] ?? ''),
         'userAgent' => substr((string) ($_SERVER['HTTP_USER_AGENT'] ?? ''), 0, 1000),
     ];

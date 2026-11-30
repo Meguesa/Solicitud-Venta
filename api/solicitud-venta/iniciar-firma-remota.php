@@ -7,6 +7,7 @@ header('Cache-Control: no-store');
 header('X-Content-Type-Options: nosniff');
 
 require_once __DIR__ . '/_common.php';
+require_once __DIR__ . '/evidencias-venta.php';
 require_once __DIR__ . '/importes-venta.php';
 
 if (($_SERVER['REQUEST_METHOD'] ?? '') !== 'POST') {
@@ -36,9 +37,6 @@ try {
     $principalFields = is_array($principal['fields'] ?? null) ? $principal['fields'] : [];
 
     frValidarPrincipal($principalFields, $folio, $correoUsuario);
-    if (strtoupper(trim((string) ($principalFields['field_103'] ?? ''))) !== 'FIRMADO') {
-        svResponderError(409, 'SELLER_SIGNATURE_REQUIRED', 'La firma del vendedor debe estar guardada antes de enviar al cliente.');
-    }
 
     $grupo = strtoupper(trim((string) ($principalFields['Solicitud_Grupo'] ?? '')));
     if ($grupo === '') $grupo = $folio;
@@ -66,6 +64,7 @@ try {
     });
 
     $snapshot = frCrearSnapshot($folio, $grupo, $principalFields, $items);
+    $snapshot['condicionesEnganche'] = svCondicionesEnganche();
     if ($detalleSolicitud) $snapshot['detalleCompleto'] = $detalleSolicitud;
     $snapshotJson = json_encode($snapshot, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
     if (!is_string($snapshotJson)) throw new RuntimeException('No fue posible serializar la solicitud para firma.');
@@ -87,6 +86,7 @@ try {
 
     $driveId = frObtenerDriveExpedientes($token, $config['siteId']);
     frAsegurarCarpeta($token, $driveId, $folio);
+    svAutorizacionVendedorRegistrar($token, $config, $driveId, $folio, $itemIdPrincipal, $items, $claims, 'ENVIO_A_FIRMA', $snapshot);
     frGuardarJson($token, $driveId, $folio, '_FIRMA_REMOTA.json', $estadoFirma);
 
     $actualizados = [];

@@ -55,7 +55,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          find src/js vobo -type f -name '*.js' -print0 | xargs -0 -n1 node --check
+          find src/js vobo firma -type f -name '*.js' -print0 | xargs -0 -n1 node --check
       - name: Pruebas de identificacion cliente (backend)
         shell: bash
         run: |
@@ -115,6 +115,14 @@ jobs:
           }
           console.log('6 reglas de identificacion frontend aprobadas');
           JS
+
+      - name: Validar importes, consentimiento de enganche y autorización electrónica
+        shell: bash
+        run: |
+          set -euo pipefail
+          php tests/qa/importes_venta.php
+          php tests/qa/evidencias_venta.php
+          node tests/qa/mejoras_venta.js
 
       - name: Simular dos sesiones SharePoint y reintentos de notificacion
         shell: bash

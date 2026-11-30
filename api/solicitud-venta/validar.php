@@ -7,6 +7,7 @@ header('Cache-Control: no-store');
 header('X-Content-Type-Options: nosniff');
 
 require_once __DIR__ . '/_common.php';
+require_once __DIR__ . '/evidencias-venta.php';
 require_once __DIR__ . '/notificaciones-flujo.php';
 require_once __DIR__ . '/pdf-final-lib.php';
 require_once __DIR__ . '/pdf-branding.php';
@@ -60,9 +61,8 @@ try {
     if ($solicitudGrupo === '') $solicitudGrupo = $folio;
 
     $firmaCliente = strtoupper(trim((string) ($principalFields['field_102'] ?? '')));
-    $firmaVendedor = strtoupper(trim((string) ($principalFields['field_103'] ?? '')));
-    if ($firmaCliente !== 'FIRMADO' || $firmaVendedor !== 'FIRMADO') {
-        svResponderError(409, 'SIGNATURES_REQUIRED', 'La firma del cliente y la firma del vendedor deben estar guardadas antes de enviar a Vo.Bo.');
+    if ($firmaCliente !== 'FIRMADO') {
+        svResponderError(409, 'SIGNATURES_REQUIRED', 'La firma del cliente debe estar guardada antes de enviar a Vo.Bo.');
     }
 
     $items = obtenerItemsGrupo(
@@ -155,6 +155,9 @@ try {
     // solicitud al flujo de Vo.Bo. Antes solo recibia la fecha del formulario,
     // por lo que el PDF terminaba mostrando 00:00.
     $fechaEnvioUtc = gmdate('Y-m-d\TH:i:s\Z');
+    $driveFirma = svPdfDriveExpedientes($graphToken, $config['siteId']);
+    svPdfAsegurarCarpeta($graphToken, $driveFirma, $folio);
+    svAutorizacionVendedorRegistrar($graphToken, $config, $driveFirma, $folio, $itemIdPrincipal, $items, $claims, 'ENVIO_A_VOBO');
 
     $actualizados = [];
     try {

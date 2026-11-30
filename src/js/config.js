@@ -7,7 +7,7 @@ window.SOLICITUD_VENTA_CONFIG = {
   }
 };
 
-// Titular Substituto es obligatorio para todos los tipos de solicitud.
+// Titular Substituto es obligatorio en previsión; no se exige en uso inmediato.
 document.addEventListener("DOMContentLoaded", () => {
   setTimeout(() => {
     const section = document.getElementById("sustitutoSection");
@@ -16,9 +16,10 @@ document.addEventListener("DOMContentLoaded", () => {
 
     const asegurarSustitutoUniversal = () => {
       if (!section) return;
-      section.hidden = false;
+      const esUsoInmediato = String(tipoOperacion?.value || "").trim().toUpperCase() === "USO INMEDIATO";
+      section.hidden = esUsoInmediato;
       section.querySelectorAll("input, select, textarea").forEach((control) => {
-        control.required = true;
+        control.required = !esUsoInmediato;
       });
     };
 

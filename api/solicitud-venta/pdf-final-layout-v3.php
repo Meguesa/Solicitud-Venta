@@ -2,6 +2,7 @@
 
 declare(strict_types=1);
 require_once __DIR__ . '/importes-venta.php';
+require_once __DIR__ . '/evidencias-venta.php';
 
 function svPdfV3Titulo(string $title): string
 {
@@ -110,7 +111,9 @@ function svPdfConstruirFinalFisicoV3(
     ?string $firmaVendedor = null,
     ?string $firmaVoboComercial = null,
     ?string $firmaVoboCobranza = null,
-    bool $preliminar = false
+    bool $preliminar = false,
+    array $autorizacionVendedor = [],
+    array $condicionesEnganche = []
 ): array {
     if (!$grupo) throw new RuntimeException('La solicitud no contiene componentes para generar el PDF.');
     usort($grupo, static function (array $a, array $b): int {
@@ -237,8 +240,13 @@ function svPdfConstruirFinalFisicoV3(
     }
     svPdfV3Section($grid,'Declaración de conformidad');
     $pdf->note('El cliente manifiesta su conformidad con la información capturada en esta Solicitud de Venta y con las condiciones, importes, componentes y servicios asentados en el expediente digital del folio. Asimismo, declara haber leído el Aviso de Privacidad de MEGUESA, S.A. de C.V. y autoriza el tratamiento de sus datos personales y, cuando corresponda, datos patrimoniales o financieros para elaborar, evaluar, formalizar, administrar y dar seguimiento a esta Solicitud de Venta. Aviso de Privacidad versión 11/09/2026; consentimiento solicitud-venta-2026-09-11-v1.');
+    if (svCondicionesFirmaValidas($condicionesEnganche, $firmaCliente)) {
+        svPdfV3Section($grid,'Condiciones de cancelación y devolución del enganche');
+        $pdf->note((string) $condicionesEnganche['texto'] . ' Versión: ' . (string) $condicionesEnganche['version']);
+    }
     svPdfV3Section($grid,'Firmas de conformidad');
-    $pdf->signaturePair($firmaCliente,$firmaVendedor,$cliente,$vendedor);
+    if (!svAutorizacionVendedorValida($autorizacionVendedor, $folio, (string) ($principal['Vendedor_Correo'] ?? ''))) $autorizacionVendedor = [];
+    $pdf->signaturePair($firmaCliente,$firmaVendedor,$cliente,$vendedor,$autorizacionVendedor);
     svPdfV3Section($grid,'Control del documento');
     $grid->row([
         ['Estatus final',$preliminar?'PRELIMINAR - EN REVISION':'APROBADA'],
@@ -266,11 +274,14 @@ function svPdfGenerarYGuardarFisicoV3(string $folio,array $grupo,string $graphTo
     $estado=svPdfFisicoCargarEstado($graphToken,$driveId,$folio);
     $firmaCliente=svPdfDescargarFirma($graphToken,$driveId,$folio,'FIRMA_CLIENTE');
     $firmaVendedor=svPdfDescargarFirma($graphToken,$driveId,$folio,'FIRMA_VENDEDOR');
+    $autorizacionVendedor=svEvidenciaLeer($graphToken,$driveId,$folio,'_AUTORIZACION_VENDEDOR.json');
+    $condicionesEnganche=svEvidenciaLeer($graphToken,$driveId,$folio,'_CONDICIONES_ENGANCHE.json');
+    $autorizacionValida=svAutorizacionVendedorValida($autorizacionVendedor,$folio,(string)(svPdfPrincipal($grupo)['Vendedor_Correo']??''));
     $firmaVoboComercial=svPdfDescargarFirma($graphToken,$driveId,$folio,'FIRMA_VOBO_COMERCIAL');
     $firmaVoboCobranza=svPdfDescargarFirma($graphToken,$driveId,$folio,'FIRMA_VOBO_COBRANZA');
-    $documento=svPdfConstruirFinalFisicoV3($folio,$grupo,$estado,$cobranzaRevisor,$cobranzaFecha,$firmaCliente,$firmaVendedor,$firmaVoboComercial,$firmaVoboCobranza);
+    $documento=svPdfConstruirFinalFisicoV3($folio,$grupo,$estado,$cobranzaRevisor,$cobranzaFecha,$firmaCliente,$firmaVendedor,$firmaVoboComercial,$firmaVoboCobranza,false,$autorizacionVendedor,$condicionesEnganche);
     $item=svPdfSubir($graphToken,$driveId,$folio,$documento['nombre'],$documento['contenido']);
-    return ['nombre'=>$documento['nombre'],'contenido'=>$documento['contenido'],'cliente'=>$documento['cliente'],'tipoVenta'=>$documento['tipoVenta'],'driveItemId'=>(string)($item['id']??''),'webUrl'=>(string)($item['webUrl']??''),'firmaClienteIncluida'=>is_string($firmaCliente)&&$firmaCliente!=='','firmaVendedorIncluida'=>is_string($firmaVendedor)&&$firmaVendedor!=='','firmaVoboComercialIncluida'=>is_string($firmaVoboComercial)&&$firmaVoboComercial!=='','firmaVoboCobranzaIncluida'=>is_string($firmaVoboCobranza)&&$firmaVoboCobranza!=='','layout'=>'fisico-v3'];
+    return ['nombre'=>$documento['nombre'],'contenido'=>$documento['contenido'],'cliente'=>$documento['cliente'],'tipoVenta'=>$documento['tipoVenta'],'driveItemId'=>(string)($item['id']??''),'webUrl'=>(string)($item['webUrl']??''),'firmaClienteIncluida'=>is_string($firmaCliente)&&$firmaCliente!=='','firmaVendedorIncluida'=>$autorizacionValida||(is_string($firmaVendedor)&&$firmaVendedor!==''),'firmaVoboComercialIncluida'=>is_string($firmaVoboComercial)&&$firmaVoboComercial!=='','firmaVoboCobranzaIncluida'=>is_string($firmaVoboCobranza)&&$firmaVoboCobranza!=='','layout'=>'fisico-v3'];
 }
 
 function svPdfGenerarYGuardarPreliminarFisicoV3(string $folio,array $grupo,string $graphToken,array $config): array
@@ -280,7 +291,10 @@ function svPdfGenerarYGuardarPreliminarFisicoV3(string $folio,array $grupo,strin
     $estado=svPdfFisicoCargarEstado($graphToken,$driveId,$folio);
     $firmaCliente=svPdfDescargarFirma($graphToken,$driveId,$folio,'FIRMA_CLIENTE');
     $firmaVendedor=svPdfDescargarFirma($graphToken,$driveId,$folio,'FIRMA_VENDEDOR');
-    $documento=svPdfConstruirFinalFisicoV3($folio,$grupo,$estado,'','',$firmaCliente,$firmaVendedor,null,null,true);
+    $autorizacionVendedor=svEvidenciaLeer($graphToken,$driveId,$folio,'_AUTORIZACION_VENDEDOR.json');
+    $condicionesEnganche=svEvidenciaLeer($graphToken,$driveId,$folio,'_CONDICIONES_ENGANCHE.json');
+    $autorizacionValida=svAutorizacionVendedorValida($autorizacionVendedor,$folio,(string)(svPdfPrincipal($grupo)['Vendedor_Correo']??''));
+    $documento=svPdfConstruirFinalFisicoV3($folio,$grupo,$estado,'','',$firmaCliente,$firmaVendedor,null,null,true,$autorizacionVendedor,$condicionesEnganche);
     $item=svPdfSubir($graphToken,$driveId,$folio,$documento['nombre'],$documento['contenido']);
     return [
         'nombre'=>$documento['nombre'],
@@ -290,7 +304,7 @@ function svPdfGenerarYGuardarPreliminarFisicoV3(string $folio,array $grupo,strin
         'driveItemId'=>(string)($item['id']??''),
         'webUrl'=>(string)($item['webUrl']??''),
         'firmaClienteIncluida'=>is_string($firmaCliente)&&$firmaCliente!=='',
-        'firmaVendedorIncluida'=>is_string($firmaVendedor)&&$firmaVendedor!=='',
+        'firmaVendedorIncluida'=>$autorizacionValida||(is_string($firmaVendedor)&&$firmaVendedor!==''),
         'firmaVoboComercialIncluida'=>false,
         'firmaVoboCobranzaIncluida'=>false,
         'layout'=>'fisico-v3-preliminar'

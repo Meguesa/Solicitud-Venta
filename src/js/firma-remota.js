@@ -52,7 +52,7 @@
         </select>
       </label>
       <div id="firmaRemotaAyuda" class="remote-signature-help" hidden>
-        El enlace seguro se generará después de revisar el resumen final y pulsar <strong>Enviar a firma</strong>. La firma del vendedor debe quedar registrada antes de generar el enlace.
+        El enlace seguro se generará después de revisar el resumen final y pulsar <strong>Enviar a firma</strong>. La autorización electrónica del vendedor se registrará al generar el enlace desde su sesión autenticada.
       </div>
       <div id="firmaRemotaResultado" class="remote-signature-result" hidden>
         <strong>Enlace de firma del cliente</strong>
@@ -118,7 +118,6 @@
       if (!folio) throw new Error("No fue posible obtener el folio de la solicitud.");
 
       await subirDocumentosSeleccionados(folio);
-      await asegurarFirmaVendedor(folio);
 
       if (window.solicitudVentaPersistencia?.guardarEstadoActual) {
         await window.solicitudVentaPersistencia.guardarEstadoActual();
@@ -160,11 +159,6 @@
       throw new Error("Debes confirmar la conformidad del financiamiento.");
     }
 
-    const expediente = window.solicitudVentaExtras?.capturarEstadoExpediente?.() || {};
-    if (!expediente?.firmas?.FIRMA_VENDEDOR) {
-      document.getElementById("firmasSection")?.scrollIntoView({ behavior: "smooth", block: "center" });
-      throw new Error("La firma del vendedor es obligatoria antes de enviar la solicitud al cliente.");
-    }
   }
 
   async function subirDocumentosSeleccionados(folio) {
@@ -186,19 +180,6 @@
       }
       card.dataset.uploadedKeys = Array.from(uploaded).join("|");
     }
-  }
-
-  async function asegurarFirmaVendedor(folio) {
-    const status = document.querySelector('[data-signature-status="FIRMA_VENDEDOR"]')?.textContent || "";
-    if (/ya guardada en el expediente/i.test(status)) return;
-
-    const canvas = document.getElementById("firmaVendedor");
-    if (!canvas) throw new Error("No fue posible localizar la firma del vendedor.");
-    const blob = await new Promise((resolve, reject) => {
-      canvas.toBlob((value) => value ? resolve(value) : reject(new Error("No fue posible generar la firma del vendedor.")), "image/png", 0.95);
-    });
-    const file = new File([blob], "FIRMA_VENDEDOR.png", { type: "image/png", lastModified: Date.now() });
-    await subirArchivo(folio, "FIRMA_VENDEDOR", file);
   }
 
   async function subirArchivo(folio, tipoDocumento, file) {

@@ -85,7 +85,14 @@
     }
   }
 
+  let condicionesEnganche = null;
   function render(snapshot) {
+    condicionesEnganche = snapshot.condicionesEnganche || null;
+    if (condicionesEnganche) {
+      document.getElementById("condicionesEngancheRemota").hidden = false;
+      texto("condicionesEngancheTexto", condicionesEnganche.texto);
+      texto("condicionesEngancheVersion", "Versión: " + condicionesEnganche.version);
+    }
     const cliente = snapshot.cliente || {};
     const venta = snapshot.venta || {};
     texto("folio", snapshot.folio || "");
@@ -208,6 +215,9 @@
     if (!document.getElementById("consentimiento").checked) {
       return mostrarMensaje("Debes leer y aceptar el Aviso de Privacidad antes de firmar.", "error");
     }
+    if (condicionesEnganche && !document.getElementById("aceptaCondicionesEnganche")?.checked) {
+      return mostrarMensaje("Debes aceptar las condiciones del enganche antes de firmar.", "error");
+    }
     if (!tieneFirma) return mostrarMensaje("Firma dentro del recuadro antes de continuar.", "error");
 
     const button = document.getElementById("btnFirmar");
@@ -216,6 +226,8 @@
     try {
       const data = await llamarApi("firmar", {
         consentimiento: true,
+        aceptaCondicionesEnganche: Boolean(condicionesEnganche && document.getElementById("aceptaCondicionesEnganche")?.checked),
+        condicionesEngancheVersion: condicionesEnganche?.version || "",
         consentimientoPrivacidad: true,
         consentimientoVersion: CONSENTIMIENTO_VERSION,
         avisoPrivacidadVersion: AVISO_PRIVACIDAD_VERSION,
