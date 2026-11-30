@@ -8,6 +8,7 @@ header('X-Content-Type-Options: nosniff');
 
 require_once __DIR__ . '/autorizacion.php';
 require_once __DIR__ . '/notificaciones.php';
+require_once __DIR__ . '/importes-venta.php';
 require_once __DIR__ . '/notificaciones-flujo.php';
 require_once __DIR__ . '/sharepoint-grupos.php';
 require_once __DIR__ . '/pdf-final-lib.php';
@@ -162,6 +163,7 @@ try {
             'folio' => $folio,
             'cliente' => $cliente,
             'precio' => $precioTexto,
+        ...svImportesVentaCorreo($principal),
             'componentes' => (string) max(1, (int) ($principal['Componente_Total'] ?? count($grupo))),
             'parte' => (string) $numeroParte,
             'partes' => (string) $totalPartes,
@@ -511,6 +513,8 @@ function nefPlantillaFinal(array $datos): string
     $folio = $h($datos['folio'] ?? '');
     $cliente = $h($datos['cliente'] ?? '');
     $precio = $h($datos['precio'] ?? '');
+    $precioLista = $h($datos['precioLista'] ?? 'No disponible');
+    $valorTotalConIntereses = $h($datos['valorTotalConIntereses'] ?? 'No disponible');
     $componentes = $h($datos['componentes'] ?? '');
     $parte = $h($datos['parte'] ?? '1');
     $partes = $h($datos['partes'] ?? '1');
@@ -529,7 +533,9 @@ function nefPlantillaFinal(array $datos): string
         . '<table role="presentation" width="100%" cellspacing="0" cellpadding="8" style="border-collapse:collapse;font-size:14px">'
         . '<tr><td style="width:38%;font-weight:700;border-bottom:1px solid #eee7e1">Folio</td><td style="border-bottom:1px solid #eee7e1">' . $folio . '</td></tr>'
         . '<tr><td style="font-weight:700;border-bottom:1px solid #eee7e1">Cliente</td><td style="border-bottom:1px solid #eee7e1">' . $cliente . '</td></tr>'
-        . '<tr><td style="font-weight:700;border-bottom:1px solid #eee7e1">Precio total</td><td style="border-bottom:1px solid #eee7e1">' . $precio . '</td></tr>'
+        . '<tr><td style="font-weight:700;border-bottom:1px solid #eee7e1">Precio de venta</td><td style="border-bottom:1px solid #eee7e1">' . $precio . '</td></tr>'
+        . '<tr><td style="font-weight:700;border-bottom:1px solid #eee7e1">Precio de lista</td><td style="border-bottom:1px solid #eee7e1">' . $precioLista . '</td></tr>'
+        . '<tr><td style="font-weight:700;border-bottom:1px solid #eee7e1">Valor total con intereses</td><td style="border-bottom:1px solid #eee7e1">' . $valorTotalConIntereses . '</td></tr>'
         . '<tr><td style="font-weight:700;border-bottom:1px solid #eee7e1">Componentes</td><td style="border-bottom:1px solid #eee7e1">' . $componentes . '</td></tr>'
         . '<tr><td style="font-weight:700">Archivos adjuntos</td><td>' . $archivos . '</td></tr>'
         . '</table>'

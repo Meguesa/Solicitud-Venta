@@ -56,28 +56,15 @@ try {
     $fields = is_array($principal['fields'] ?? null) ? $principal['fields'] : [];
     pfrValidarPrincipal($fields, $folio, $correoUsuario);
 
-    // field_103 es un indicador derivado. En el flujo remoto la firma se sube
-    // primero como FIRMA_VENDEDOR.png y, acto seguido, se ejecuta este preflight.
-    // Si SharePoint aun conserva PENDIENTE por una sincronizacion incompleta,
-    // verificamos la evidencia persistida en Expedientes_Ventas antes de bloquear.
-    $firmaVendedor = strtoupper(trim((string) ($fields['field_103'] ?? '')));
-    if ($firmaVendedor !== 'FIRMADO') {
-        $driveId = pfrObtenerDriveExpedientes($token, $config['siteId']);
-        if (!pfrExisteFirmaVendedor($token, $driveId, $folio)) {
-            svResponderError(409, 'SELLER_SIGNATURE_REQUIRED', 'La firma del vendedor debe estar guardada antes de enviar al cliente.');
-        }
-    }
-
+    // La autorización del vendedor se registra en iniciar-firma-remota.php, después de validar el grupo completo.
     $url = 'https://graph.microsoft.com/v1.0/sites/' . rawurlencode($config['siteId'])
         . '/lists/' . rawurlencode($config['listId'])
         . '/items/' . rawurlencode($itemIdReal)
         . '/fields';
 
-    // Repara el indicador de la firma al mismo tiempo que prepara la firma del
-    // titular. De esta manera iniciar-firma-remota.php recibe un estado coherente.
+    // Preparar exclusivamente al titular, sin simular autorización del vendedor.
     $body = json_encode([
         'field_102' => 'PENDIENTE',
-        'field_103' => 'FIRMADO',
     ], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
     if (!is_string($body)) throw new RuntimeException('No fue posible preparar la actualizacion del titular.');
 
@@ -93,7 +80,7 @@ try {
         'folio' => $folio,
         'itemId' => $itemIdReal,
         'firmaTitularEstatus' => 'PENDIENTE',
-        'firmaVendedorEstatus' => 'FIRMADO',
+        'firmaVendedorEstatus' => (string) ($fields['field_103'] ?? 'PENDIENTE'),
     ], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
 } catch (Throwable $error) {
     error_log('Solicitud Venta preparar firma remota: ' . $error->getMessage());

@@ -1,6 +1,8 @@
 <?php
 
 declare(strict_types=1);
+require_once __DIR__ . '/importes-venta.php';
+require_once __DIR__ . '/evidencias-venta.php';
 
 function svPdfV3Titulo(string $title): string
 {
@@ -109,7 +111,9 @@ function svPdfConstruirFinalFisicoV3(
     ?string $firmaVendedor = null,
     ?string $firmaVoboComercial = null,
     ?string $firmaVoboCobranza = null,
-    bool $preliminar = false
+    bool $preliminar = false,
+    array $autorizacionVendedor = [],
+    array $condicionesEnganche = []
 ): array {
     if (!$grupo) throw new RuntimeException('La solicitud no contiene componentes para generar el PDF.');
     usort($grupo, static function (array $a, array $b): int {
@@ -162,9 +166,9 @@ function svPdfConstruirFinalFisicoV3(
     $grid->row([['Fecha de nacimiento',svPdfFisicoValor($controles,'fechaNacimiento',$principal,['field_10'],'date')],['Sexo',svPdfFisicoValor($controles,'clienteSexo',$principal,['field_12'])],['Estado civil',svPdfFisicoValor($controles,'clienteEstadoCivil',$principal,['field_13'])],['Nacionalidad',svPdfFisicoValor($controles,'clienteNacionalidad',$principal,['Cliente_Nacionalidad'])]],[1.25,.65,1,1.05]);
     $grid->row([['Régimen matrimonial',svPdfFisicoValor($controles,'clienteRegimenMatrimonial',$principal,['Cliente_Regimen_Matrimonial'])],['Vivienda',svPdfFisicoValor($controles,'clienteVivienda',$principal,['field_14'])],['Escolaridad',svPdfFisicoValor($controles,'clienteEscolaridad',$principal,['Cliente_Escolaridad'])]],[1.35,1,1]);
     $grid->row([['Domicilio actual',svPdfFisicoValor($controles,'clienteDomicilio',$principal,['field_15'])],['Número',svPdfFisicoValor($controles,'clienteNumero',$principal,['field_16'])],['Colonia',svPdfFisicoValor($controles,'clienteColonia',$principal,['field_17'])]],[2,.7,1.3]);
-    $grid->row([['Ciudad',svPdfFisicoValor($controles,'clienteCiudad',$principal,['Cliente_Ciudad'])],['Municipio',svPdfFisicoValor($controles,'clienteMunicipio',$principal,['field_18'])],['Provincia / Estado',svPdfFisicoValor($controles,'clienteEstado',$principal,['field_19'])],['C.P.',svPdfFisicoValor($controles,'clienteCp',$principal,['field_20'])]],[1,1,1.2,.65]);
+    $grid->row([['Municipio',svPdfFisicoValor($controles,'clienteMunicipio',$principal,['field_18'])],['Provincia / Estado',svPdfFisicoValor($controles,'clienteEstado',$principal,['field_19'])],['C.P.',svPdfFisicoValor($controles,'clienteCp',$principal,['field_20'])]],[1.5,1.2,.65]);
     $grid->row([['Teléfono',svPdfFisicoValor($controles,'clienteTelefono',$principal,['Cliente_Telefono'])],['Celular',svPdfFisicoValor($controles,'clienteCelular',$principal,['field_21'])],['Correo electrónico',svPdfFisicoValor($controles,'clienteCorreo',$principal,['field_22'])]],[.9,.9,1.8]);
-    $grid->row([['Domicilio anterior',svPdfFisicoValor($controles,'clienteDomicilioAnterior',$principal,['Cliente_Domicilio_Anterior'])],['Antigüedad en domicilio anterior',svPdfFisicoValor($controles,'clienteAntiguedadDomicilioAnterior',$principal,['Cliente_Antiguedad_Domicilio_Anterior'])],['Número de dependientes',svPdfFisicoValor($controles,'clienteDependientes',$principal,['field_23'])]],[1.8,1.2,.8]);
+    $grid->row([['Número de dependientes',svPdfFisicoValor($controles,'clienteDependientes',$principal,['field_23'])]]);
     $grid->row([['Edades de dependientes',svPdfFisicoValor($controles,'clienteEdadesDependientes',$principal,['field_24'])],['Cónyuge',svPdfFisicoValor($controles,'clienteConyuge',$principal,['field_25'])],['Fecha nacimiento cónyuge',svPdfFisicoValor($controles,'clienteConyugeFechaNacimiento',$principal,['Conyuge_Fecha_Nacimiento'],'date')],['Edad cónyuge',svPdfFisicoValor($controles,'clienteConyugeEdad',$principal,['field_26'])]],[1.05,1.25,1.05,.65]);
 
     $laborOcupacion = svPdfFisicoValor($controles,'laboralOcupacion',$principal,['field_28']);
@@ -173,7 +177,7 @@ function svPdfConstruirFinalFisicoV3(
         svPdfV3Section($grid,'Información Laboral');
         $grid->row([['Empresa actual',$laborEmpresa],['Ocupación',$laborOcupacion]],[1.7,1.3]);
         $grid->row([['Domicilio laboral',svPdfFisicoValor($controles,'laboralDomicilio',$principal,['field_29'])],['Número',svPdfFisicoValor($controles,'laboralNumero',$principal,['field_30'])],['Colonia',svPdfFisicoValor($controles,'laboralColonia',$principal,['field_31'])]],[1.8,.65,1.15]);
-        $grid->row([['Ciudad',svPdfFisicoValor($controles,'laboralCiudad',$principal,['field_32'])],['Municipio',svPdfFisicoValor($controles,'laboralMunicipio',$principal,['field_33'])],['Provincia / Estado',svPdfFisicoValor($controles,'laboralEstado',$principal,['field_34'])],['C.P.',svPdfFisicoValor($controles,'laboralCp',$principal,['field_35'])]],[1,1,1.2,.65]);
+        $grid->row([['Municipio',svPdfFisicoValor($controles,'laboralMunicipio',$principal,['field_33'])],['Provincia / Estado',svPdfFisicoValor($controles,'laboralEstado',$principal,['field_34'])],['C.P.',svPdfFisicoValor($controles,'laboralCp',$principal,['field_35'])]],[1.5,1.2,.65]);
         $grid->row([['Teléfono',svPdfFisicoValor($controles,'laboralTelefono',$principal,['field_36'])],['Ext.',svPdfFisicoValor($controles,'laboralExtension',$principal,['field_37'])],['Actividad en la empresa',svPdfFisicoValor($controles,'laboralActividad',$principal,['field_38'])],['Sector',svPdfFisicoValor($controles,'laboralSector',$principal,['field_39'])]],[1,.55,1.5,.85]);
         $grid->row([['Antigüedad en su empleo actual',svPdfFisicoValor($controles,'laboralAntiguedad',$principal,['field_40'])],['Antigüedad en su empleo anterior',svPdfFisicoValor($controles,'laboralAntiguedadAnterior',$principal,['Laboral_Antiguedad_Anterior'])]]);
     }
@@ -190,9 +194,11 @@ function svPdfConstruirFinalFisicoV3(
         $grid->row([['Referencia 2 · Nombre',svPdfFisicoValor($controles,'referencia2Nombre',$principal,['Referencia2_Nombre','Referencia_2_Nombre','Referencia_Familiar2_Nombre'])],['Teléfono',svPdfFisicoValor($controles,'referencia2Telefono',$principal,['Referencia2_Telefono','Referencia_2_Telefono','Referencia_Familiar2_Telefono'])],['Celular',svPdfFisicoValor($controles,'referencia2Celular',$principal,['Referencia2_Celular','Referencia_2_Celular','Referencia_Familiar2_Celular'])]],[1.7,.9,.9]);
     }
 
-    svPdfV3Section($grid,'Datos Titular Substituto');
-    $grid->row([['Nombre',svPdfFisicoValor($controles,'sustitutoNombre',$principal,['field_41'])],['Domicilio',svPdfFisicoValor($controles,'sustitutoDomicilio',$principal,['field_42'])],['Edad',svPdfFisicoValor($controles,'sustitutoEdad',$principal,['field_43'])]],[1.25,1.7,.55]);
-    $grid->row([['Teléfono',svPdfFisicoValor($controles,'sustitutoTelefono',$principal,['field_44'])],['Parentesco',svPdfFisicoValor($controles,'sustitutoParentesco',$principal,['field_45'])],['I.D.',svPdfFisicoValor($controles,'sustitutoId',$principal,['field_46'])]],[1.2,1,1]);
+    if ($operacionPrincipal !== 'USO INMEDIATO') {
+        svPdfV3Section($grid,'Datos Titular Substituto');
+        $grid->row([['Nombre',svPdfFisicoValor($controles,'sustitutoNombre',$principal,['field_41'])],['Domicilio',svPdfFisicoValor($controles,'sustitutoDomicilio',$principal,['field_42'])],['Edad',svPdfFisicoValor($controles,'sustitutoEdad',$principal,['field_43'])]],[1.25,1.7,.55]);
+        $grid->row([['Teléfono',svPdfFisicoValor($controles,'sustitutoTelefono',$principal,['field_44'])],['Parentesco',svPdfFisicoValor($controles,'sustitutoParentesco',$principal,['field_45'])],['I.D.',svPdfFisicoValor($controles,'sustitutoId',$principal,['field_46'])]],[1.2,1,1]);
+    }
 
     if ($operacionPrincipal === 'USO INMEDIATO') {
         svPdfV3Section($grid,'Información de Uso Inmediato');
@@ -212,10 +218,10 @@ function svPdfConstruirFinalFisicoV3(
     $formaPago=strtoupper(svPdfFisicoValor($controles,'formaPago',$principal,['field_62']));
     if($formaPago==='CREDITO'||$formaPago==='CRÉDITO'){
         $grid->subBand('Financiamiento');
-        $grid->row([['Valor total',svPdfFisicoValor($controles,'precioTotal',$principal,['field_70','field_63'],'money')],['Inicial',svPdfFisicoValor($controles,'enganche',$principal,['field_71','field_64'],'money')],['Saldo',svPdfFisicoValor($controles,'saldo',$principal,['field_72','field_65'],'money')]]);
+        $grid->row([['Valor total con intereses',svImporteVentaTexto(svImportesVenta($principal)['valorTotalConIntereses'])],['Inicial',svPdfFisicoValor($controles,'enganche',$principal,['field_71','field_64'],'money')],['Saldo',svPdfFisicoValor($controles,'saldo',$principal,['field_72','field_65'],'money')]]);
         $grid->row([['Mensualidades',svPdfFisicoValor($controles,'mensualidades',$principal,['field_66','field_73'])],['Importe mensual',svPdfFisicoValor($controles,'importeMensual',$principal,['field_67','field_74'],'money')],['Día de pago',svPdfFisicoValor($controles,'diaPago',$principal,['field_68'])],['Fecha de inicio',svPdfFisicoValor($controles,'fechaPrimerVencimiento',$principal,['field_75'],'date')]],[.9,1.1,.75,1.25]);
         $grid->row([['Precio de lista',svPdfFisicoValor($controles,'precioLista',$principal,['field_76','Precio_Base_Componente'],'money')],['Bonificación',svPdfFisicoValor($controles,'bonificacion',$principal,['field_77'],'money')],['Monto a financiar',svPdfFisicoValor($controles,'montoFinanciar',$principal,['field_78'],'money')],['Interés (%)',svPdfFisicoValor($controles,'interesFinanciamiento',$principal,['field_79'])]],[1.1,.9,1.2,.75]);
-        $grid->row([['Periodo de pagos',svPdfFisicoValor($controles,'periodoPagos',$principal,['field_80'])],['Pagos anuales',svPdfFisicoValor($controles,'pagosAnuales',$principal,['field_81'])],['Total a pagar',svPdfFisicoValor($controles,'totalPagar',$principal,['field_82'],'money')],['Conformidad',svPdfFisicoValor($controles,'conformidadFinanciamiento',$principal,['Financiamiento_Conformidad'],'bool')]],[1.1,.9,1.15,.8]);
+        $grid->row([['Periodo de pagos',svPdfFisicoValor($controles,'periodoPagos',$principal,['field_80'])],['Pagos anuales',svPdfFisicoValor($controles,'pagosAnuales',$principal,['field_81'])],['Pagos financiados (sin enganche)',svPdfFisicoValor($controles,'totalPagar',$principal,['field_82'],'money')],['Conformidad',svPdfFisicoValor($controles,'conformidadFinanciamiento',$principal,['Financiamiento_Conformidad'],'bool')]],[1.1,.9,1.15,.8]);
     }
 
     svPdfV3Section($grid,'Documentación recibida');
@@ -236,8 +242,13 @@ function svPdfConstruirFinalFisicoV3(
     }
     svPdfV3Section($grid,'Declaración de conformidad');
     $pdf->note('El cliente manifiesta su conformidad con la información capturada en esta Solicitud de Venta y con las condiciones, importes, componentes y servicios asentados en el expediente digital del folio. Asimismo, declara haber leído el Aviso de Privacidad de MEGUESA, S.A. de C.V. y autoriza el tratamiento de sus datos personales y, cuando corresponda, datos patrimoniales o financieros para elaborar, evaluar, formalizar, administrar y dar seguimiento a esta Solicitud de Venta. Aviso de Privacidad versión 11/09/2026; consentimiento solicitud-venta-2026-09-11-v1.');
+    if (svCondicionesFirmaValidas($condicionesEnganche, $firmaCliente)) {
+        svPdfV3Section($grid,'Condiciones de cancelación y devolución del enganche');
+        $pdf->note((string) $condicionesEnganche['texto'] . ' Versión: ' . (string) $condicionesEnganche['version']);
+    }
     svPdfV3Section($grid,'Firmas de conformidad');
-    $pdf->signaturePair($firmaCliente,$firmaVendedor,$cliente,$vendedor);
+    if (!svAutorizacionVendedorValida($autorizacionVendedor, $folio, (string) ($principal['Vendedor_Correo'] ?? ''))) $autorizacionVendedor = [];
+    $pdf->signaturePair($firmaCliente,$firmaVendedor,$cliente,$vendedor,$autorizacionVendedor);
     svPdfV3Section($grid,'Control del documento');
     $grid->row([
         ['Estatus final',$preliminar?'PRELIMINAR - EN REVISION':'APROBADA'],
@@ -265,11 +276,14 @@ function svPdfGenerarYGuardarFisicoV3(string $folio,array $grupo,string $graphTo
     $estado=svPdfFisicoCargarEstado($graphToken,$driveId,$folio);
     $firmaCliente=svPdfDescargarFirma($graphToken,$driveId,$folio,'FIRMA_CLIENTE');
     $firmaVendedor=svPdfDescargarFirma($graphToken,$driveId,$folio,'FIRMA_VENDEDOR');
+    $autorizacionVendedor=svEvidenciaLeer($graphToken,$driveId,$folio,'_AUTORIZACION_VENDEDOR.json');
+    $condicionesEnganche=svEvidenciaLeer($graphToken,$driveId,$folio,'_CONDICIONES_ENGANCHE.json');
+    $autorizacionValida=svAutorizacionVendedorValida($autorizacionVendedor,$folio,(string)(svPdfPrincipal($grupo)['Vendedor_Correo']??''));
     $firmaVoboComercial=svPdfDescargarFirma($graphToken,$driveId,$folio,'FIRMA_VOBO_COMERCIAL');
     $firmaVoboCobranza=svPdfDescargarFirma($graphToken,$driveId,$folio,'FIRMA_VOBO_COBRANZA');
-    $documento=svPdfConstruirFinalFisicoV3($folio,$grupo,$estado,$cobranzaRevisor,$cobranzaFecha,$firmaCliente,$firmaVendedor,$firmaVoboComercial,$firmaVoboCobranza);
+    $documento=svPdfConstruirFinalFisicoV3($folio,$grupo,$estado,$cobranzaRevisor,$cobranzaFecha,$firmaCliente,$firmaVendedor,$firmaVoboComercial,$firmaVoboCobranza,false,$autorizacionVendedor,$condicionesEnganche);
     $item=svPdfSubir($graphToken,$driveId,$folio,$documento['nombre'],$documento['contenido']);
-    return ['nombre'=>$documento['nombre'],'contenido'=>$documento['contenido'],'cliente'=>$documento['cliente'],'tipoVenta'=>$documento['tipoVenta'],'driveItemId'=>(string)($item['id']??''),'webUrl'=>(string)($item['webUrl']??''),'firmaClienteIncluida'=>is_string($firmaCliente)&&$firmaCliente!=='','firmaVendedorIncluida'=>is_string($firmaVendedor)&&$firmaVendedor!=='','firmaVoboComercialIncluida'=>is_string($firmaVoboComercial)&&$firmaVoboComercial!=='','firmaVoboCobranzaIncluida'=>is_string($firmaVoboCobranza)&&$firmaVoboCobranza!=='','layout'=>'fisico-v3'];
+    return ['nombre'=>$documento['nombre'],'contenido'=>$documento['contenido'],'cliente'=>$documento['cliente'],'tipoVenta'=>$documento['tipoVenta'],'driveItemId'=>(string)($item['id']??''),'webUrl'=>(string)($item['webUrl']??''),'firmaClienteIncluida'=>is_string($firmaCliente)&&$firmaCliente!=='','firmaVendedorIncluida'=>$autorizacionValida||(is_string($firmaVendedor)&&$firmaVendedor!==''),'firmaVoboComercialIncluida'=>is_string($firmaVoboComercial)&&$firmaVoboComercial!=='','firmaVoboCobranzaIncluida'=>is_string($firmaVoboCobranza)&&$firmaVoboCobranza!=='','layout'=>'fisico-v3'];
 }
 
 function svPdfGenerarYGuardarPreliminarFisicoV3(string $folio,array $grupo,string $graphToken,array $config): array
@@ -279,7 +293,10 @@ function svPdfGenerarYGuardarPreliminarFisicoV3(string $folio,array $grupo,strin
     $estado=svPdfFisicoCargarEstado($graphToken,$driveId,$folio);
     $firmaCliente=svPdfDescargarFirma($graphToken,$driveId,$folio,'FIRMA_CLIENTE');
     $firmaVendedor=svPdfDescargarFirma($graphToken,$driveId,$folio,'FIRMA_VENDEDOR');
-    $documento=svPdfConstruirFinalFisicoV3($folio,$grupo,$estado,'','',$firmaCliente,$firmaVendedor,null,null,true);
+    $autorizacionVendedor=svEvidenciaLeer($graphToken,$driveId,$folio,'_AUTORIZACION_VENDEDOR.json');
+    $condicionesEnganche=svEvidenciaLeer($graphToken,$driveId,$folio,'_CONDICIONES_ENGANCHE.json');
+    $autorizacionValida=svAutorizacionVendedorValida($autorizacionVendedor,$folio,(string)(svPdfPrincipal($grupo)['Vendedor_Correo']??''));
+    $documento=svPdfConstruirFinalFisicoV3($folio,$grupo,$estado,'','',$firmaCliente,$firmaVendedor,null,null,true,$autorizacionVendedor,$condicionesEnganche);
     $item=svPdfSubir($graphToken,$driveId,$folio,$documento['nombre'],$documento['contenido']);
     return [
         'nombre'=>$documento['nombre'],
@@ -289,7 +306,7 @@ function svPdfGenerarYGuardarPreliminarFisicoV3(string $folio,array $grupo,strin
         'driveItemId'=>(string)($item['id']??''),
         'webUrl'=>(string)($item['webUrl']??''),
         'firmaClienteIncluida'=>is_string($firmaCliente)&&$firmaCliente!=='',
-        'firmaVendedorIncluida'=>is_string($firmaVendedor)&&$firmaVendedor!=='',
+        'firmaVendedorIncluida'=>$autorizacionValida||(is_string($firmaVendedor)&&$firmaVendedor!==''),
         'firmaVoboComercialIncluida'=>false,
         'firmaVoboCobranzaIncluida'=>false,
         'layout'=>'fisico-v3-preliminar'
