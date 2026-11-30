@@ -154,6 +154,9 @@ jobs:
       - name: Construir paquete (sin FTP ni correos)
         run: python3 tools/build_solicitud_package.py
 
+      - name: Probar publicacion FTPS, reintentos y verificacion de archivos sin red
+        run: python3 tests/qa/deploy_ftps.py
+
       - name: Construir paquete aislado de Solicitud Venta QA (sin publicar)
         run: python3 tools/build_solicitud_qa.py
 
@@ -320,7 +323,7 @@ jobs:
     if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && inputs.alcance != 'qa_integral' && needs.qa.result == 'success'
     name: Construir y publicar Solicitud de Venta
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 40
 
     steps:
       - name: Descargar Solicitud de Venta
