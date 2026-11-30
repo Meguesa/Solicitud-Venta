@@ -36,7 +36,7 @@ jobs:
     if: github.event_name == 'pull_request' || (github.ref == 'refs/heads/qa/aislamiento-solicitud-venta-20261110' && (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.alcance == 'qa_integral')))
     name: Verificación aislada (sin publicar)
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 20
     steps:
       - name: Descargar repositorio para auditoría
         uses: actions/checkout@v6
@@ -157,24 +157,39 @@ jobs:
       - name: Construir paquete aislado de Solicitud Venta QA (sin publicar)
         run: python3 tools/build_solicitud_qa.py
 
-      - name: Instalar navegador de pruebas aislado
+      - name: Instalar navegador y herramientas de verificación PDF
         run: |
+          set -euo pipefail
           npm install --no-save --no-package-lock playwright
           npx playwright install --with-deps chromium
+          if ! command -v pdftotext >/dev/null 2>&1; then
+            sudo apt-get update
+            sudo apt-get install -y poppler-utils
+          fi
+          pdftotext -v
+          command -v pdftotext
 
       - name: Ejecutar simulación de navegador y endpoints PHP con Graph ficticio
         shell: bash
         run: |
           set -euo pipefail
           set +e
-          node tests/qa/simulacion_integral.cjs
-          browser_status=$?
-          php tests/qa/simulacion_pdf_correo.php
-          pdf_status=$?
+          node tests/qa/simulacion_integral.cjs 2>&1 | tee qa-auditoria-resultados/simulacion_integral.log
+          browser_status=${PIPESTATUS[0]}
+          php tests/qa/simulacion_pdf_correo.php 2>&1 | tee qa-auditoria-resultados/simulacion_pdf_correo.log
+          pdf_status=${PIPESTATUS[0]}
           set -e
           echo "Simulacion navegador/endpoints: $browser_status; PDF/correo: $pdf_status"
           test "$browser_status" = 0
           test "$pdf_status" = 0
+
+      - name: Publicar reporte completo de simulaciones
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: simulaciones-integrales-qa
+          path: qa-auditoria-resultados/*.log
+          if-no-files-found: warn
 
       - name: Validar PHP empaquetado QA
         shell: bash

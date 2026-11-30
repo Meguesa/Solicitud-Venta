@@ -59,7 +59,8 @@
     // para dejar una sola accion, junto al folio como parte del encabezado.
     document.getElementById("btnRegresarInicioInferior")?.remove();
 
-    if (document.getElementById("btnRegresarInicioSolicitud")) return;
+    // index.php ya incluye el acceso Mis solicitudes; no duplicarlo.
+    if (document.getElementById("btnVolverMisSolicitudes") || document.getElementById("btnRegresarInicioSolicitud")) return;
     const banner = document.querySelector("#solicitudForm .form-banner");
     const folioBox = banner?.querySelector(".folio-box");
     if (!(banner instanceof HTMLElement) || !(folioBox instanceof HTMLElement)) return;
@@ -82,7 +83,8 @@
       window.location.href = "/solicitud-venta/inicio/";
     });
 
-    banner.insertBefore(wrapper, folioBox);
+    // El folio puede estar anidado dentro de .user-box.
+    folioBox.before(wrapper);
     wrapper.appendChild(button);
     wrapper.appendChild(folioBox);
   }
