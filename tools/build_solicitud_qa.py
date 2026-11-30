@@ -224,6 +224,18 @@ def build_qa() -> None:
     return $fallback;""",
         "QA roles"
     )
+    content = exact_replace(
+        content,
+        "    if (svSolicitudEstaAutenticado()) return;",
+        """    if (svSolicitudEstaAutenticado()) return;
+    $qaConfig = svConfig();
+    $qaSession = svUsuarioSesionPortal($qaConfig['tenantId']);
+    if (is_array($qaSession) && !empty($qaSession['preferred_username'] ?? $qaSession['upn'] ?? '')) {
+        http_response_code(403);
+        exit('Acceso QA exclusivo para cuenta Sistemas. No se modificó producción.');
+    }""",
+        "QA clear access denied"
+    )
     auth.write_text(content, encoding="utf-8")
 
     mail = api / "notificaciones.php"

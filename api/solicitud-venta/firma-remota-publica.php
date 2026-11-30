@@ -67,6 +67,12 @@ try {
     }
 
     $condiciones = is_array($snapshot['condicionesEnganche'] ?? null) ? $snapshot['condicionesEnganche'] : [];
+    if ($condiciones) {
+        $autorizacion = svEvidenciaLeer($graphToken, $driveId, $folio, '_AUTORIZACION_VENDEDOR.json');
+        if (!svAutorizacionVendedorValida($autorizacion, $folio, (string) ($principalFields['Vendedor_Correo'] ?? ''))) {
+            svResponderError(409, 'SELLER_SIGNATURE_REQUIRED', 'La autorización electrónica del vendedor no está disponible.');
+        }
+    }
     if ($condiciones && !svAceptaCondicionesEnganche($payload, $condiciones)) {
         svResponderError(409, 'ENGANCHE_CONSENT_REQUIRED', 'Debes leer y aceptar las condiciones del enganche antes de firmar.');
     }
@@ -76,6 +82,9 @@ try {
     }
     $firmaBinaria = base64_decode($firmaMatch[1], true);
     if ($firmaBinaria === false || strlen($firmaBinaria) < 500) svResponderError(400, 'EMPTY_SIGNATURE', 'La firma esta vacia.');
+    if (substr($firmaBinaria, 0, 8) !== "\x89PNG\x0D\x0A\x1A\x0A" || @getimagesizefromstring($firmaBinaria) === false) {
+        svResponderError(400, 'INVALID_SIGNATURE', 'La firma no contiene una imagen PNG válida.');
+    }
     if (strlen($firmaBinaria) > 3 * 1024 * 1024) svResponderError(413, 'SIGNATURE_TOO_LARGE', 'La firma supera el limite permitido.');
 
     if (strtoupper(trim((string) ($principalFields['field_103'] ?? ''))) !== 'FIRMADO') {
@@ -180,7 +189,15 @@ function frpValidarEstado(array $estado, string $folio, string $tokenPlano): voi
     $hash = trim((string) ($estado['tokenHash'] ?? ''));
     if ($hash === '' || !hash_equals($hash, hash('sha256', $tokenPlano))) svResponderError(403, 'TOKEN_FORBIDDEN', 'El enlace de firma no es valido.');
     $expira = strtotime((string) ($estado['expiraUtc'] ?? ''));
-    if ($expira !== false && time() > $expira) svResponderError(410, 'TOKEN_EXPIRED', 'El enlace de firma ha expirado. Solicita uno nuevo a tu asesor.');
+    if ($expira === false || time() > $expira) svResponderError(410, 'TOKEN_EXPIRED', 'El enlace de firma ha expirado. Solicita uno nuevo a tu asesor.');
+    $snapshot = $estado['snapshot'] ?? null;
+    $hashSnapshot = (string) ($estado['snapshotSha256'] ?? '');
+    if (is_array($snapshot) && isset($snapshot['condicionesEnganche'])) {
+        $json = json_encode($snapshot, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+        if (!is_string($json) || $hashSnapshot === '' || !hash_equals($hashSnapshot, hash('sha256', $json))) {
+            svResponderError(409, 'SNAPSHOT_INVALID', 'La solicitud cambió o su evidencia no es válida. Solicita un enlace nuevo.');
+        }
+    }
 }
 
 /** @return array<string,mixed> */

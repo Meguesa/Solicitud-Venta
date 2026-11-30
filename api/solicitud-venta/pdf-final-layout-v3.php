@@ -194,9 +194,11 @@ function svPdfConstruirFinalFisicoV3(
         $grid->row([['Referencia 2 · Nombre',svPdfFisicoValor($controles,'referencia2Nombre',$principal,['Referencia2_Nombre','Referencia_2_Nombre','Referencia_Familiar2_Nombre'])],['Teléfono',svPdfFisicoValor($controles,'referencia2Telefono',$principal,['Referencia2_Telefono','Referencia_2_Telefono','Referencia_Familiar2_Telefono'])],['Celular',svPdfFisicoValor($controles,'referencia2Celular',$principal,['Referencia2_Celular','Referencia_2_Celular','Referencia_Familiar2_Celular'])]],[1.7,.9,.9]);
     }
 
-    svPdfV3Section($grid,'Datos Titular Substituto');
-    $grid->row([['Nombre',svPdfFisicoValor($controles,'sustitutoNombre',$principal,['field_41'])],['Domicilio',svPdfFisicoValor($controles,'sustitutoDomicilio',$principal,['field_42'])],['Edad',svPdfFisicoValor($controles,'sustitutoEdad',$principal,['field_43'])]],[1.25,1.7,.55]);
-    $grid->row([['Teléfono',svPdfFisicoValor($controles,'sustitutoTelefono',$principal,['field_44'])],['Parentesco',svPdfFisicoValor($controles,'sustitutoParentesco',$principal,['field_45'])],['I.D.',svPdfFisicoValor($controles,'sustitutoId',$principal,['field_46'])]],[1.2,1,1]);
+    if ($operacionPrincipal !== 'USO INMEDIATO') {
+        svPdfV3Section($grid,'Datos Titular Substituto');
+        $grid->row([['Nombre',svPdfFisicoValor($controles,'sustitutoNombre',$principal,['field_41'])],['Domicilio',svPdfFisicoValor($controles,'sustitutoDomicilio',$principal,['field_42'])],['Edad',svPdfFisicoValor($controles,'sustitutoEdad',$principal,['field_43'])]],[1.25,1.7,.55]);
+        $grid->row([['Teléfono',svPdfFisicoValor($controles,'sustitutoTelefono',$principal,['field_44'])],['Parentesco',svPdfFisicoValor($controles,'sustitutoParentesco',$principal,['field_45'])],['I.D.',svPdfFisicoValor($controles,'sustitutoId',$principal,['field_46'])]],[1.2,1,1]);
+    }
 
     if ($operacionPrincipal === 'USO INMEDIATO') {
         svPdfV3Section($grid,'Información de Uso Inmediato');

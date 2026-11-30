@@ -157,6 +157,18 @@ jobs:
       - name: Construir paquete aislado de Solicitud Venta QA (sin publicar)
         run: python3 tools/build_solicitud_qa.py
 
+      - name: Instalar navegador de pruebas aislado
+        run: |
+          npm install --no-save --no-package-lock playwright
+          npx playwright install --with-deps chromium
+
+      - name: Ejecutar simulación de navegador y endpoints PHP con Graph ficticio
+        shell: bash
+        run: |
+          set -euo pipefail
+          node tests/qa/simulacion_integral.cjs
+          php tests/qa/simulacion_pdf_correo.php
+
       - name: Validar PHP empaquetado QA
         shell: bash
         run: |
