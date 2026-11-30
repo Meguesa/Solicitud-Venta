@@ -166,8 +166,15 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          set +e
           node tests/qa/simulacion_integral.cjs
+          browser_status=$?
           php tests/qa/simulacion_pdf_correo.php
+          pdf_status=$?
+          set -e
+          echo "Simulacion navegador/endpoints: $browser_status; PDF/correo: $pdf_status"
+          test "$browser_status" = 0
+          test "$pdf_status" = 0
 
       - name: Validar PHP empaquetado QA
         shell: bash

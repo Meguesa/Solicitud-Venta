@@ -7,7 +7,7 @@ const doc=path.join(root,'web'), db=path.join(root,'fixture.json');
 const api=path.join(doc,'api','solicitud-venta-qa');
 const folio='SV-2026-000001',base='http://127.0.0.1:18742';
 const version='enganche-2026-11-30-v1';
-let count=0,server,browser;
+let count=0,server,browser,phpLogs='';
 const pass=x=>{count++;console.log('PASS INTEGRAL | '+x)};
 const read=()=>JSON.parse(fs.readFileSync(db,'utf8'));
 const save=s=>fs.writeFileSync(db,JSON.stringify(s));
@@ -37,7 +37,7 @@ async function signPage(token,opts={}){
  // Bloqueo de red a cualquier destino fuera del servidor local de pruebas.
  await ctx.route('**/*',route=>route.request().url().startsWith(base+'/')?route.continue():route.abort());
  const page=await ctx.newPage();
- const errors=[];page.on('pageerror',e=>errors.push(e.message));
+ const errors=[];page.on('pageerror',e=>errors.push(e.stack||e.message));
  await page.goto(base+'/firma-qa/?token='+encodeURIComponent(token));
  await page.locator('#signatureContent').waitFor({state:'visible',timeout:10000});
  assert.match(await page.locator('#condicionesEngancheTexto').textContent(),/no reembolsable/);
@@ -78,7 +78,7 @@ async function main(){
  fs.writeFileSync(path.join(api,'autorizacion.php'),"<?php require_once __DIR__.'/_common.php'; function svSolicitudRequireAuthentication(): void {} function svSolicitudUsuario(): array {return ['id'=>'oid-vendedor','email'=>'vendedor@example.invalid','name'=>'Vendedor ficticio'];} function svQaAllowedEmail(string $email): bool {return $email==='vendedor@example.invalid';}");
  fixture('SERVICIO','PREVISION','CREDITO');
  server=spawn('php',['-S','127.0.0.1:18742','-t',doc],{env:{...process.env,QA_FIXTURE_JSON:db},stdio:['ignore','ignore','pipe']});
- let logs='';server.stderr.on('data',x=>{logs=(logs+x).slice(-18000)});
+ server.stderr.on('data',x=>{phpLogs=(phpLogs+x).slice(-18000)});
  for(let i=0;i<50;i++){try{await fetch(base+'/firma-qa/index.html');break}catch{await wait(100)}}
  browser=await chromium.launch({headless:true});
  // Render real de la página de captura con sesión ficticia, sin llamadas externas.
@@ -91,10 +91,17 @@ async function main(){
    return route.continue();
  });
  const page=await ctx.newPage();
- const jsErrors=[];page.on('pageerror',e=>jsErrors.push(e.message));
+ const jsErrors=[];page.on('pageerror',e=>jsErrors.push(e.stack||e.message));
  await page.goto(base+'/solicitud-venta-qa/');
  await page.locator('#firmasSection').waitFor({state:'attached',timeout:10000});
  await page.locator('#financiamientoIntegrado').waitFor({state:'attached',timeout:10000});
+ await page.locator('#wizardHeader').waitFor({state:'attached',timeout:10000});
+ await page.locator('#wizardNav').waitFor({state:'attached',timeout:10000});
+ await page.locator('#modalidadFirma').waitFor({state:'attached',timeout:10000});
+ await page.locator('#consentimientoPrivacidadPresencial').waitFor({state:'attached',timeout:10000});
+ await page.waitForTimeout(3250);
+ assert.equal(jsErrors.length,0,jsErrors.join('\n'));
+ assert(await page.locator('#solicitudForm').evaluate(form => ['firmasSection','componentesSection','documentosSection'].every(id=>document.getElementById(id)?.parentElement===form)), 'Las secciones de captura deben seguir perteneciendo directamente al formulario.');
  for(const id of ['clienteCiudad','laboralCiudad','clienteDomicilioAnterior','clienteAntiguedadDomicilioAnterior','firmaVendedor'])assert.equal(await page.locator('#'+id).count(),0,id);
  assert.equal(await page.locator('#clienteMunicipio').count(),1);assert.equal(await page.locator('#laboralMunicipio').count(),1);
  assert.match(await page.locator('#autorizacionVendedorIdentidad').textContent(),/vendedor@example.invalid/);
@@ -146,4 +153,4 @@ async function main(){
  console.log('RESUMEN_SIMULACION_INTEGRAL '+JSON.stringify({aprobadas:count,fallidas:0,alcance:'Navegador local real, endpoints PHP seleccionados, Graph simulado; no prueba SSO real, upload presencial ni entrega de correo'}));
  async function clauseFromFixture(){const raw=fs.readFileSync('api/solicitud-venta/evidencias-venta.php','utf8');const m=raw.match(/'texto' => '([^']+)'/);assert(m);return m[1]}
 }
-main().catch(e=>{console.error(e.stack||e);process.exitCode=1}).finally(async()=>{if(browser)await browser.close();if(server)server.kill();fs.rmSync(root,{recursive:true,force:true})});
+main().catch(e=>{console.error(e.stack||e);console.error('PHP local logs:',phpLogs);process.exitCode=1}).finally(async()=>{if(browser)await browser.close();if(server)server.kill();fs.rmSync(root,{recursive:true,force:true})});

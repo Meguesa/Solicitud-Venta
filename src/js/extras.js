@@ -53,7 +53,9 @@
       <p class="upload-help">Formatos permitidos: JPG, PNG, WEBP y PDF. Máximo 12 MB por archivo.</p>
     `;
 
-    form.insertBefore(section, actions);
+    let actionsAnchor = actions;
+    while (actionsAnchor && actionsAnchor.parentElement !== form) actionsAnchor = actionsAnchor.parentElement;
+    form.insertBefore(section, actionsAnchor || null);
     section.querySelectorAll("input[type=file]").forEach((input) => {
       input.addEventListener("change", () => actualizarArchivoSeleccionado(input));
     });
@@ -144,8 +146,12 @@
     condiciones.id = "condicionesEnganchePresencial";
     condiciones.className = "privacy-consent-box";
     condiciones.innerHTML = `<strong>Condiciones de cancelación y devolución del enganche</strong><p>${CONDICIONES_ENGANCHE_TEXTO}</p><label class="privacy-consent-line"><input id="aceptaCondicionesEnganche" type="checkbox"> El cliente declara que leyó y acepta estas condiciones.</label><small>Versión: ${CONDICIONES_ENGANCHE_VERSION}</small>`;
-    section.insertBefore(condiciones, section.querySelector(".signature-grid"));
-    form.insertBefore(section, actions);
+    const signatureGrid = section.querySelector(".signature-grid");
+    if (signatureGrid && signatureGrid.parentElement) signatureGrid.before(condiciones);
+    else section.appendChild(condiciones);
+    let actionsAnchor = actions;
+    while (actionsAnchor && actionsAnchor.parentElement !== form) actionsAnchor = actionsAnchor.parentElement;
+    form.insertBefore(section, actionsAnchor || null);
     const identidad = section.querySelector("#autorizacionVendedorIdentidad");
     const actualizarIdentidad = () => {
       const u = window.solicitudVentaAuth?.getUser?.();

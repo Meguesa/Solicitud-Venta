@@ -63,7 +63,7 @@
         <small>Comparte este enlace únicamente con el titular de la solicitud.</small>
       </div>`;
 
-    if (title?.nextSibling) section.insertBefore(bloque, title.nextSibling);
+    if (title && title.parentElement) title.after(bloque);
     else section.appendChild(bloque);
 
     document.getElementById("modalidadFirma")?.addEventListener("change", actualizarModalidad);

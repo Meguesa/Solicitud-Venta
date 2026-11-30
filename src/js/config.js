@@ -67,7 +67,9 @@ document.addEventListener("DOMContentLoaded", () => {
     const componentes = document.getElementById("componentesSection");
 
     if (form && banner && componentes) {
-      form.insertBefore(componentes, banner.nextElementSibling);
+      let bannerAnchor = banner;
+      while (bannerAnchor && bannerAnchor.parentElement !== form) bannerAnchor = bannerAnchor.parentElement;
+      form.insertBefore(componentes, bannerAnchor?.nextElementSibling || form.firstElementChild);
       const numero = componentes.querySelector(".section-title > span");
       if (numero) numero.textContent = "0";
       return;
