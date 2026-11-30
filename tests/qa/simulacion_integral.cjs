@@ -34,6 +34,26 @@ async function post(endpoint,body,actor='vendedor'){
 }
 async function ok(endpoint,body,actor){let r=await post(endpoint,body,actor);assert.equal(r.ok,true,endpoint+' '+JSON.stringify(r));return r}
 async function no(endpoint,body,code,actor){let r=await post(endpoint,body,actor);assert.equal(r.error,code,endpoint+' '+JSON.stringify(r));assert.equal(r.ok,false);return r}
+async function upload(tipo,signature,{acepta=true,versionEnvio=version,actor='vendedor',mime='image/png'}={}) {
+  const fd=new FormData();fd.append('folio',folio);fd.append('tipoDocumento',tipo);
+  fd.append('aceptaCondicionesEnganche',String(acepta));fd.append('condicionesEngancheVersion',versionEnvio);
+  fd.append('archivo',new Blob([Buffer.from(signature.split(',')[1],'base64')],{type:mime}),'firma-qa.png');
+  const res=await fetch(base+'/api/solicitud-venta-qa/archivos.php',{method:'POST',headers:{'X-QA-Actor':actor},body:fd});
+  const raw=await res.text();let result;try{result=JSON.parse(raw)}catch{throw Error('archivos.php HTTP '+res.status+' '+raw.slice(0,800))}
+  return {status:res.status,...result};
+}
+async function approveWorkflow(){
+  checkState('PENDIENTE VOBO');
+  await no('vobo.php?etapa=comercial',{accion:'aprobar',folio},'VOBO_FORBIDDEN','vendedor');
+  await no('vobo.php?etapa=cobranza',{accion:'aprobar',folio},'COBRANZA_FORBIDDEN','comercial');
+  const comercial=await ok('vobo.php?etapa=comercial',{accion:'aprobar',folio},'comercial');
+  assert.equal(comercial.estatus,'PENDIENTE COBRANZA');checkState('PENDIENTE COBRANZA');
+  await no('vobo.php?etapa=comercial',{accion:'aprobar',folio},'INVALID_STATUS','comercial');
+  const cobranza=await ok('vobo.php?etapa=cobranza',{accion:'aprobar',folio},'cobranza');
+  assert.equal(cobranza.estatus,'APROBADA');checkState('APROBADA');
+  assert.equal(read().items['1'].fields.VoBo_Estatus,'APROBADO');
+  assert.equal(read().items['1'].fields.Cobranza_Estatus,'APROBADO');
+}
 function checkState(status){for(const row of Object.values(read().items))assert.equal(row.fields.field_1,status)}
 function authCheck(){const s=read(),a=file(s,'_AUTORIZACION_VENDEDOR.json');assert.equal(a.correo,'vendedor@example.invalid');assert.equal(a.folio,folio);assert.equal(a.usuarioId,'oid-vendedor');assert.match(a.documentoSha256,/^[a-f0-9]{64}$/);assert.equal(s.items['1'].fields.field_103,'FIRMADO');assert(!s.files[folio]['FIRMA_VENDEDOR.png'])}
 function tokenOf(r){const u=new URL(r.firmaUrl);assert.equal(u.pathname,'/firma-qa/');return u.searchParams.get('token')}
@@ -81,7 +101,17 @@ async function main(){
  const pl=path.join(api,'pdf-final-lib.php');let pdf=fs.readFileSync(pl,'utf8');
  pdf=pdf.replace(/function svPdfCurlRaw\(string \$url, array \$headers\): array\s*\{/, 'function svPdfCurlRaw(string $url, array $headers): array { return qaPdfCurlRaw($url, $headers);');
  assert(pdf.includes('return qaPdfCurlRaw('));fs.writeFileSync(pl,pdf);
- fs.writeFileSync(path.join(api,'autorizacion.php'),"<?php require_once __DIR__.'/_common.php'; function svSolicitudRequireAuthentication(): void {} function svSolicitudUsuario(): array {return ['id'=>'oid-vendedor','email'=>'vendedor@example.invalid','name'=>'Vendedor ficticio'];} function svQaAllowedEmail(string $email): bool {return $email==='vendedor@example.invalid';}");
+ const fileEndpoint=path.join(api,'archivos.php');
+ let uploadCode=fs.readFileSync(fileEndpoint,'utf8');
+ const fakeConfig=path.join(root,'fixture-config.php');fs.writeFileSync(fakeConfig,'<?php return [];');
+ const originalConfig="$configPath = '/home/juanpab1/portal-config/solicitud-venta-qa.php';";
+ assert(uploadCode.includes(originalConfig),'Ruta de configuración de QA no encontrada');
+ uploadCode=uploadCode.replace(originalConfig,'$configPath = '+JSON.stringify(fakeConfig)+';');
+ const curlHeader=/function ejecutarCurlRaw\(string \$url, string \$method, array \$headers, \?string \$body = null, int \$timeout = 15\): array\s*\{/;
+ assert(curlHeader.test(uploadCode),'No se localizó el transporte real de archivos.php');
+ uploadCode=uploadCode.replace(curlHeader,m=>m+' return qaArchivosCurlRaw($url,$method,$headers,$body);');
+ assert(uploadCode.includes('return qaArchivosCurlRaw('));fs.writeFileSync(fileEndpoint,uploadCode);
+ fs.writeFileSync(path.join(api,'autorizacion.php'),"<?php require_once __DIR__.'/_common.php'; function svSolicitudRequireAuthentication(): void {} function svSolicitudUsuario(): array {$a=$_SERVER['HTTP_X_QA_ACTOR']??'vendedor'; return ['id'=>'oid-'.$a,'email'=>$a.'@example.invalid','name'=>'Usuario ficticio '.$a];} function svQaAllowedEmail(string $email): bool {return str_ends_with($email,'@example.invalid');} function svSolicitudEstaAutenticado(): bool {return ($_SERVER['HTTP_X_QA_ACTOR']??'vendedor')!=='sin-sesion';} function svSolicitudCanVobo(): bool {return ($_SERVER['HTTP_X_QA_ACTOR']??'vendedor')==='comercial';} function svSolicitudCanCobranzaVobo(): bool {return ($_SERVER['HTTP_X_QA_ACTOR']??'vendedor')==='cobranza';} function svSolicitudVoboRole(): string {return 'COMERCIAL';}");
  fixture('SERVICIO','PREVISION','CREDITO');
  server=spawn('php',['-S','127.0.0.1:18742','-t',doc],{env:{...process.env,QA_FIXTURE_JSON:db},stdio:['ignore','ignore','pipe']});
  server.stderr.on('data',x=>{phpLogs=(phpLogs+x).slice(-18000)});
@@ -140,6 +170,7 @@ async function main(){
      const snap=await ok('firma-remota-publica.php',{accion:'cargar',token});
      assert.equal(snap.snapshot.componentes.length,multi?2:1);assert.equal(snap.snapshot.venta.valorTotalConIntereses,credito?(anual?122000:116000):100000);
      await signPage(token,{credito,anual,mobile:operacion==='USO INMEDIATO'});
+     await approveWorkflow();
    });
  }
  // API real: errores de autorización, vínculo, expiración, versión y evidencia.
@@ -166,21 +197,47 @@ async function main(){
  await runCase('Rechazar snapshot alterado',async()=>{
    fixture('SERVICIO','PREVISION','CREDITO');const token=await remoteStart();const s=read();const state=file(s,'_FIRMA_REMOTA.json');state.snapshot.venta.precioTotal=1;s.files[folio]['_FIRMA_REMOTA.json']=Buffer.from(JSON.stringify(state)).toString('base64');save(s);await no('firma-remota-publica.php',{accion:'cargar',token},'SNAPSHOT_INVALID');
  });
- // Presencial: ejecutar validar.php real desde expediente con PNG ficticio firmado.
+ // Probar los controles antes de aceptar una firma presencial.
+ await runCase('Carga presencial multipart: consentimiento, usuario y formato',async()=>{
+   fixture('SERVICIO','PREVISION','CREDITO');
+   assert.equal((await upload('FIRMA_CLIENTE',firma,{acepta:false})).error,'ENGANCHE_CONSENT_REQUIRED');
+   assert.equal((await upload('FIRMA_CLIENTE',firma,{versionEnvio:'antigua'})).error,'ENGANCHE_CONSENT_REQUIRED');
+   assert.equal((await upload('FIRMA_VENDEDOR',firma)).error,'SELLER_ELECTRONIC_AUTHORIZATION');
+   const ajeno=await upload('FIRMA_CLIENTE',firma,{actor:'otro'});assert.equal(ajeno.ok,false);
+   const pdfFalso='data:application/pdf;base64,'+Buffer.from('%PDF-1.4\n'+'0'.repeat(600)+'\n%%EOF').toString('base64');
+   assert.equal((await upload('FIRMA_CLIENTE',pdfFalso,{mime:'application/pdf'})).error,'INVALID_SIGNATURE');
+   assert.equal(read().items['1'].fields.field_102,'PENDIENTE');assert(!read().files[folio]);checkState('BORRADOR');
+ });
+ await runCase('Rechazar firma marcada sin evidencia o con evidencia alterada',async()=>{
+   fixture('SERVICIO','PREVISION','CREDITO');let s=read();s.items['1'].fields.field_102='FIRMADO';s.files[folio]={'FIRMA_CLIENTE.png':firma.split(',')[1]};save(s);
+   await no('validar.php',{folio},'ENGANCHE_CONSENT_REQUIRED');checkState('BORRADOR');
+   const uploadOk=await upload('FIRMA_CLIENTE',firma);assert.equal(uploadOk.ok,true,JSON.stringify(uploadOk));
+   s=read();const e=file(s,'_CONDICIONES_ENGANCHE.json');e.texto+=' ALTERADO';s.files[folio]['_CONDICIONES_ENGANCHE.json']=Buffer.from(JSON.stringify(e)).toString('base64');save(s);
+   await no('validar.php',{folio},'ENGANCHE_CONSENT_REQUIRED');checkState('BORRADOR');
+ });
+ // Presencial: probar carga multipart y validar.php reales con firma ficticia.
  for(const tipo of ['SERVICIO','LOTE','NICHO'])for(const operacion of ['PREVISION','USO INMEDIATO'])for(const pago of ['CONTADO','CREDITO']){
    await runCase('Presencial: validación PHP real, autorización y PDF preliminar: '+tipo+' / '+operacion+' / '+pago,async()=>{
-   fixture(tipo,operacion,pago,{multi:tipo==='LOTE'});const s=read();s.items['1'].fields.field_102='FIRMADO';s.files[folio]={'FIRMA_CLIENTE.png':firma.split(',')[1]};
-   // El endpoint de archivos usa su propia configuración y transporte; simular el resultado de una carga aceptada.
-   const crypto=require('node:crypto'),c=await clauseFromFixture();
-   const e={folio,aceptado:true,metodo:'PRESENCIAL',version,texto:c,textoSha256:crypto.createHash('sha256').update(c).digest('hex'),firmaClienteSha256:crypto.createHash('sha256').update(Buffer.from(firma.split(',')[1],'base64')).digest('hex')};
-   s.files[folio]['_CONDICIONES_ENGANCHE.json']=Buffer.from(JSON.stringify(e)).toString('base64');save(s);
+   fixture(tipo,operacion,pago,{multi:tipo==='LOTE'});
+   const cargada=await upload('FIRMA_CLIENTE',firma);assert.equal(cargada.ok,true,JSON.stringify(cargada));
+   const s=read(),e=file(s,'_CONDICIONES_ENGANCHE.json');
+   assert.equal(e.version,version);assert.equal(e.metodo,'PRESENCIAL');assert.equal(e.aceptado,true);
+   const crypto=require('node:crypto');
+   assert.equal(e.firmaClienteSha256,crypto.createHash('sha256').update(Buffer.from(firma.split(',')[1],'base64')).digest('hex'));
+   assert.equal(s.items['1'].fields.field_102,'FIRMADO');
    const result=await ok('validar.php',{folio});checkState('PENDIENTE VOBO');authCheck();
    assert.equal(result.pdfPreliminar?.generado,true,JSON.stringify(result));
    assert(read().files[folio]['SOLICITUD_PRELIMINAR_'+folio+'.pdf']);
+   await approveWorkflow();
    });
  }
- console.log('RESUMEN_SIMULACION_INTEGRAL '+JSON.stringify({aprobadas:count,fallidas:failures.length,fallos:failures,alcance:'Navegador local real, endpoints PHP seleccionados, Graph simulado; no prueba SSO real, upload presencial ni entrega de correo'}));
+ await runCase('Corrección comercial y rechazo de aprobaciones indebidas',async()=>{
+   fixture('SERVICIO','PREVISION','CREDITO',{multi:true});const cargada=await upload('FIRMA_CLIENTE',firma);assert.equal(cargada.ok,true,JSON.stringify(cargada));await ok('validar.php',{folio});
+   await no('vobo.php?etapa=comercial',{accion:'correccion',folio,motivo:'no'},'CORRECTION_REASON_REQUIRED','comercial');
+   await ok('vobo.php?etapa=comercial',{accion:'correccion',folio,motivo:'Prueba ficticia de corrección'},'comercial');checkState('CORRECCION');
+   await no('vobo.php?etapa=comercial',{accion:'aprobar',folio},'INVALID_STATUS','comercial');
+ });
+ console.log('RESUMEN_SIMULACION_INTEGRAL '+JSON.stringify({aprobadas:count,fallidas:failures.length,fallos:failures,alcance:'Navegador local, carga multipart, endpoints PHP de firma y dos Vo.Bo., Graph simulado; no prueba SSO real ni entrega de correo'}));
  if(failures.length)process.exitCode=1;
- async function clauseFromFixture(){const raw=fs.readFileSync('api/solicitud-venta/evidencias-venta.php','utf8');const m=raw.match(/'texto' => '([^']+)'/);assert(m);return m[1]}
 }
 main().catch(e=>{console.error(e.stack||e);console.error('PHP local logs:',phpLogs);process.exitCode=1}).finally(async()=>{if(browser)await browser.close();if(server)server.kill();fs.rmSync(root,{recursive:true,force:true})});

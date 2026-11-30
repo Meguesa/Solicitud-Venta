@@ -157,6 +157,19 @@ try {
     $fechaEnvioUtc = gmdate('Y-m-d\TH:i:s\Z');
     $driveFirma = svPdfDriveExpedientes($graphToken, $config['siteId']);
     svPdfAsegurarCarpeta($graphToken, $driveFirma, $folio);
+    // El indicador de SharePoint no demuestra por sí solo la aceptación.
+    $firmaClientePng = svPdfDescargarFirma($graphToken, $driveFirma, $folio, 'FIRMA_CLIENTE');
+    $condicionesAceptadas = svEvidenciaLeer($graphToken, $driveFirma, $folio, '_CONDICIONES_ENGANCHE.json');
+    if (!svCondicionesFirmaValidas($condicionesAceptadas, $firmaClientePng)) {
+        // Conservar las solicitudes históricas que ya tenían ambas firmas
+        // manuscritas. No usar este camino cuando existe evidencia nueva.
+        $autorizacionPrevia = svEvidenciaLeer($graphToken, $driveFirma, $folio, '_AUTORIZACION_VENDEDOR.json');
+        $firmaVendedorLegada = $condicionesAceptadas || $autorizacionPrevia ? null
+            : svPdfDescargarFirma($graphToken, $driveFirma, $folio, 'FIRMA_VENDEDOR');
+        if (!$firmaClientePng || !$firmaVendedorLegada || strtoupper(trim((string)($principalFields['field_103'] ?? ''))) !== 'FIRMADO') {
+            svResponderError(409, 'ENGANCHE_CONSENT_REQUIRED', 'No existe evidencia válida de aceptación del enganche. El cliente debe leer las condiciones vigentes y firmar nuevamente.');
+        }
+    }
     svAutorizacionVendedorRegistrar($graphToken, $config, $driveFirma, $folio, $itemIdPrincipal, $items, $claims, 'ENVIO_A_VOBO');
 
     $actualizados = [];

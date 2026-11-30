@@ -41,6 +41,10 @@ function svCurlJson(string $url,string $method,array $headers,?string $body=null
         return $item;
     };
     if ($path==='/v1.0/sites/site-fixture/drives' && $method==='GET') return ['value'=>[['id'=>'drive-fixture','name'=>'Expedientes_Ventas']]];
+    if ($path==='/v1.0/sites/site-fixture/lists/list-fixture/columns' && $method==='GET') {
+        $names=['Title','field_1','field_102','field_103','VoBo_Estatus','VoBo_Por','VoBo_Fecha','VoBo_Motivo_Correccion','Cobranza_Estatus','Cobranza_Por','Cobranza_Fecha','Cobranza_Motivo_Correccion','Documento_ID_Titular','Documento_ID_Sustituto','Documento_Comprobante_Domicilio','Documento_Comprobante_Pago'];
+        return ['value'=>array_map(static fn($name)=>['name'=>$name,'displayName'=>$name,'readOnly'=>false],$names)];
+    }
     $base='/v1.0/sites/site-fixture/lists/list-fixture/items';
     if ($path===$base && $method==='GET') return ['value'=>array_values(array_map($select,$s['items']))];
     if (preg_match('~^'.preg_quote($base,'~').'/([0-9]+)(/fields)?$~',$path,$m)) {
@@ -75,4 +79,16 @@ function qaPdfCurlRaw(string $url,array $headers): array {
         return $b64===null?[404,'']:[200,base64_decode($b64)];
     }
     throw new RuntimeException('Descarga externa prohibida');
+}
+
+/** Transporte falso para el endpoint multipart, exclusivamente en el servidor local. */
+function svQaLoadConfig(): array {
+    return ['solicitud_backend_tenant_id'=>'tenant-fixture','solicitud_backend_client_id'=>'client-fixture','solicitud_backend_client_secret'=>'fixture-only','solicitud_sharepoint_site_id'=>'site-fixture','solicitud_sharepoint_list_id'=>'list-fixture'];
+}
+function qaArchivosCurlRaw(string $url,string $method,array $headers,?string $body=null): array {
+    if ($url==='https://login.microsoftonline.com/tenant-fixture/oauth2/v2.0/token' && $method==='POST') {
+        return [200,'{"access_token":"graph-fixture"}'];
+    }
+    $response=svCurlJson($url,$method,$headers,$body);
+    return [$method==='POST'?201:200,json_encode($response,JSON_THROW_ON_ERROR|JSON_UNESCAPED_UNICODE)];
 }

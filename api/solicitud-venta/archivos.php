@@ -89,6 +89,9 @@ $mimePermitidos = [
 if (!isset($mimePermitidos[$mime])) {
     responderError(400, 'FILE_TYPE', 'Solo se permiten archivos JPG, PNG, WEBP o PDF.');
 }
+if ($tipoDocumento === 'FIRMA_CLIENTE' && ($mime !== 'image/png' || $size < 500 || @getimagesize($tmpName) === false)) {
+    responderError(400, 'INVALID_SIGNATURE', 'La firma del cliente debe ser una imagen PNG válida.');
+}
 if ($tipoDocumento === 'CORRIDA_FINANCIERA' && $mime !== 'application/pdf') {
     responderError(400, 'FINANCING_PDF_REQUIRED', 'La corrida financiera debe guardarse como archivo PDF.');
 }
