@@ -7,6 +7,7 @@ on:
   push:
     branches:
       - main
+      - 'qa/aislamiento-solicitud-venta-20261110'
     paths:
       - '.github/workflows/publicar-solicitud-cpanel.yml'
   workflow_dispatch:
@@ -32,7 +33,7 @@ concurrency:
 
 jobs:
   qa:
-    if: github.event_name == 'pull_request'
+    if: github.event_name == 'pull_request' || (github.ref == 'refs/heads/qa/aislamiento-solicitud-venta-20261110' && (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.alcance == 'qa_integral')))
     name: Verificación aislada (sin publicar)
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -226,7 +227,8 @@ jobs:
 
   deploy_qa_integral:
     name: Publicar SOLO Solicitud de Venta QA integral
-    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/qa/aislamiento-solicitud-venta-20261110' && inputs.alcance == 'qa_integral'
+    needs: qa
+    if: github.ref == 'refs/heads/qa/aislamiento-solicitud-venta-20261110' && (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.alcance == 'qa_integral'))
     runs-on: ubuntu-latest
     timeout-minutes: 25
     steps:
