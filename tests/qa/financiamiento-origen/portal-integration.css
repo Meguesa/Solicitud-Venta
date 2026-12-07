@@ -1,0 +1,103 @@
+/* Integracion visual local de Ventas con Financiamiento al Portal JdJP.
+   La barra superior se controla exclusivamente desde styles.css para mantener
+   el mismo patron visual que Mapa del Panteon. */
+:root{
+  --jp-blue:#225b8a;
+  --jp-blue-dark:#19496f;
+  --jp-gold:#fdbb2d;
+  --jp-brown:#3a1109;
+  --jp-cream:#f7f5f0;
+}
+
+html,body{
+  font-family:"Poppins","Montserrat","Segoe UI",Arial,sans-serif;
+}
+
+body.financing-page{
+  background:var(--jp-cream);
+}
+
+.app-header{
+  display:none!important;
+}
+
+.container{
+  max-width:1000px;
+  padding-top:30px;
+  padding-bottom:34px;
+}
+
+.card h2,
+.accordion-header .acc-title{
+  color:var(--jp-brown);
+}
+
+.field span,
+.field small,
+.muted,
+.hint{
+  color:#6d655f;
+}
+
+input,select{
+  border-color:#ddd4cc;
+  border-radius:9px;
+}
+
+input:focus,select:focus{
+  border-color:rgba(34,91,138,.72);
+  box-shadow:0 0 0 3px rgba(34,91,138,.14);
+}
+
+input[readonly]{
+  background:#f2efea;
+}
+
+.btn{
+  border-radius:8px;
+  font-weight:700;
+}
+
+.btn.primary{
+  color:var(--jp-brown);
+  background:linear-gradient(180deg,#ffc845,var(--jp-gold));
+  border-color:rgba(234,170,0,.55);
+  box-shadow:0 5px 12px rgba(234,170,0,.16);
+}
+
+.btn.primary:hover,
+.btn.primary:focus-visible{
+  background:linear-gradient(180deg,#ffd467,#f4b51d);
+  outline:none;
+}
+
+.summary-item{
+  border-color:#e8e1d8;
+  border-radius:10px;
+  background:#fff;
+}
+
+.summary-item .k{ color:#6d655f; }
+.summary-item .v{ color:var(--jp-brown); }
+
+.table-wrap{
+  border-color:#e8e1d8;
+  border-radius:10px;
+}
+
+thead th{
+  color:var(--jp-brown);
+  background:#fff6dc;
+}
+
+tbody tr:hover{ background:#faf7f1; }
+.sig-box{ border-color:#e8e1d8; }
+
+.footer{
+  color:rgba(255,255,255,.82);
+  background:var(--jp-brown);
+  border-top:4px solid var(--jp-gold);
+}
+
+.footer .legal summary,
+.footer .legal p{ color:rgba(255,255,255,.82); }

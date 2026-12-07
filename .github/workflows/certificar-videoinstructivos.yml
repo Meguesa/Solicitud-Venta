@@ -1,0 +1,73 @@
+name: Certificación y grabación de videoinstructivos (solo local)
+on:
+  push:
+    branches: [qa/tutoriales-certificacion-20261207]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  recorridos:
+    if: github.ref == 'refs/heads/qa/tutoriales-certificacion-20261207'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        escenario: [servicio, paquete, ui, nicho, excepciones-captura, excepciones-componentes, excepciones-financiamiento, excepciones-enlace, excepciones-correccion]
+    env:
+      SV_ESCENARIO: ${{ matrix.escenario }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Preparar copia QA local (sin publicar)
+        run: python3 tools/build_solicitud_qa.py
+      - name: Instalar navegador y librerías locales
+        run: |
+          npm install --no-save --no-package-lock playwright jspdf@2.5.1 jspdf-autotable@3.8.2
+          npx playwright install --with-deps chromium
+          if ! command -v ffmpeg >/dev/null; then sudo apt-get update && sudo apt-get install -y ffmpeg; fi
+      - name: Recorrer interfaz vigente y grabar evidencia
+        run: |
+          mkdir -p tutoriales-evidencia
+          node --check tests/qa/grabar_tutoriales.cjs
+          set -o pipefail
+          node tests/qa/grabar_tutoriales.cjs 2>&1 | tee tutoriales-evidencia/ejecucion.log
+      - name: Adjuntar vídeos y resultado (incluso incidencias)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: tutorial-${{ matrix.escenario }}
+          path: tutoriales-evidencia/
+          retention-days: 30
+          if-no-files-found: warn
+  regresion:
+    if: github.ref == 'refs/heads/qa/tutoriales-certificacion-20261207'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 tools/build_solicitud_qa.py
+      - run: |
+          npm install --no-save --no-package-lock playwright
+          npx playwright install --with-deps chromium
+          if ! command -v pdftotext >/dev/null; then sudo apt-get update && sudo apt-get install -y poppler-utils; fi
+      - name: Certificar matrices y excepciones existentes
+        run: |
+          mkdir -p tutoriales-evidencia
+          set +e
+          node tests/qa/auditoria_escenarios_funcionales.js 2>&1 | tee tutoriales-evidencia/formulario.log
+          a=${PIPESTATUS[0]}
+          php tests/qa/auditoria_permisos.php 2>&1 | tee tutoriales-evidencia/permisos.log
+          b=${PIPESTATUS[0]}
+          node tests/qa/simulacion_integral.cjs 2>&1 | tee tutoriales-evidencia/integral.log
+          c=${PIPESTATUS[0]}
+          php tests/qa/simulacion_pdf_correo.php 2>&1 | tee tutoriales-evidencia/pdf-correo.log
+          d=${PIPESTATUS[0]}
+          php tests/qa/importes_venta.php && php tests/qa/evidencias_venta.php && node tests/qa/guardado_doble.js && php tests/qa/simulacion_concurrencia_notificacion.php
+          e=$?
+          test "$a$b$c$d$e" = 00000
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: certificacion-regresion
+          path: tutoriales-evidencia/
+          retention-days: 30
