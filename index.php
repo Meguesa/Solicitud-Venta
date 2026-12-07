@@ -26,7 +26,7 @@ if (!is_string($source) || $source === '') {
 
 $source = str_replace(
     '<div class="folio-box"><span>Folio</span><strong>PENDIENTE</strong></div>',
-    '<div class="user-box"><button id="btnVolverMisSolicitudes" class="secondary-button" type="button" onclick="window.location.href=\'/solicitud-venta/inicio/\'">Mis solicitudes</button><div class="folio-box"><span>Folio</span><strong>PENDIENTE</strong></div></div>',
+    '<div class="user-box"><button id="btnVolverMisSolicitudes" class="secondary-button" type="button" onclick="window.location.href=\'/solicitud-venta/inicio/\'">← Regresar a Mis solicitudes</button><div class="folio-box"><span>Folio</span><strong>PENDIENTE</strong></div></div>',
     $source
 );
 
@@ -54,7 +54,7 @@ $toolbar = <<<HTML
     </div>
     <div class="solicitud-topbar-context">Captura digital de solicitudes comerciales</div>
     <div class="solicitud-topbar-actions">
-      <a class="solicitud-topbar-back" href="/">Regresar al portal</a>
+      <a class="solicitud-topbar-back jdjp-portal-link" href="/" aria-label="Regresar al portal" title="Regresar al portal"><svg class="jdjp-portal-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M3 10.5 12 3l9 7.5M5.5 9.5V21h13V9.5M9.5 21v-7h5v7"></path></svg><span class="jdjp-portal-label" aria-hidden="true">Portal</span></a>
       <details class="account-menu">
         <summary class="account-trigger" aria-label="Abrir menú de usuario" title="{$nameEsc}">
           <svg viewBox="0 0 24 24" aria-hidden="true">

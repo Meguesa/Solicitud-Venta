@@ -55,7 +55,7 @@ $approveLabel = $isCobranza ? 'Aprobar Cobranza' : 'Aprobar Vo.Bo. Comercial';
   <meta name="theme-color" content="#ffffff">
   <title><?= htmlspecialchars($pageTitle, ENT_QUOTES, 'UTF-8') ?> | Jardines de Juan Pablo</title>
   <link rel="stylesheet" href="/assets/css/account-menu.css">
-  <link rel="stylesheet" href="./vobo.css?v=20260823-map-header-1">
+  <link rel="stylesheet" href="./vobo.css?v=20261207-jdjp-ui-v3">
   <link rel="stylesheet" href="./vobo-expediente.css?v=20260903-expediente-1">
 </head>
 <body>
@@ -72,7 +72,7 @@ $approveLabel = $isCobranza ? 'Aprobar Cobranza' : 'Aprobar Vo.Bo. Comercial';
       <div class="vobo-header-context"><?= $isCobranza ? 'Revisión financiera y autorización de cobranza' : 'Revisión comercial y autorización de solicitudes' ?></div>
 
       <div class="vobo-header-actions">
-        <a href="/" class="secondary-link">Regresar al portal</a>
+        <a class="secondary-link jdjp-portal-link" href="/" aria-label="Regresar al portal" title="Regresar al portal"><svg class="jdjp-portal-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M3 10.5 12 3l9 7.5M5.5 9.5V21h13V9.5M9.5 21v-7h5v7"></path></svg><span class="jdjp-portal-label" aria-hidden="true">Portal</span></a>
         <details class="account-menu">
           <summary class="account-trigger" aria-label="Abrir menu de usuario" title="<?= $name ?>">
             <svg viewBox="0 0 24 24" aria-hidden="true">
@@ -92,7 +92,7 @@ $approveLabel = $isCobranza ? 'Aprobar Cobranza' : 'Aprobar Vo.Bo. Comercial';
   <main class="vobo-shell vobo-main">
     <section class="intro-card">
       <div><span class="role-pill"><?= $role ?></span><h2><?= htmlspecialchars($introTitle, ENT_QUOTES, 'UTF-8') ?></h2><p><?= htmlspecialchars($introText, ENT_QUOTES, 'UTF-8') ?></p></div>
-      <div class="intro-actions"><a href="/solicitud-venta/inicio/" class="secondary-link">Regresar a inicio</a><button id="btnRecargar" type="button" class="secondary-button">Actualizar bandeja</button></div>
+      <div class="intro-actions"><a href="/solicitud-venta/inicio/" class="secondary-link">← Regresar a Mis solicitudes</a><button id="btnRecargar" type="button" class="secondary-button">Actualizar bandeja</button></div>
     </section>
 
     <div id="message" class="message" role="status"></div>
