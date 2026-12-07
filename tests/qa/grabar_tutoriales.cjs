@@ -144,6 +144,7 @@ async function main(){
  browser=await chromium.launch({headless:true});
 
  const escenario=process.env.SV_ESCENARIO||'servicio';
+ const revision=process.env.GITHUB_SHA||'local';
  const out=path.resolve('tutoriales-evidencia',escenario);fs.mkdirSync(out,{recursive:true});
  const ctx=await browser.newContext({viewport:{width:1440,height:900},recordVideo:{dir:path.join(root,'grabaciones'),size:{width:1440,height:900}},serviceWorkers:'block'});
  const paginas=[],errores=[],red=[];
@@ -202,7 +203,7 @@ async function main(){
    await page.goto(base+'/solicitud-venta-qa/?nuevo=1');
    await page.locator('#wizardHeader').waitFor({state:'visible',timeout:15000});await page.waitForTimeout(3300);
    assert.match(await title(page),/Componentes/);
-   await nota(page,'Solicitud de Venta — versión publicada '+ 'eaa170a · datos inventados para capacitación',900);
+   await nota(page,'Solicitud de Venta — copia QA '+revision.slice(0,7)+' · datos inventados para capacitación',900);
  }
  async function componente(i,tipo,op,precio,ui=false){
    const sel=s=>'.component-card:nth-child('+i+') '+s;
@@ -447,7 +448,7 @@ async function main(){
    await page.waitForTimeout(2000);await nota(page,'Conservar el mismo folio y revisar el aviso de corrección antes de volver a enviar.',1300);
    assert.equal(read().items['1'].fields.Title,folio);
  }
- let result={escenario,commit:'eaa170a56f465dfc5cc61a5c8e1be5408dc8ad5e',ok:false,alcance:'Navegador real, código del portal y endpoints PHP reales; Microsoft Graph, sesión y correo simulados. No es una sesión de producción.'};
+ let result={escenario,commit:revision,ok:false,alcance:'Navegador real, código del portal y endpoints PHP reales; Microsoft Graph, sesión y correo simulados. No es una sesión de producción.'};
  try {
    if(escenario==='servicio'||escenario==='paquete'||escenario==='ui'||escenario==='nicho')await recorrido(escenario);
    else if(escenario==='excepciones-captura')await recorrido('servicio',{idExcepcion:true,docExcepcion:true,firmaExcepcion:true});

@@ -175,6 +175,7 @@ function configurarDatosServicioPorComponente() {
 
   const CODIGOS_SERVICIO = {
     "VELACION E INHUMACION": "VI",
+    "VELACION E INHUMACION (CON OPCION A CREMACION)": "VI",
     "VELACION Y CREMACION": "VC",
     "CREMACION DIRECTA": "CD",
     "INHUMACION DIRECTA": "ID",

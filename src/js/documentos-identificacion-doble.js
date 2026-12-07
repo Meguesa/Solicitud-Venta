@@ -28,6 +28,10 @@
     enlazarArchivos(section);
     instalarPuenteExpediente(extras);
     instalarValidacion(section);
+    sincronizarSustituto(section);
+    document.addEventListener('change', () => sincronizarSustituto(section), true);
+    const sustituto = document.getElementById('sustitutoSection');
+    if (sustituto) new MutationObserver(() => sincronizarSustituto(section)).observe(sustituto, { attributes: true, attributeFilter: ['hidden'] });
     inicializado = true;
   }
 
@@ -218,12 +222,24 @@
     }, true);
   }
 
+  // La documentación sigue la misma regla de visibilidad del titular sustituto.
+  function sincronizarSustituto(section) {
+    const sinSustituto = String(document.getElementById('tipoOperacion')?.value || '').trim().toUpperCase() === 'USO INMEDIATO';
+    section.querySelectorAll('.upload-card[data-document-type="ID_SUSTITUTO"]').forEach(card => {
+      card.hidden = sinSustituto;
+      card.querySelectorAll('input[type="file"]').forEach(input => { input.disabled = sinSustituto; });
+    });
+    return sinSustituto;
+  }
+
   function validarDocumentacion() {
     const section = document.getElementById('documentosSection');
     if (!section) return true;
 
+    const sinSustituto = sincronizarSustituto(section);
     const faltantes = [];
     REQUERIDOS.forEach(([key, titulo]) => {
+      if (sinSustituto && key.startsWith('ID_SUSTITUTO')) return;
       const card = key.startsWith('ID_')
         ? section.querySelector(`.upload-card[data-document-key="${key}"]`)
         : section.querySelector(`.upload-card[data-document-type="${key}"]`);

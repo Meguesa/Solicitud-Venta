@@ -162,7 +162,7 @@
   }
 
   async function subirDocumentosSeleccionados(folio) {
-    const cards = Array.from(document.querySelectorAll("#documentosSection .upload-card"));
+    const cards = Array.from(document.querySelectorAll("#documentosSection .upload-card:not([hidden])"));
     for (const card of cards) {
       const tipo = card.dataset.documentType || "OTRO";
       const uploaded = new Set((card.dataset.uploadedKeys || "").split("|").filter(Boolean));

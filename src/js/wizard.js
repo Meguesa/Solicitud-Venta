@@ -238,6 +238,8 @@
   }
 
   function validarSeccion(section) {
+    // Los identificadores son alternativas, por lo que no llevan required individual.
+    if (section.querySelector('#clienteNumeroId')) window.validarIdentificacionCliente?.();
     const controles = controlesValidables(section);
     for (const control of controles) {
       if (!control.checkValidity()) {
@@ -252,6 +254,7 @@
   }
 
   function validarFormularioCompleto(paginas) {
+    window.validarIdentificacionCliente?.();
     const validacionComponentes = typeof window.solicitudVentaComponentesValidar === 'function'
       ? window.solicitudVentaComponentesValidar()
       : { ok: true };
@@ -281,7 +284,8 @@
       if (control.disabled) return false;
       if (control.closest('[hidden]')) return false;
       if (control instanceof HTMLInputElement && ['file', 'button', 'submit', 'reset'].includes(control.type)) return false;
-      return control.required;
+      // Incluir campos opcionales que tengan una restriccion invalida (p. ej. ID/RFC/CURP).
+      return control.required || !control.validity.valid;
     });
   }
 

@@ -408,7 +408,7 @@
 
   async function subirPendientes(folio, incluirFirmas) {
     const section = document.getElementById("documentosSection");
-    const cards = section ? Array.from(section.querySelectorAll(".upload-card")) : [];
+    const cards = section ? Array.from(section.querySelectorAll(".upload-card:not([hidden])")) : [];
 
     for (const card of cards) {
       const tipo = card.dataset.documentType;
