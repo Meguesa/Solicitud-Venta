@@ -28,7 +28,13 @@ function fixturePath(): string {
     return $p;
 }
 function fixtureRead(): array { return json_decode(file_get_contents(fixturePath()),true,512,JSON_THROW_ON_ERROR); }
-function fixtureWrite(array $s): void { file_put_contents(fixturePath(),json_encode($s,JSON_THROW_ON_ERROR|JSON_UNESCAPED_UNICODE|JSON_UNESCAPED_SLASHES),LOCK_EX); }
+function fixtureWrite(array $s): void {
+    $path=fixturePath();$tmp=tempnam(dirname($path),'fixture-');
+    if($tmp===false)throw new RuntimeException('No se pudo preparar fixture');
+    try{
+        if(file_put_contents($tmp,json_encode($s,JSON_THROW_ON_ERROR|JSON_UNESCAPED_UNICODE|JSON_UNESCAPED_SLASHES),LOCK_EX)===false || !rename($tmp,$path))throw new RuntimeException('No se pudo publicar fixture');
+    }finally{if(is_file($tmp))unlink($tmp);}
+}
 function svCurlJson(string $url,string $method,array $headers,?string $body=null): array {
     if (!str_starts_with($url,'https://graph.microsoft.com/v1.0/')) throw new RuntimeException('Red externa prohibida');
     $s=fixtureRead();
@@ -68,7 +74,7 @@ function svCurlJson(string $url,string $method,array $headers,?string $body=null
             $s['items'][$id]['eTag']='"'.($oldTag+1).'"';
             $s['items'][$id]['lastModifiedDateTime']=gmdate('c');
             $s['items'][$id]['fields']=array_replace($s['items'][$id]['fields'],$patch);
-            fixtureWrite($s); return $s['items'][$id]['fields'];
+            fixtureWrite($s); return $s['items'][$id]['fields']+['@odata.etag'=>$s['items'][$id]['eTag']];
         }
     }
     if (preg_match('~^/v1\.0/drives/drive-fixture/root:/(SV-[0-9]+-[0-9]+)$~',$path) && $method==='GET') return ['id'=>'folder-fixture'];

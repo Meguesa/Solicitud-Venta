@@ -58,7 +58,7 @@
 
   function obtenerArchivosPendientes() {
     const pendientes = [];
-    document.querySelectorAll("#documentosSection .upload-card").forEach((card) => {
+    document.querySelectorAll("#documentosSection .upload-card:not([hidden])").forEach((card) => {
       const uploaded = new Set((card.dataset.uploadedKeys || "").split("|").filter(Boolean));
       card.querySelectorAll("input[type=file]").forEach((input) => {
         Array.from(input.files || []).forEach((file) => {

@@ -91,6 +91,7 @@
     const guardarAnterior = window.guardarBorrador;
     window.guardarBorrador = async function (...args) {
       const resultado = await guardarAnterior.apply(this, args);
+      if (resultado !== true) return resultado;
       try {
         await sincronizarImporteAnualidad();
       } catch (error) {

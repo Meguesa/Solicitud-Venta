@@ -100,7 +100,7 @@
     if (document.getElementById("modalidadFirma")?.value !== "REMOTA") return;
     event.preventDefault();
     event.stopImmediatePropagation();
-    if (enviando) return;
+    if (enviando || window.__solicitudGuardandoExpediente || window.__solicitudGuardadoCompletoEnCurso) return;
     enviando = true;
 
     const btnValidate = document.getElementById("btnValidate");
@@ -190,6 +190,8 @@
     formData.append("folio", folio);
     formData.append("tipoDocumento", tipoDocumento);
     formData.append("archivo", file, file.name);
+    const revision = window.solicitudVentaRevisionParaArchivo(folio);
+    formData.append("revision", revision);
 
     const response = await fetch("/api/solicitud-venta/archivos.php", {
       method: "POST",
@@ -198,6 +200,7 @@
     });
     const data = await response.json().catch(() => null);
     if (!response.ok || !data?.ok) throw new Error(data?.message || data?.error || `HTTP ${response.status}`);
+    window.solicitudVentaAceptarRevisionArchivo(folio, revision, data);
     return data;
   }
 

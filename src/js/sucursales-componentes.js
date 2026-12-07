@@ -160,12 +160,19 @@
 
     const guardarAnterior = window.guardarBorrador;
     window.guardarBorrador = async function (...args) {
-      const resultado = await guardarAnterior.apply(this, args);
-      if (resultado !== true) return resultado;
-      const folio = obtenerFolioActual();
-      if (!folio) return false;
-
+      if (window.__solicitudGuardadoCompletoEnCurso) return false;
+      window.__solicitudGuardadoCompletoEnCurso = true;
+      const guardar = document.getElementById('btnSaveDraft');
+      const validar = document.getElementById('btnValidate');
+      const validarAntes = validar?.disabled;
+      if (guardar) guardar.disabled = true;
+      if (validar) validar.disabled = true;
       try {
+        const resultado = await guardarAnterior.apply(this, args);
+        if (resultado !== true) return resultado;
+        const folio = obtenerFolioActual();
+        if (!folio) return false;
+        if (guardar) guardar.disabled = true;
         await guardarSucursales(folio);
         // La sincronización de componentes y sucursales puede modificar
         // el item principal después del guardado inicial. Refrescar ETag.
@@ -179,6 +186,10 @@
           window.mostrarMensaje(`El borrador se guardó, pero faltó sincronizar la sucursal de los componentes: ${error.message || error}`, 'error');
         }
         throw error;
+      } finally {
+        window.__solicitudGuardadoCompletoEnCurso = false;
+        if (guardar) guardar.disabled = Boolean(window.__solicitudGuardandoExpediente);
+        if (validar) validar.disabled = Boolean(validarAntes);
       }
     };
 

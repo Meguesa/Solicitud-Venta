@@ -687,3 +687,18 @@ async function probarBackendSeguro() {
     mostrarMensaje(`No fue posible validar la conexión segura: ${error.message || error}`, "error");
   }
 }
+
+// Propagar la version de cada escritura de documentos al siguiente guardado.
+window.solicitudVentaRevisionParaArchivo = function (folio) {
+  if (String(borradorActual.folio) !== String(folio) || !borradorActual.itemId || !borradorActual.revision) {
+    throw new Error("La version del borrador no esta disponible. Guarda o reabre la solicitud antes de cargar archivos.");
+  }
+  return String(borradorActual.revision);
+};
+window.solicitudVentaAceptarRevisionArchivo = function (folio, revisionAnterior, respuesta) {
+  if (String(borradorActual.folio) !== String(folio) || String(borradorActual.revision) !== String(revisionAnterior)) {
+    throw new Error("La solicitud activa cambio durante la carga. Reabre el folio para continuar.");
+  }
+  if (!respuesta?.revision) throw new Error("El servidor no devolvio la version del documento guardado. Reabre el borrador.");
+  borradorActual.revision = String(respuesta.revision);
+};

@@ -16,7 +16,7 @@ async function runCase(label,fn){
   finally {if(browser)await Promise.all(browser.contexts().map(c=>c.close().catch(()=>{})));}
 }
 const read=()=>JSON.parse(fs.readFileSync(db,'utf8'));
-const save=s=>fs.writeFileSync(db,JSON.stringify(s));
+const save=s=>{const tmp=db+'.tmp';fs.writeFileSync(tmp,JSON.stringify(s));fs.renameSync(tmp,db);};
 const file=(s,n)=>JSON.parse(Buffer.from(s.files[folio][n],'base64').toString());
 const wait=ms=>new Promise(r=>setTimeout(r,ms));
 function fixture(tipo,operacion,pago,opts={}){
@@ -136,7 +136,12 @@ async function main(){
  .replace('https://cdn.jsdelivr.net/npm/jspdf@2.5.1/dist/jspdf.umd.min.js','./jspdf.umd.min.js').replace('https://cdn.jsdelivr.net/npm/jspdf-autotable@3.8.2/dist/jspdf.plugin.autotable.min.js','./jspdf.plugin.autotable.min.js');
  fs.writeFileSync(path.join(fin,'index.php'),fi);
  const logo=path.join(doc,'solicitud-venta-qa','assets','logo.jpg');
- if(fs.existsSync(logo)){fs.mkdirSync(path.join(fin,'assets'),{recursive:true});fs.copyFileSync(logo,path.join(fin,'assets','logo.jpg'));}
+ if(fs.existsSync(logo)){
+   fs.mkdirSync(path.join(fin,'assets'),{recursive:true});fs.copyFileSync(logo,path.join(fin,'assets','logo.jpg'));
+   fs.mkdirSync(path.join(doc,'mapa','assets'),{recursive:true});fs.copyFileSync(logo,path.join(doc,'mapa','assets','logo.jpg'));
+ }
+ fs.mkdirSync(path.join(doc,'assets','css'),{recursive:true});
+ fs.copyFileSync(path.join(fin,'account-menu.css'),path.join(doc,'assets','css','account-menu.css'));
  save({items:{},files:{}});
  server=spawn('php',['-d','upload_max_filesize=16M','-d','post_max_size=20M','-S','127.0.0.1:18742','-t',doc],{env:{...process.env,QA_FIXTURE_JSON:db},stdio:['ignore','ignore','pipe']});
  server.stderr.on('data',x=>{phpLogs=(phpLogs+x).slice(-18000)});
@@ -160,7 +165,7 @@ async function main(){
    };
    document.addEventListener('DOMContentLoaded',instalar,{once:true});
  });
- ctx.on('page',p=>{paginas.push(p);p.on('pageerror',e=>errores.push(String(e.stack||e)));p.on('dialog',async d=>{red.push({dialog:d.message()});await d.accept();});});
+ ctx.on('page',p=>{paginas.push(p);p.on('pageerror',e=>errores.push(String(e.stack||e)));p.on('dialog',async d=>{red.push({dialog:d.message()});await d.accept();});p.on('response',async r=>{if(r.url().startsWith(base+'/api/')&&r.status()>=400){let d=await r.json().catch(()=>({}));console.log('API ERROR | '+r.status()+' '+new URL(r.url()).pathname+' '+(d.error||'')+' '+(d.message||''));}});});
  await ctx.route('**/*',async route=>{
    const u=route.request().url();
    if(!u.startsWith(base+'/')){red.push({bloqueada:u.split('?')[0]});return route.abort();}
@@ -382,12 +387,16 @@ async function main(){
    await nota(page,'Resumen final: confirmar componentes, titular, pago, documentos y firma.',650);
    await page.locator('#wizardSummary').scrollIntoViewIfNeeded();await page.waitForTimeout(600);
    await click(page,'#btnSaveDraft','Guardar borrador y comprobar folio');
-   await page.waitForFunction(()=>document.querySelector('.folio-box strong')?.textContent?.match(/^SV-\d{4}-\d{6}$/)&&window.__solicitudComponentesUltimaSincronizacionOk===true,{},{timeout:30000});
-   assert.equal(Object.keys(read().items).length,pack?2:1);assert.equal(read().items['1'].fields.field_63,price);
-   await page.waitForTimeout(850);
+   await page.waitForFunction(()=>!window.__solicitudGuardandoExpediente&&!window.__solicitudGuardadoCompletoEnCurso&&!document.getElementById('btnSaveDraft')?.disabled&&document.querySelector('.folio-box strong')?.textContent?.match(/^SV-\d{4}-\d{6}$/)&&window.__solicitudComponentesUltimaSincronizacionOk===true,{},{timeout:30000});
+   assert.match(await page.locator('#formMessage').textContent(),/archivos guardados correctamente/);
+   const saved=read();assert.equal(Object.keys(saved.items).length,pack?2:1);assert.equal(saved.items['1'].fields.field_63,price);
+   assert.equal(await page.evaluate(()=>borradorActual.revision),saved.items['1'].eTag,'La version local debe coincidir tras guardar los archivos');
+   assert(saved.files[folio]&&Object.keys(saved.files[folio]).some(k=>k.startsWith('ID_TITULAR_')),'No se cargaron los documentos');
+   await nota(page,'Borrador, componentes y documentos guardados; versión de registro comprobada.',700);
    await click(page,'#btnValidate',pack?'Enviar a firma remota':'Validar solicitud y enviar a Vo.Bo.');
    const objetivo=pack?'PENDIENTE FIRMA':'PENDIENTE VOBO';
-   await page.waitForFunction(x=>document.querySelector('.status-pill')?.textContent?.includes(x),objetivo,{timeout:30000});
+   try{await page.waitForFunction(x=>document.querySelector('.status-pill')?.textContent?.includes(x),objetivo,{timeout:30000});}
+   catch(e){throw Error('No se alcanzo '+objetivo+' | '+await page.locator('#formMessage').textContent()+' | '+e.message);}
    checkState(objetivo);authCheck();
    if(pack)await firmaClienteRemota();
    assert(read().files[folio]['SOLICITUD_PRELIMINAR_'+folio+'.pdf']);
@@ -460,7 +469,7 @@ async function main(){
    assert.equal(errores.length,0,errores.join('\n'));
    result.ok=true;await nota(page,'RECORRIDO APROBADO EN SIMULACIÓN · no es una transacción real.',1200);
  }catch(e){
-   result.error=String(e.stack||e);console.error('FAIL RECORRIDO '+escenario+' '+result.error);console.error('PHP:',phpLogs.slice(-14000));
+   result.error=String(e.stack||e);result.mensajeFormulario=await page.locator('#formMessage').first().textContent({timeout:1000}).catch(()=>null);console.error('FAIL RECORRIDO '+escenario+' '+result.error+' | FORM: '+result.mensajeFormulario);console.error('PHP:',phpLogs.slice(-14000));
    await nota(page,'PRUEBA DETENIDA · '+String(e.message||e).slice(0,250),1800).catch(()=>{});
    try{await page.screenshot({path:path.join(out,'incidencia.png')});}catch{}
  }

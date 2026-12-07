@@ -304,18 +304,38 @@
       event.preventDefault();
       event.stopImmediatePropagation();
 
-      await window.guardarBorrador();
-      const folio = obtenerFolioActual();
-      if (!folio) return;
-
-      try {
-        await subirPendientes(folio, false);
-        await refrescarEstadoPersistente();
-      } catch (error) {
-        console.error("Error al guardar archivos del expediente:", error);
-        mostrarMensajeExtra(`El borrador se guardó, pero faltó cargar un archivo: ${error.message || error}`, "error");
-      }
+      await guardarConArchivos();
     }, true);
+    window.solicitudVentaGuardarConArchivos = guardarConArchivos;
+  }
+
+  async function guardarConArchivos() {
+    if (window.__solicitudGuardandoExpediente || window.__solicitudGuardadoCompletoEnCurso) return false;
+    window.__solicitudGuardandoExpediente = true;
+    const guardar = document.getElementById("btnSaveDraft");
+    const validar = document.getElementById("btnValidate");
+    const validarAntes = validar?.disabled;
+    if (guardar) guardar.disabled = true;
+    if (validar) validar.disabled = true;
+    try {
+      const ok = await window.guardarBorrador();
+      if (ok !== true || window.__solicitudComponentesUltimaSincronizacionOk !== true) return false;
+      const folio = obtenerFolioActual();
+      if (!folio) throw new Error("No se obtuvo el folio.");
+      if (guardar) guardar.disabled = true;
+      await subirPendientes(folio, false);
+      await refrescarEstadoPersistente();
+      mostrarMensajeExtra(`Borrador ${folio} y archivos guardados correctamente.`, "ok");
+      return true;
+    } catch (error) {
+      console.error("Error al guardar archivos del expediente:", error);
+      mostrarMensajeExtra(`No fue posible completar el guardado: ${error.message || error}`, "error");
+      return false;
+    } finally {
+      window.__solicitudGuardandoExpediente = false;
+      if (guardar) guardar.disabled = false;
+      if (validar) validar.disabled = Boolean(validarAntes);
+    }
   }
 
   function interceptarValidacion() {
@@ -327,7 +347,7 @@
     form.addEventListener("submit", async (event) => {
       event.preventDefault();
       event.stopImmediatePropagation();
-      if (envioEnCurso) return;
+      if (envioEnCurso || window.__solicitudGuardandoExpediente || window.__solicitudGuardadoCompletoEnCurso) return;
 
       if (typeof window.actualizarRequiredVisibles === "function") window.actualizarRequiredVisibles();
       if (typeof window.validarIdentificacionCliente === "function") window.validarIdentificacionCliente();
@@ -478,6 +498,8 @@
     formData.append("folio", folio);
     formData.append("tipoDocumento", tipoDocumento);
     formData.append("archivo", file, file.name);
+    const revision = window.solicitudVentaRevisionParaArchivo(folio);
+    formData.append("revision", revision);
     if (tipoDocumento === "FIRMA_CLIENTE") {
       formData.append("aceptaCondicionesEnganche", document.getElementById("aceptaCondicionesEnganche")?.checked ? "true" : "false");
       formData.append("condicionesEngancheVersion", CONDICIONES_ENGANCHE_VERSION);
@@ -493,6 +515,7 @@
     if (!response.ok || !resultado?.ok) {
       throw new Error(resultado?.message || resultado?.error || `HTTP ${response.status}`);
     }
+    window.solicitudVentaAceptarRevisionArchivo(folio, revision, resultado);
     return resultado;
   }
 

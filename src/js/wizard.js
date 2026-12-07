@@ -107,7 +107,8 @@
       event.preventDefault();
       event.stopImmediatePropagation();
       if (typeof window.guardarBorrador !== 'function') return;
-      await window.guardarBorrador();
+      if (typeof window.solicitudVentaGuardarConArchivos === 'function') await window.solicitudVentaGuardarConArchivos();
+      else await window.guardarBorrador();
     }, true);
   }
 

@@ -441,6 +441,8 @@
     formData.append('folio', folio);
     formData.append('tipoDocumento', 'CORRIDA_FINANCIERA');
     formData.append('archivo', new Blob([buffer], { type: 'application/pdf' }), nombrePdf);
+    const revision = window.solicitudVentaRevisionParaArchivo(folio);
+    formData.append('revision', revision);
 
     const response = await fetch('/api/solicitud-venta/archivos.php', {
       method: 'POST',
@@ -450,6 +452,7 @@
 
     const data = await response.json().catch(() => null);
     if (!response.ok || !data?.ok) throw new Error(data?.message || data?.error || `HTTP ${response.status}`);
+    window.solicitudVentaAceptarRevisionArchivo(folio, revision, data);
     return data;
   }
 

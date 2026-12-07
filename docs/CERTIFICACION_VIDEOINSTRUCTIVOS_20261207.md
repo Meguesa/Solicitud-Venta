@@ -9,3 +9,9 @@ Sólo rama QA; no despliegues, no secretos, no clientes reales. Se ejecuta naveg
 - Documentación UI: no exige ni carga identificación de sustituto si operación principal es uso inmediato (regla vigente de formulario).
 - Clave de velación e inhumación con opción a cremación: mismo prefijo VI que el backend.
 No desplegar sin completar las pruebas. La combinación de previsión y uso inmediato en un grupo no se incluye en la regla de negocio certificada.
+
+## Corrección de ejecución 47926045469
+- Causa común: archivos.php modifica los indicadores del expediente y cambia ETag. El navegador conservaba la versión anterior. Se conserva If-Match y se transmite la revisión desde cada carga al siguiente guardado. Parámetro opcional para clientes anteriores; los tres cargadores nuevos lo requieren.
+- Guardado completo serializado; no cargar archivos cuando el guardado base falla; esperar a que termine toda la cadena antes de validar. El fixture JSON se publica atómicamente.
+- Diagnóstico adicional: mensaje del formulario y código de API al fallar, ETag local comparado con ETag del fixture.
+- No certificar aún sin resultados verdes. Sin despliegue.

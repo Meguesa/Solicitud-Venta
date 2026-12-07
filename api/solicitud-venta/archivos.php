@@ -35,6 +35,10 @@ $claims = svUsuarioAutenticado($tenantId, $clientId);
 $correoUsuario = strtolower(trim((string) ($claims['preferred_username'] ?? $claims['upn'] ?? '')));
 $folio = strtoupper(trim((string) ($_POST['folio'] ?? '')));
 $tipoDocumento = strtoupper(trim((string) ($_POST['tipoDocumento'] ?? '')));
+$revisionEsperada = trim((string) ($_POST['revision'] ?? ''));
+if ($revisionEsperada !== '' && (strlen($revisionEsperada) > 180 || str_contains($revisionEsperada, "\r") || str_contains($revisionEsperada, "\n"))) {
+    responderError(400, 'INVALID_DRAFT_REVISION', 'La version del borrador no es valida.');
+}
 if ($tipoDocumento === 'FIRMA_CLIENTE') {
     $aceptacion = ['aceptaCondicionesEnganche' => ($_POST['aceptaCondicionesEnganche'] ?? '') === 'true',
         'condicionesEngancheVersion' => (string) ($_POST['condicionesEngancheVersion'] ?? '')];
@@ -103,7 +107,10 @@ if ($itemId === '0') {
 
 try {
     $graphToken = obtenerGraphAppToken($tenantId, $clientId, $clientSecret);
-    verificarBorradorUsuario($graphToken, $siteId, $listId, $itemId, $folio, $correoUsuario);
+    $revisionAnterior = verificarBorradorUsuario($graphToken, $siteId, $listId, $itemId, $folio, $correoUsuario);
+    if ($revisionEsperada !== '' && !hash_equals($revisionAnterior, $revisionEsperada)) {
+        responderError(409, 'DRAFT_CONFLICT', 'El borrador cambio en otra sesion. Reabre la solicitud antes de cargar documentos.');
+    }
     $driveId = obtenerDriveExpedientes($graphToken, $siteId);
     asegurarCarpetaFolio($graphToken, $driveId, $folio);
 
@@ -128,9 +135,15 @@ try {
     if ($tipoDocumento === 'FIRMA_CLIENTE') {
         svGuardarCondicionesEnganche($graphToken, $driveId, $folio, svCondicionesEnganche(), $contenido, 'PRESENCIAL');
     }
-    actualizarIndicadoresDocumento($graphToken, $siteId, $listId, $itemId, $tipoDocumento);
+    $revisionNueva = actualizarIndicadoresDocumento($graphToken, $siteId, $listId, $itemId, $tipoDocumento, $revisionEsperada);
+    if ($revisionEsperada !== '' && $revisionNueva === '') {
+        throw new RuntimeException('No fue posible recuperar la version despues de cargar el documento.');
+    }
 } catch (Throwable $error) {
     error_log('Solicitud Venta archivo: ' . $error->getMessage());
+    if (str_contains($error->getMessage(), 'HTTP 412')) {
+        responderError(409, 'DRAFT_CONFLICT', 'El borrador cambio durante la carga. Reabre la solicitud y verifica su expediente antes de continuar.');
+    }
     responderError(502, 'FILE_SAVE_FAILED', 'No fue posible guardar el archivo en el expediente: ' . $error->getMessage());
 }
 
@@ -139,6 +152,7 @@ echo json_encode([
     'ok' => true,
     'folio' => $folio,
     'tipoDocumento' => $tipoDocumento,
+    'revision' => $revisionNueva,
     'archivo' => [
         'name' => (string) ($driveItem['name'] ?? $nombreFinal),
         'id' => (string) ($driveItem['id'] ?? ''),
@@ -239,7 +253,7 @@ function obtenerGraphAppToken(string $tenantId, string $clientId, string $client
     return $token;
 }
 
-function verificarBorradorUsuario(string $graphToken, string $siteId, string $listId, string $itemId, string $folio, string $correoUsuario): void
+function verificarBorradorUsuario(string $graphToken, string $siteId, string $listId, string $itemId, string $folio, string $correoUsuario): string
 {
     $url = 'https://graph.microsoft.com/v1.0/sites/' . rawurlencode($siteId) . '/lists/' . rawurlencode($listId) . '/items/' . rawurlencode($itemId) . '?$expand=fields($select=Title,field_1,Vendedor_Correo)';
     $item = ejecutarCurlJson($url, 'GET', ['Authorization: Bearer ' . $graphToken, 'Accept: application/json']);
@@ -248,6 +262,7 @@ function verificarBorradorUsuario(string $graphToken, string $siteId, string $li
     if (!hash_equals(strtoupper(trim((string) ($fields['Title'] ?? ''))), $folio)) throw new RuntimeException('El folio no corresponde al item solicitado.');
     $correoBorrador = strtolower(trim((string) ($fields['Vendedor_Correo'] ?? '')));
     if ($correoBorrador === '' || $correoUsuario === '' || !hash_equals($correoBorrador, $correoUsuario)) throw new RuntimeException('El borrador no pertenece al usuario autenticado.');
+    return trim((string) ($item['eTag'] ?? $item['@odata.etag'] ?? ''));
 }
 
 function obtenerDriveExpedientes(string $graphToken, string $siteId): string
@@ -299,7 +314,7 @@ function subirArchivoGraph(string $graphToken, string $driveId, string $folio, s
     ], $contenido, 30);
 }
 
-function actualizarIndicadoresDocumento(string $graphToken, string $siteId, string $listId, string $itemId, string $tipo): void
+function actualizarIndicadoresDocumento(string $graphToken, string $siteId, string $listId, string $itemId, string $tipo, string $revision = ''): string
 {
     $fields = [];
     if ($tipo === 'FIRMA_CLIENTE') $fields['field_102'] = 'FIRMADO';
@@ -327,14 +342,17 @@ function actualizarIndicadoresDocumento(string $graphToken, string $siteId, stri
         }
     }
 
-    if (!$fields) return;
-    $url = 'https://graph.microsoft.com/v1.0/sites/' . rawurlencode($siteId) . '/lists/' . rawurlencode($listId) . '/items/' . rawurlencode($itemId) . '/fields';
+    if (!$fields) return $revision;
+    $base = 'https://graph.microsoft.com/v1.0/sites/' . rawurlencode($siteId) . '/lists/' . rawurlencode($listId) . '/items/' . rawurlencode($itemId);
     $body = json_encode($fields, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
-    ejecutarCurlJson($url, 'PATCH', [
-        'Authorization: Bearer ' . $graphToken,
-        'Accept: application/json',
-        'Content-Type: application/json',
-    ], (string) $body);
+    $headers = ['Authorization: Bearer ' . $graphToken, 'Accept: application/json', 'Content-Type: application/json'];
+    if ($revision !== '') $headers[] = 'If-Match: ' . $revision;
+    $resultado = ejecutarCurlJson($base . '/fields', 'PATCH', $headers, (string) $body);
+    if ($revision === '') return '';
+    $nueva = trim((string) ($resultado['@odata.etag'] ?? $resultado['eTag'] ?? ''));
+    if ($nueva !== '') return $nueva;
+    $item = ejecutarCurlJson($base . '?$select=id,eTag', 'GET', ['Authorization: Bearer ' . $graphToken, 'Accept: application/json', 'Cache-Control: no-store']);
+    return trim((string) ($item['eTag'] ?? $item['@odata.etag'] ?? ''));
 }
 
 function normalizar(string $value): string
