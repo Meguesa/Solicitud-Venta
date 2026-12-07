@@ -170,6 +170,9 @@ async function main(){
      const snap=await ok('firma-remota-publica.php',{accion:'cargar',token});
      assert.equal(snap.snapshot.componentes.length,multi?2:1);assert.equal(snap.snapshot.venta.valorTotalConIntereses,credito?(anual?122000:116000):100000);
      await signPage(token,{credito,anual,mobile:operacion==='USO INMEDIATO'});
+     const pdf=read().files[folio]?.['SOLICITUD_PRELIMINAR_'+folio+'.pdf'];
+     assert(pdf,'La firma remota no genero el PDF preliminar');
+     assert(Buffer.from(pdf,'base64').subarray(0,5).toString()==='%PDF-','PDF preliminar remoto invalido');
      await approveWorkflow();
    });
  }

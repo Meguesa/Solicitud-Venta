@@ -10,6 +10,11 @@ header('X-Robots-Tag: noindex, nofollow, noarchive');
 require_once __DIR__ . '/_common.php';
 require_once __DIR__ . '/evidencias-venta.php';
 require_once __DIR__ . '/notificaciones-flujo.php';
+require_once __DIR__ . '/pdf-final-lib.php';
+require_once __DIR__ . '/pdf-branding.php';
+require_once __DIR__ . '/pdf-final-layout.php';
+require_once __DIR__ . '/pdf-final-layout-v2.php';
+require_once __DIR__ . '/pdf-final-layout-v3.php';
 
 if (($_SERVER['REQUEST_METHOD'] ?? '') !== 'POST') {
     svResponderError(405, 'METHOD_NOT_ALLOWED', 'Metodo no permitido.');
@@ -148,6 +153,32 @@ try {
         error_log('Solicitud Venta actualizar estado firma remota: ' . $stateError->getMessage());
     }
 
+    // La firma remota debe dejar el mismo expediente preliminar que la
+    // presencial antes de notificar a Comercial. Leer el grupo ya actualizado
+    // completo, no el snapshot reducido ni los campos limitados de transicion.
+    $pdfPreliminar = [
+        'generado' => false,
+        'nombre' => 'SOLICITUD_PRELIMINAR_' . $folio . '.pdf',
+        'message' => '',
+    ];
+    try {
+        $grupoPdfPreliminar = svPdfObtenerGrupo($graphToken, $config['siteId'], $config['listId'], $folio);
+        if (!$grupoPdfPreliminar || count($grupoPdfPreliminar) !== count($items)) {
+            throw new RuntimeException('No se pudo recuperar el grupo completo para el PDF preliminar.');
+        }
+        $resultadoPdfPreliminar = svPdfGenerarYGuardarPreliminarFisicoV3(
+            $folio, $grupoPdfPreliminar, $graphToken, $config
+        );
+        $pdfPreliminar['generado'] = true;
+        $pdfPreliminar['nombre'] = (string) ($resultadoPdfPreliminar['nombre'] ?? $pdfPreliminar['nombre']);
+        $pdfPreliminar['message'] = 'PDF preliminar generado correctamente.';
+    } catch (Throwable $pdfError) {
+        // No repetir ni revertir una firma ya aceptada. El PDF puede regenerarse
+        // desde el endpoint autenticado de preliminar mientras este en revision.
+        $pdfPreliminar['message'] = 'La solicitud entro a Vo.Bo., pero el PDF preliminar debera regenerarse al abrirlo.';
+        error_log('Solicitud Venta PDF preliminar firma remota ' . $folio . ': ' . $pdfError->getMessage());
+    }
+
     $notificacionComercial = [
         'enviado' => false,
         'grupo' => 'Solicitud Venta - Notificaciones Comercial',
@@ -175,6 +206,7 @@ try {
         'firmadoUtc' => $firmadoUtc,
         'estatus' => 'PENDIENTE VOBO',
         'componentesActualizados' => count($items),
+        'pdfPreliminar' => $pdfPreliminar,
         'notificacionComercial' => $notificacionComercial,
     ], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
 } catch (Throwable $error) {

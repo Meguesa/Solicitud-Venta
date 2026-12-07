@@ -8,8 +8,8 @@ permissions:
 jobs:
   recorridos:
     if: github.ref == 'refs/heads/qa/tutoriales-certificacion-20261207'
-    runs-on: ubuntu-latest
-    timeout-minutes: 20
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
     strategy:
       fail-fast: false
       matrix:
@@ -21,11 +21,24 @@ jobs:
       - name: Preparar copia QA local (sin publicar)
         run: python3 tools/build_solicitud_qa.py
       - name: Instalar navegador y librerías locales
+        timeout-minutes: 12
         run: |
-          npm install --no-save --no-package-lock playwright jspdf@2.5.1 jspdf-autotable@3.8.2
-          npx playwright install --with-deps chromium
-          if ! command -v ffmpeg >/dev/null; then sudo apt-get update && sudo apt-get install -y ffmpeg; fi
+          npm install --no-save --no-package-lock --no-audit --no-fund --fetch-retries=2 --fetch-timeout=90000 playwright jspdf@2.5.1 jspdf-autotable@3.8.2 @ffmpeg-installer/ffmpeg@1.1.0
+          npx playwright install chromium
+          if ! node -e "require('playwright').chromium.launch({headless:true}).then(b=>b.close()).catch(e=>{console.error(e);process.exit(1)})"; then
+            npx playwright install-deps chromium
+            node -e "require('playwright').chromium.launch({headless:true}).then(b=>b.close()).catch(e=>{console.error(e);process.exit(1)})"
+          fi
+          if command -v ffmpeg >/dev/null && ffmpeg -hide_banner -encoders 2>&1 | grep -q libx264; then
+            encoder="$(command -v ffmpeg)"
+          else
+            encoder="$(node -p "require('@ffmpeg-installer/ffmpeg').path")"
+          fi
+          "$encoder" -hide_banner -version
+          "$encoder" -hide_banner -f lavfi -i color=size=128x128:rate=5 -t 0.2 -c:v libx264 -f null -
+          echo "SV_FFMPEG_BIN=$encoder" >> "$GITHUB_ENV"
       - name: Recorrer interfaz vigente y grabar evidencia
+        timeout-minutes: 15
         run: |
           mkdir -p tutoriales-evidencia
           node --check tests/qa/grabar_tutoriales.cjs
@@ -41,14 +54,20 @@ jobs:
           if-no-files-found: warn
   regresion:
     if: github.ref == 'refs/heads/qa/tutoriales-certificacion-20261207'
-    runs-on: ubuntu-latest
-    timeout-minutes: 20
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
     steps:
       - uses: actions/checkout@v4
       - run: python3 tools/build_solicitud_qa.py
-      - run: |
-          npm install --no-save --no-package-lock playwright
-          npx playwright install --with-deps chromium
+      - name: Preparar navegador para regresión
+        timeout-minutes: 12
+        run: |
+          npm install --no-save --no-package-lock --no-audit --no-fund --fetch-retries=2 --fetch-timeout=90000 playwright
+          npx playwright install chromium
+          if ! node -e "require('playwright').chromium.launch({headless:true}).then(b=>b.close()).catch(e=>{console.error(e);process.exit(1)})"; then
+            npx playwright install-deps chromium
+            node -e "require('playwright').chromium.launch({headless:true}).then(b=>b.close()).catch(e=>{console.error(e);process.exit(1)})"
+          fi
           if ! command -v pdftotext >/dev/null; then sudo apt-get update && sudo apt-get install -y poppler-utils; fi
       - name: Certificar matrices y excepciones existentes
         run: |

@@ -335,8 +335,10 @@ async function main(){
    await click(p,'#consentimiento','El titular lee y acepta Aviso de Privacidad');
    await click(p,'#aceptaCondicionesEnganche','El titular lee y acepta condiciones del enganche');
    await nota(p,'Firma del cliente ficticio',300);await draw(p,'#firmaCanvas');
+   const respuestaFirma=p.waitForResponse(r=>r.url().includes('/firma-remota-publica.php')&&r.request().method()==='POST'&&r.request().postDataJSON()?.accion==='firmar',{timeout:45000});
    await click(p,'#btnFirmar','Enviar firma del cliente');
-   await p.locator('#signedPanel').waitFor({state:'visible',timeout:15000});
+   const firmado=await (await respuestaFirma).json();assert(firmado.ok,JSON.stringify(firmado));assert.equal(firmado.pdfPreliminar?.generado,true,JSON.stringify(firmado.pdfPreliminar));
+   await p.locator('#signedPanel').waitFor({state:'visible',timeout:45000});
    checkState('PENDIENTE VOBO');authCheck();await nota(p,'Firma recibida. Ya pasa a revisión comercial.',1100);await p.close();await page.bringToFront();
  }
  async function recorrido(tipo,options={}){
@@ -399,7 +401,10 @@ async function main(){
    catch(e){throw Error('No se alcanzo '+objetivo+' | '+await page.locator('#formMessage').textContent()+' | '+e.message);}
    checkState(objetivo);authCheck();
    if(pack)await firmaClienteRemota();
-   assert(read().files[folio]['SOLICITUD_PRELIMINAR_'+folio+'.pdf']);
+   const preliminar=read().files[folio]?.['SOLICITUD_PRELIMINAR_'+folio+'.pdf'];
+   assert(preliminar,'El expediente no contiene PDF preliminar');
+   assert.equal(Buffer.from(preliminar,'base64').subarray(0,5).toString(),'%PDF-');
+   await nota(page,'PDF preliminar generado y comprobado en el expediente.',600);
    await aprobarYConsultar(page);
  }
  async function excepcionesComponentes(){
@@ -478,7 +483,7 @@ async function main(){
  const videos=paginas.map(p=>p.video()).filter(Boolean);await ctx.close();
  for(let i=0;i<videos.length;i++){
    const source=await videos[i].path();const name=(result.ok?'CERTIFICADO':'NO_CERTIFICADO')+'_'+escenario+'_'+String(i+1).padStart(2,'0')+'.mp4';
-   const enc=require('node:child_process').spawnSync('ffmpeg',['-hide_banner','-loglevel','error','-y','-i',source,'-an','-c:v','libx264','-preset','veryfast','-crf','21','-pix_fmt','yuv420p','-movflags','+faststart',path.join(out,name)],{encoding:'utf8'});
+   const enc=require('node:child_process').spawnSync(process.env.SV_FFMPEG_BIN || 'ffmpeg',['-hide_banner','-loglevel','error','-y','-i',source,'-an','-c:v','libx264','-preset','veryfast','-crf','21','-pix_fmt','yuv420p','-movflags','+faststart',path.join(out,name)],{encoding:'utf8'});
    if(enc.status!==0){result.ok=false;result.error=(result.error||'')+' FFmpeg: '+enc.stderr;fs.copyFileSync(source,path.join(out,name+'.webm'));}
  }
  fs.writeFileSync(path.join(out,'resultado.json'),JSON.stringify(result,null,2));

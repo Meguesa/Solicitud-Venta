@@ -15,3 +15,8 @@ No desplegar sin completar las pruebas. La combinación de previsión y uso inme
 - Guardado completo serializado; no cargar archivos cuando el guardado base falla; esperar a que termine toda la cadena antes de validar. El fixture JSON se publica atómicamente.
 - Diagnóstico adicional: mensaje del formulario y código de API al fallar, ETag local comparado con ETag del fixture.
 - No certificar aún sin resultados verdes. Sin despliegue.
+
+## Ejecución #3 (47932062382): 8/10 bloques aprobados
+- Servicio a previsión, UI, nicho y captura completaron aprobación de Cobranza; componentes, enlaces, corrección y regresión también aprobados. Paquete completó firma remota y pasó ambos componentes a PENDIENTE VOBO, pero no existía el PDF preliminar. La excepción de financiamiento fue cancelada: la instalación de FFmpeg por apt consumió aproximadamente 19 minutos del límite de 20.
+- Corrección candidata: generar y almacenar el mismo PDF preliminar V3 en firma-remota-publica.php tras persistir la firma y las transiciones, antes de notificar Comercial. Reportar resultado sin invalidar una firma ya efectuada. La regresión exige el PDF remoto en los 12 casos de firma remota y el recorrido de paquete exige respuesta y bytes PDF reales.
+- Infraestructura de prueba: Ubuntu 24.04 fijado, FFmpeg de sistema si soporta H.264 o binario npm empaquetado, verificación real del encoder, instalación de dependencias del navegador solo si el navegador no arranca, límites separados para instalación/recorrido. No se omiten pruebas ni se alteran resultados previos. No publicar hasta certificar.
