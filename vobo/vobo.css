@@ -5,3 +5,31 @@
 @media (max-width: 720px) {
   .vobo-header-logo { width: 36px; height: 36px; flex-basis: 36px; }
 }
+
+/* JdJP UI: encabezado homologado, sin cambios de flujo. */
+.vobo-header .vobo-header-logo{width:52px;height:52px;flex:0 0 52px}
+.vobo-header .jdjp-portal-link{box-sizing:border-box;display:inline-flex;align-items:center;justify-content:center;min-width:44px;min-height:44px;gap:8px;padding:0 15px;flex:none;color:#3a1109;background:#fff;border:1px solid #e3d3c8;border-radius:10px;text-decoration:none;font-weight:800;font-size:14px;white-space:nowrap}
+.vobo-header .jdjp-portal-icon{display:block;width:21px;height:21px;flex:0 0 21px}
+.vobo-header .jdjp-portal-label{display:inline}
+.vobo-header .jdjp-portal-link:hover{background:#fff8e6;border-color:#fdbb2d}
+.vobo-header .jdjp-portal-link:focus-visible,.vobo-header .account-trigger:focus-visible{outline:3px solid #225b8a!important;outline-offset:2px}
+@media(max-width:1100px){
+  .vobo-header .vobo-header-inner{grid-template-columns:minmax(0,1fr) auto;gap:12px}
+  .vobo-header .vobo-header-context{display:none}
+  .vobo-header .vobo-header-actions{grid-column:2}
+}
+@media(max-width:720px){
+  .vobo-header .vobo-header-inner{width:min(1180px,calc(100% - 24px));min-height:76px;gap:6px}
+  .vobo-header .vobo-header-left{gap:8px;min-width:0}
+  .vobo-header .vobo-header-logo{width:36px;height:36px;flex:0 0 36px}
+  .vobo-header .vobo-header-title{min-width:0}
+  .vobo-header .vobo-header-title h1{font-size:18px;white-space:normal;overflow-wrap:anywhere;line-height:1.15}
+  .vobo-header .vobo-header-title p{display:none}
+  .vobo-header .vobo-header-actions{gap:6px}
+  .vobo-header .jdjp-portal-link{width:44px;height:44px;padding:0;gap:0}
+  .vobo-header .jdjp-portal-label{display:none}
+  .vobo-header .jdjp-portal-icon{width:22px;height:22px;flex-basis:22px}
+  .vobo-header .account-trigger{box-sizing:border-box;width:44px!important;min-width:44px!important;max-width:44px!important;height:44px!important;min-height:44px!important;max-height:44px!important}
+}
+.vobo-main .back-button,.vobo-main .intro-actions .secondary-link{min-height:44px;display:inline-flex;align-items:center;justify-content:center;white-space:normal}
+.vobo-main .back-button:focus-visible,.vobo-main .intro-actions .secondary-link:focus-visible{outline:3px solid #225b8a;outline-offset:2px}

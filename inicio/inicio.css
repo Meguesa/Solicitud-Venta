@@ -5,3 +5,30 @@
 @media (max-width: 720px) {
   .seller-header-logo { width: 36px; height: 36px; flex-basis: 36px; }
 }
+
+/* JdJP UI: encabezado homologado, sin cambios de flujo. */
+.seller-header .seller-header-logo{width:52px;height:52px;flex:0 0 52px}
+.seller-header .jdjp-portal-link{box-sizing:border-box;display:inline-flex;align-items:center;justify-content:center;min-width:44px;min-height:44px;gap:8px;padding:0 15px;flex:none;color:#3a1109;background:#fff;border:1px solid #e3d3c8;border-radius:10px;text-decoration:none;font-weight:800;font-size:14px;white-space:nowrap}
+.seller-header .jdjp-portal-icon{display:block;width:21px;height:21px;flex:0 0 21px}
+.seller-header .jdjp-portal-label{display:inline}
+.seller-header .jdjp-portal-link:hover{background:#fff8e6;border-color:#fdbb2d}
+.seller-header .jdjp-portal-link:focus-visible,.seller-header .account-trigger:focus-visible{outline:3px solid #225b8a!important;outline-offset:2px}
+@media(max-width:1100px){
+  .seller-header .seller-header-inner{grid-template-columns:minmax(0,1fr) auto;gap:12px}
+  .seller-header .seller-header-context{display:none}
+  .seller-header .seller-header-actions{grid-column:2}
+}
+@media(max-width:720px){
+  .seller-header .seller-header-inner{width:min(1180px,calc(100% - 24px));min-height:76px;gap:6px}
+  .seller-header .seller-header-left{gap:8px;min-width:0}
+  .seller-header .seller-header-logo{width:36px;height:36px;flex:0 0 36px}
+  .seller-header .seller-header-title{min-width:0}
+  .seller-header .seller-header-title h1{font-size:18px;white-space:normal;overflow-wrap:anywhere;line-height:1.15}
+  .seller-header .seller-header-title p{display:none}
+  .seller-header .seller-header-actions{gap:6px}
+  .seller-header .jdjp-portal-link{width:44px;height:44px;padding:0;gap:0}
+  .seller-header .jdjp-portal-label{display:none}
+  .seller-header .jdjp-portal-icon{width:22px;height:22px;flex-basis:22px}
+  .seller-header .account-trigger{box-sizing:border-box;width:44px!important;min-width:44px!important;max-width:44px!important;height:44px!important;min-height:44px!important;max-height:44px!important}
+}
+

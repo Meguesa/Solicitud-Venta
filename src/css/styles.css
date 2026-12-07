@@ -164,3 +164,31 @@ input[readonly] { background:#f5f2ed; color:#5f5751; }
 @media (max-width: 720px) {
   .solicitud-topbar-logo { width: 36px; height: 36px; flex-basis: 36px; }
 }
+
+/* JdJP UI: encabezado homologado, sin cambios de flujo. */
+.solicitud-topbar .solicitud-topbar-logo{width:52px;height:52px;flex:0 0 52px}
+.solicitud-topbar .jdjp-portal-link{box-sizing:border-box;display:inline-flex;align-items:center;justify-content:center;min-width:44px;min-height:44px;gap:8px;padding:0 15px;flex:none;color:#3a1109;background:#fff;border:1px solid #e3d3c8;border-radius:10px;text-decoration:none;font-weight:800;font-size:14px;white-space:nowrap}
+.solicitud-topbar .jdjp-portal-icon{display:block;width:21px;height:21px;flex:0 0 21px}
+.solicitud-topbar .jdjp-portal-label{display:inline}
+.solicitud-topbar .jdjp-portal-link:hover{background:#fff8e6;border-color:#fdbb2d}
+.solicitud-topbar .jdjp-portal-link:focus-visible,.solicitud-topbar .account-trigger:focus-visible{outline:3px solid #225b8a!important;outline-offset:2px}
+@media(max-width:1100px){
+  .solicitud-topbar .solicitud-topbar-inner{grid-template-columns:minmax(0,1fr) auto;gap:12px}
+  .solicitud-topbar .solicitud-topbar-context{display:none}
+  .solicitud-topbar .solicitud-topbar-actions{grid-column:2}
+}
+@media(max-width:720px){
+  .solicitud-topbar .solicitud-topbar-inner{width:min(1180px,calc(100% - 24px));min-height:76px;gap:6px}
+  .solicitud-topbar .solicitud-topbar-left{gap:8px;min-width:0}
+  .solicitud-topbar .solicitud-topbar-logo{width:36px;height:36px;flex:0 0 36px}
+  .solicitud-topbar .solicitud-topbar-title{min-width:0}
+  .solicitud-topbar .solicitud-topbar-title strong{font-size:18px;white-space:normal;overflow-wrap:anywhere;line-height:1.15}
+  .solicitud-topbar .solicitud-topbar-title span{display:none}
+  .solicitud-topbar .solicitud-topbar-actions{gap:6px}
+  .solicitud-topbar .jdjp-portal-link{width:44px;height:44px;padding:0;gap:0}
+  .solicitud-topbar .jdjp-portal-label{display:none}
+  .solicitud-topbar .jdjp-portal-icon{width:22px;height:22px;flex-basis:22px}
+  .solicitud-topbar .account-trigger{box-sizing:border-box;width:44px!important;min-width:44px!important;max-width:44px!important;height:44px!important;min-height:44px!important;max-height:44px!important}
+}
+#btnVolverMisSolicitudes{min-height:44px;white-space:normal}
+#btnVolverMisSolicitudes:focus-visible{outline:3px solid #225b8a;outline-offset:2px}
