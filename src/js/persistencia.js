@@ -15,6 +15,7 @@
       window.__solicitudFinanciamientoEnCurso || document.getElementById('btnSaveDraft')?.disabled;
   }
   function pendiente() { return cambios !== confirmado || firmaPendiente; }
+  function corridaAbierta() { return Boolean(window.solicitudFinanciamientoIntegracion?.ventanaAbierta?.()); }
   function estadoCaptura(texto) {
     const nodo = document.getElementById('svEstadoCaptura');
     if (nodo) nodo.textContent = texto;
@@ -72,13 +73,13 @@
     });
     document.addEventListener('click', event => {
       if (!event.target.closest?.('#btnReset') || !editable()) return;
-      if (ocupado() || (pendiente() && !window.confirm('¿Limpiar esta captura? Se perderán los cambios aún no guardados.'))) {
+      if (ocupado() || corridaAbierta() || (pendiente() && !window.confirm('¿Limpiar esta captura? Se perderán los cambios aún no guardados.'))) {
         event.preventDefault(); event.stopImmediatePropagation(); return;
       }
       confirmarEnvio();
     }, true);
     window.addEventListener('beforeunload', event => {
-      if (!pendiente() && !ocupado()) return;
+      if (!pendiente() && !ocupado() && !corridaAbierta()) return;
       event.preventDefault(); event.returnValue = '';
     });
   }
@@ -98,7 +99,7 @@
     banner.append(texto, boton);
     form.prepend(banner);
     boton.addEventListener('click', async () => {
-      if (ocupado()) { texto.textContent = 'Termina el guardado o cálculo antes de actualizar. '; return; }
+      if (ocupado() || corridaAbierta()) { texto.textContent = 'Termina el guardado y cierra Financiamiento antes de actualizar. '; return; }
       if (pendiente()) {
         if (!editable() || !window.solicitudVentaGuardarConArchivos) return;
         boton.disabled = true;
@@ -109,7 +110,7 @@
         } catch (_) { texto.textContent = 'No se confirmó el guardado. Reintenta. '; return; }
         finally { boton.disabled = false; }
       }
-      if (!pendiente() && !ocupado()) location.reload();
+      if (!pendiente() && !ocupado() && !corridaAbierta()) location.reload();
     });
     let consultando = false;
     async function consultar() {

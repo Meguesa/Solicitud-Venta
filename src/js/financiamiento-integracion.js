@@ -256,6 +256,11 @@
     return `${ORIGIN}/financiamiento/?${params.toString()}`;
   }
 
+  function ventanaAbierta() {
+    try { return Boolean(ventanaFinanciamiento && !ventanaFinanciamiento.closed); }
+    catch (_) { return true; }
+  }
+
   async function abrirFinanciamiento() {
     if (valor('formaPago') !== 'CREDITO') {
       mostrarMensajeLocal('Selecciona CREDITO como forma de pago antes de calcular financiamiento.', 'error');
@@ -273,6 +278,11 @@
     if (window.__solicitudGuardandoExpediente || window.__solicitudGuardadoCompletoEnCurso || aplicando) {
       mostrarMensajeLocal('Hay un guardado en curso. Reintenta al terminar.', 'error'); return;
     }
+    if (ventanaAbierta()) {
+      try { ventanaFinanciamiento.focus(); } catch (_) {}
+      mostrarMensajeLocal('Ya existe una corrida abierta. Termina o cierra esa ventana antes de iniciar otra.', 'warn');
+      return;
+    }
     const popup = window.open('about:blank', nombreVentana);
     if (!popup) {
       mostrarMensajeLocal('El navegador bloqueó la ventana de Financiamiento. Permite ventanas emergentes para este portal e inténtalo nuevamente.', 'error');
@@ -280,6 +290,8 @@
     }
 
     try {
+      ventanaFinanciamiento = popup;
+      window.__solicitudFinanciamientoEnCurso = true;
       if (boton) boton.disabled = true;
       estadoTexto('Preparando el folio para la corrida financiera...', 'warn');
 
@@ -312,6 +324,7 @@
       mostrarMensajeLocal(`No fue posible abrir Financiamiento: ${error.message || error}`, 'error');
       estadoTexto('No fue posible preparar la corrida financiera.', 'warn');
     } finally {
+      window.__solicitudFinanciamientoEnCurso = false;
       if (boton) boton.disabled = false;
     }
   }
@@ -339,6 +352,9 @@
     window.__solicitudFinanciamientoEnCurso = true;
     const boton = document.getElementById('btnAbrirFinanciamiento');
     if (boton) boton.disabled = true;
+    const form = document.getElementById('solicitudForm');
+    const inertAnterior = form?.inert;
+    if (form) form.inert = true;
 
     try {
       const msg = event.data || {};
@@ -347,7 +363,7 @@
       const folioMensaje = String(msg.folio || '').trim().toUpperCase();
 
       if (!folio || folioMensaje !== folio) throw new Error('La corrida recibida no corresponde al folio abierto.');
-      if (!contextoEnviado || contextoEnviado.folio !== folio ||
+      if (valor('formaPago') !== 'CREDITO' || !contextoEnviado || contextoEnviado.folio !== folio ||
           !coincideMoneda(contextoEnviado.total, numero('precioTotal')) ||
           !coincideMoneda(contextoEnviado.enganche, numero('enganche')) ||
           !coincideMoneda(contextoEnviado.total, data.total) ||
@@ -384,6 +400,7 @@
     } finally {
       aplicando = false;
       window.__solicitudFinanciamientoEnCurso = false;
+      if (form) form.inert = Boolean(inertAnterior);
       if (boton) boton.disabled = false;
     }
   }
@@ -628,6 +645,7 @@
     estaVigente,
     actualizarEstado: actualizarEstadoUI,
     abrir: abrirFinanciamiento,
+    ventanaAbierta,
     restaurarValoresExactos
   };
 

@@ -187,6 +187,10 @@ async function main(){
  await page.route('**/*?sv_version=1',route=>route.fulfill({status:200,contentType:'application/json',body:JSON.stringify({version:'f'.repeat(24)})}));
  await page.evaluate(()=>window.dispatchEvent(new Event('focus')));
  await page.getByRole('button',{name:'Actualizar herramienta'}).waitFor({state:'visible',timeout:10000});
+ await page.evaluate(()=>{window.solicitudFinanciamientoIntegracion.ventanaAbierta=()=>true;});
+ await page.getByRole('button',{name:'Actualizar herramienta'}).click();
+ assert.match(await page.getByText('Termina el guardado y cierra Financiamiento antes de actualizar.').textContent(),/cierra Financiamiento/);
+ assert.equal(await page.locator('#svEstadoCaptura').count(),1);
  assert.equal(jsErrors.length,0,jsErrors.join('\n'));
  });
  // PNG de prueba autónomo: las pruebas presenciales y negativas no dependen de que
