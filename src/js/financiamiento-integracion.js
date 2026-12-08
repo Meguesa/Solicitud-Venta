@@ -10,6 +10,9 @@
 
   let ventanaFinanciamiento = null;
   let aplicando = false;
+  let contextoEnviado = null;
+  const nombreVentana = 'jdjpFinanciamientoSolicitud-' + Date.now() + '-' + Math.random().toString(36).slice(2);
+  const coincideMoneda = (a,b) => a != null && b != null && Number.isFinite(Number(a)) && Number.isFinite(Number(b)) && Math.round(Number(a)*100) === Math.round(Number(b)*100);
 
   // Solo los datos comerciales de la venta pueden invalidar una corrida.
   // Las condiciones financieras de la parte inferior son salida de Financiamiento,
@@ -253,6 +256,11 @@
     return `${ORIGIN}/financiamiento/?${params.toString()}`;
   }
 
+  function ventanaAbierta() {
+    try { return Boolean(ventanaFinanciamiento && !ventanaFinanciamiento.closed); }
+    catch (_) { return true; }
+  }
+
   async function abrirFinanciamiento() {
     if (valor('formaPago') !== 'CREDITO') {
       mostrarMensajeLocal('Selecciona CREDITO como forma de pago antes de calcular financiamiento.', 'error');
@@ -267,13 +275,23 @@
     }
 
     const boton = document.getElementById('btnAbrirFinanciamiento');
-    const popup = window.open('about:blank', 'jdjpFinanciamientoSolicitud');
+    if (window.__solicitudGuardandoExpediente || window.__solicitudGuardadoCompletoEnCurso || aplicando) {
+      mostrarMensajeLocal('Hay un guardado en curso. Reintenta al terminar.', 'error'); return;
+    }
+    if (ventanaAbierta()) {
+      try { ventanaFinanciamiento.focus(); } catch (_) {}
+      mostrarMensajeLocal('Ya existe una corrida abierta. Termina o cierra esa ventana antes de iniciar otra.', 'warn');
+      return;
+    }
+    const popup = window.open('about:blank', nombreVentana);
     if (!popup) {
       mostrarMensajeLocal('El navegador bloqueó la ventana de Financiamiento. Permite ventanas emergentes para este portal e inténtalo nuevamente.', 'error');
       return;
     }
 
     try {
+      ventanaFinanciamiento = popup;
+      window.__solicitudFinanciamientoEnCurso = true;
       if (boton) boton.disabled = true;
       estadoTexto('Preparando el folio para la corrida financiera...', 'warn');
 
@@ -298,8 +316,7 @@
       const contexto = construirContexto(folio);
       const url = construirUrlFinanciamiento(contexto);
       ventanaFinanciamiento = popup;
-
-      console.info('[Solicitud Venta] Enviando datos comerciales a Financiamiento:', contexto);
+      contextoEnviado = contexto;
       popup.location.replace(url);
       estadoTexto(`Abriendo Financiamiento para ${folio}. Captura ahí las condiciones de crédito y anualidades.`, 'warn');
     } catch (error) {
@@ -307,13 +324,14 @@
       mostrarMensajeLocal(`No fue posible abrir Financiamiento: ${error.message || error}`, 'error');
       estadoTexto('No fue posible preparar la corrida financiera.', 'warn');
     } finally {
+      window.__solicitudFinanciamientoEnCurso = false;
       if (boton) boton.disabled = false;
     }
   }
 
   function recibirMensaje(event) {
     if (event.origin !== ORIGIN || !event.data || typeof event.data !== 'object') return;
-    if (ventanaFinanciamiento && event.source !== ventanaFinanciamiento) return;
+    if (!ventanaFinanciamiento || event.source !== ventanaFinanciamiento) return;
 
     if (event.data.type === MSG_APPLY) {
       aplicarDesdeFinanciamiento(event).catch((error) => {
@@ -327,9 +345,16 @@
 
   async function aplicarDesdeFinanciamiento(event) {
     if (aplicando) return;
+    if (window.__solicitudGuardandoExpediente || window.__solicitudGuardadoCompletoEnCurso) {
+      responderAck(event.source, false, 'Hay un guardado en curso. Reintenta al terminar.'); return;
+    }
     aplicando = true;
+    window.__solicitudFinanciamientoEnCurso = true;
     const boton = document.getElementById('btnAbrirFinanciamiento');
     if (boton) boton.disabled = true;
+    const form = document.getElementById('solicitudForm');
+    const inertAnterior = form?.inert;
+    if (form) form.inert = true;
 
     try {
       const msg = event.data || {};
@@ -338,22 +363,30 @@
       const folioMensaje = String(msg.folio || '').trim().toUpperCase();
 
       if (!folio || folioMensaje !== folio) throw new Error('La corrida recibida no corresponde al folio abierto.');
+      if (valor('formaPago') !== 'CREDITO' || !contextoEnviado || contextoEnviado.folio !== folio ||
+          !coincideMoneda(contextoEnviado.total, numero('precioTotal')) ||
+          !coincideMoneda(contextoEnviado.enganche, numero('enganche')) ||
+          !coincideMoneda(contextoEnviado.total, data.total) ||
+          !coincideMoneda(contextoEnviado.enganche, data.enganche)) {
+        throw new Error('El precio o el enganche no coinciden con la solicitud actual. Vuelve a calcular desde Solicitud de Venta.');
+      }
       if (!(Number(data.total) > 0) || !(Number(data.meses) > 0) || !(Number(data.mensualidad) > 0)) throw new Error('La herramienta de Financiamiento no devolvió una corrida válida.');
       if (!(msg.pdfBuffer instanceof ArrayBuffer) || msg.pdfBuffer.byteLength < 100) throw new Error('La corrida no incluyó un PDF válido.');
 
       estadoTexto('Aplicando condiciones y guardando la corrida en SharePoint...', 'warn');
-      aplicarCampos(data);
-      setValor('financiamientoIntegrado', 'PENDIENTE');
-
       const nombrePdf = `CORRIDA_FINANCIERA_${folio}.pdf`;
       await subirPdfCorrida(folio, msg.pdfBuffer, nombrePdf);
+      aplicarCampos(data);
       setValor('financiamientoPdfNombre', nombrePdf);
       setValor('financiamientoAplicadoUtc', new Date().toISOString());
       setValor('financiamientoIntegrado', 'CALCULADO');
 
       if (typeof window.guardarBorrador !== 'function') throw new Error('No fue posible guardar los datos financieros en el borrador.');
-      const guardadoFinal = await window.guardarBorrador();
+      let guardadoFinal = false;
+      try { guardadoFinal = await window.guardarBorrador(); }
+      catch (error) { setValor('financiamientoIntegrado', 'PENDIENTE'); throw error; }
       if (guardadoFinal !== true || window.__solicitudComponentesUltimaSincronizacionOk !== true) {
+        setValor('financiamientoIntegrado', 'PENDIENTE');
         throw new Error('El PDF fue recibido, pero no se guardaron completamente las condiciones financieras del borrador. Revisa el error y reintenta.');
       }
       restaurarValoresExactos();
@@ -366,6 +399,8 @@
       responderAck(event.source, true, 'Corrida aplicada correctamente. Ya puedes regresar a Solicitud de Venta.');
     } finally {
       aplicando = false;
+      window.__solicitudFinanciamientoEnCurso = false;
+      if (form) form.inert = Boolean(inertAnterior);
       if (boton) boton.disabled = false;
     }
   }
@@ -610,6 +645,7 @@
     estaVigente,
     actualizarEstado: actualizarEstadoUI,
     abrir: abrirFinanciamiento,
+    ventanaAbierta,
     restaurarValoresExactos
   };
 

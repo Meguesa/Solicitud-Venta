@@ -33,7 +33,7 @@ concurrency:
 
 jobs:
   qa:
-    if: github.event_name == 'pull_request' || (github.ref == 'refs/heads/main' && (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.alcance != 'qa_integral'))) || (github.ref == 'refs/heads/qa/aislamiento-solicitud-venta-20261110' && (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.alcance == 'qa_integral')))
+    if: github.event_name == 'pull_request' || (github.ref == 'refs/heads/main' && (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.alcance != 'qa_integral'))) || (github.ref == 'refs/heads/qa/aislamiento-solicitud-venta-20261110' && (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.alcance == 'qa_integral'))) || (github.ref == 'refs/heads/qa/estabilidad-solicitud-20261208' && github.event_name == 'workflow_dispatch' && inputs.alcance == 'qa_integral')
     name: Verificación aislada (sin publicar)
     runs-on: ubuntu-latest
     timeout-minutes: 20
@@ -265,7 +265,10 @@ jobs:
   deploy_qa_integral:
     name: Publicar SOLO Solicitud de Venta QA integral
     needs: qa
-    if: github.ref == 'refs/heads/qa/aislamiento-solicitud-venta-20261110' && (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.alcance == 'qa_integral'))
+    concurrency:
+      group: deploy-solicitud-venta-qa
+      cancel-in-progress: false
+    if: (github.ref == 'refs/heads/qa/aislamiento-solicitud-venta-20261110' && (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.alcance == 'qa_integral'))) || (github.ref == 'refs/heads/qa/estabilidad-solicitud-20261208' && github.event_name == 'workflow_dispatch' && inputs.alcance == 'qa_integral')
     runs-on: ubuntu-latest
     timeout-minutes: 25
     steps:

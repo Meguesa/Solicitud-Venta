@@ -24,6 +24,29 @@ if (!is_string($source) || $source === '') {
     exit('No fue posible cargar la interfaz de Solicitud de Venta.');
 }
 
+// Versionar solamente recursos locales de Solicitud de Venta por contenido.
+$assetHashes = [];
+$source = preg_replace_callback(
+    '~((?:src|href)=["\'])([a-zA-Z0-9_-]+\.(?:js|css))(?:\?[^"\']*)?(["\'])~i',
+    static function (array $m) use (&$assetHashes): string {
+        $file = __DIR__ . '/' . $m[2];
+        if (!is_file($file)) return $m[0];
+        $hash = hash_file('sha256', $file);
+        if (!is_string($hash)) return $m[0];
+        $assetHashes[$m[2]] = $hash;
+        return $m[1] . $m[2] . '?v=' . substr($hash, 0, 20) . $m[3];
+    },
+    $source
+) ?? $source;
+ksort($assetHashes);
+$releaseVersion = substr(hash('sha256', hash_file('sha256', __FILE__) . $source . json_encode($assetHashes)), 0, 24);
+if (($_GET['sv_version'] ?? '') === '1') {
+    header('Content-Type: application/json; charset=utf-8');
+    header('Cache-Control: private, no-store, max-age=0');
+    echo json_encode(['version' => $releaseVersion]);
+    exit;
+}
+
 $source = str_replace(
     '<div class="folio-box"><span>Folio</span><strong>PENDIENTE</strong></div>',
     '<div class="user-box"><button id="btnVolverMisSolicitudes" class="secondary-button" type="button" onclick="window.location.href=\'/solicitud-venta/inicio/\'">← Regresar a Mis solicitudes</button><div class="folio-box"><span>Folio</span><strong>PENDIENTE</strong></div></div>',
@@ -40,7 +63,7 @@ $sessionJson = json_encode(
     $session,
     JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT
 );
-$bootstrapScript = '<script>window.SOLICITUD_PORTAL_SESSION=' . $sessionJson . ';</script>';
+$bootstrapScript = '<script>window.SOLICITUD_PORTAL_SESSION=' . $sessionJson . ';window.SOLICITUD_VERSION=' . json_encode($releaseVersion) . ';</script>';
 
 $toolbar = <<<HTML
 <header class="solicitud-topbar">
@@ -86,56 +109,8 @@ $uiCleanupStyle = <<<'HTML'
 </style>
 HTML;
 
-$saveBeforeSubmitFix = <<<'HTML'
-<script id="solicitudSaveBeforeSubmitFix">
-(() => {
-  let guardando = false;
-  let reenvioAutorizado = false;
-  function mostrar(texto, tipo = '') {
-    if (typeof window.mostrarMensaje === 'function') { window.mostrarMensaje(texto, tipo); return; }
-    const mensaje = document.getElementById('formMessage');
-    if (!mensaje) return;
-    mensaje.textContent = texto || '';
-    mensaje.className = `form-message ${tipo}`.trim();
-  }
-  function iniciar() {
-    const form = document.getElementById('solicitudForm');
-    if (!form || form.dataset.saveBeforeSubmitFix === '1') return;
-    form.dataset.saveBeforeSubmitFix = '1';
-    form.addEventListener('submit', async (event) => {
-      if (reenvioAutorizado) { reenvioAutorizado = false; return; }
-      const params = new URLSearchParams(window.location.search);
-      if (params.get('correccion') === '1') return;
-      if (document.getElementById('modalidadFirma')?.value === 'REMOTA') return;
-      if (typeof window.guardarBorrador !== 'function') return;
-      event.preventDefault();
-      event.stopImmediatePropagation();
-      if (guardando) return;
-      guardando = true;
-      const submitter = event.submitter instanceof HTMLElement ? event.submitter : document.getElementById('btnValidate');
-      try {
-        mostrar('Guardando los ultimos cambios antes de enviar a Vo.Bo...');
-        await window.guardarBorrador();
-        reenvioAutorizado = true;
-        if (typeof form.requestSubmit === 'function') {
-          if (submitter instanceof HTMLButtonElement || submitter instanceof HTMLInputElement) form.requestSubmit(submitter);
-          else form.requestSubmit();
-        } else {
-          reenvioAutorizado = false;
-          throw new Error('El navegador no permite continuar automaticamente con la validacion.');
-        }
-      } catch (error) {
-        reenvioAutorizado = false;
-        console.error('No fue posible guardar antes de enviar a Vo.Bo.:', error);
-        mostrar(`No fue posible guardar los ultimos cambios antes de enviar a Vo.Bo.: ${error?.message || error}`, 'error');
-      } finally { guardando = false; }
-    }, true);
-  }
-  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', iniciar, { once: true });
-  else iniciar();
-})();
-</script>
-HTML;
+// El envio presencial ya guarda en extras.js. Evitar guardar y reenviar el submit dos veces.
+$saveBeforeSubmitFix = '';
 
 $remoteLinkSummaryFix = <<<'HTML'
 <script id="solicitudRemoteLinkSummaryFix">

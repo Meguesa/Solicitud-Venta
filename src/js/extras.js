@@ -91,7 +91,7 @@
 
     const archivos = obtenerArchivosCard(card);
     const estado = card.querySelector(".file-status");
-    card.dataset.uploadedKeys = "";
+    // Conservar claves de archivos confirmados hasta limpiar el folio.
 
     if (!archivos.length) {
       if (card.dataset.archivoCargado === "1") {
@@ -102,7 +102,7 @@
       return;
     }
 
-    if (estado) estado.textContent = archivos.map((file) => file.name).join(", ");
+    if (estado) estado.textContent = "Seleccionado(s), pendiente de guardar: " + archivos.map((file) => file.name).join(", ");
   }
 
   function obtenerArchivosCard(card) {
@@ -309,9 +309,10 @@
     window.solicitudVentaGuardarConArchivos = guardarConArchivos;
   }
 
-  async function guardarConArchivos() {
+  async function guardarConArchivos({ automatico = false } = {}) {
     if (window.__solicitudGuardandoExpediente || window.__solicitudGuardadoCompletoEnCurso) return false;
     window.__solicitudGuardandoExpediente = true;
+    const edicion = window.solicitudVentaPersistencia?.versionEdicion?.();
     const guardar = document.getElementById("btnSaveDraft");
     const validar = document.getElementById("btnValidate");
     const validarAntes = validar?.disabled;
@@ -323,8 +324,9 @@
       const folio = obtenerFolioActual();
       if (!folio) throw new Error("No se obtuvo el folio.");
       if (guardar) guardar.disabled = true;
-      await subirPendientes(folio, false);
+      await subirPendientes(folio, false, automatico);
       await refrescarEstadoPersistente();
+      window.solicitudVentaPersistencia?.confirmarGuardado?.(edicion, automatico);
       mostrarMensajeExtra(`Borrador ${folio} y archivos guardados correctamente.`, "ok");
       return true;
     } catch (error) {
@@ -426,7 +428,7 @@
     return folio;
   }
 
-  async function subirPendientes(folio, incluirFirmas) {
+  async function subirPendientes(folio, incluirFirmas, soloDocumentos = false) {
     const section = document.getElementById("documentosSection");
     const cards = section ? Array.from(section.querySelectorAll(".upload-card:not([hidden])")) : [];
 
@@ -439,9 +441,17 @@
         validarArchivo(file);
         const key = `${file.name}:${file.size}:${file.lastModified}`;
         if (uploaded.has(key)) continue;
-        await subirArchivo(folio, tipo, file);
-        uploaded.add(key);
-        card.dataset.archivoCargado = "1";
+        const estado = card.querySelector(".file-status");
+        if (estado) estado.textContent = "Cargando " + file.name + "…";
+        try {
+          await subirArchivo(folio, tipo, file);
+          uploaded.add(key);
+          card.dataset.uploadedKeys = Array.from(uploaded).join("|");
+          card.dataset.archivoCargado = "1";
+        } catch (error) {
+          if (estado) estado.textContent = "No se pudo guardar " + file.name + ". Sigue seleccionado; reintenta Guardar borrador.";
+          throw error;
+        }
       }
 
       card.dataset.uploadedKeys = Array.from(uploaded).join("|");
@@ -454,6 +464,7 @@
       }
     }
 
+    if (soloDocumentos) return;
     if (!incluirFirmas) {
       for (const state of Object.values(firmas)) {
         if (state.tieneFirma && state.uploadedVersion !== state.version) {
@@ -593,6 +604,7 @@
     const estatus = resultado?.estatus || "PENDIENTE VOBO";
 
     limpiarBorradorActivoLocal();
+    window.solicitudVentaPersistencia?.confirmarEnvio?.();
 
     const pill = document.querySelector(".status-pill");
     if (pill) pill.textContent = estatus;
@@ -637,7 +649,7 @@
     const vendedor = document.querySelector('[data-signature-status="FIRMA_VENDEDOR"]');
     firmasEstado.FIRMA_VENDEDOR = vendedor?.dataset.registrada === "1" || /firma ya guardada en el expediente/i.test(vendedor?.textContent || "");
     Object.values(firmas).forEach((state) => {
-      firmasEstado[state.tipo] = firmaDisponible(state);
+      firmasEstado[state.tipo] = Boolean(state.yaCargada);
     });
 
     return {
@@ -677,11 +689,7 @@
   async function refrescarEstadoPersistente() {
     const api = window.solicitudVentaPersistencia;
     if (!api || typeof api.guardarEstadoActual !== "function") return;
-    try {
-      await api.guardarEstadoActual();
-    } catch (error) {
-      console.warn("No fue posible actualizar el estado reanudable del expediente:", error);
-    }
+    if (await api.guardarEstadoActual() !== true) throw new Error("No se confirmó el estado reanudable del expediente.");
   }
 
   function mostrarMensajeExtra(texto, tipo = "") {

@@ -101,7 +101,7 @@
     const otro = document.getElementById(otroId);
     if (input.files?.length && otro) otro.value = '';
 
-    card.dataset.uploadedKeys = '';
+    // No olvidar archivos ya confirmados al seleccionar otro.
     const archivos = obtenerArchivosCard(card);
     const estado = card.querySelector('.file-status');
     if (!archivos.length) {
@@ -111,7 +111,7 @@
       return;
     }
 
-    if (estado) estado.textContent = archivos.map((file) => file.name).join(', ');
+    if (estado) estado.textContent = 'Seleccionado(s), pendiente de guardar: ' + archivos.map((file) => file.name).join(', ');
   }
 
   function renombrarArchivoSeleccionado(input, key) {
@@ -165,7 +165,7 @@
       };
 
       document.querySelectorAll('#documentosSection .upload-card[data-document-key]').forEach((card) => {
-        documentos[card.dataset.documentKey] = cardTieneDocumento(card);
+        documentos[card.dataset.documentKey] = card.dataset.archivoCargado === '1';
       });
 
       documentos.ID_TITULAR = Boolean(documentos.ID_TITULAR_FRENTE && documentos.ID_TITULAR_REVERSO);

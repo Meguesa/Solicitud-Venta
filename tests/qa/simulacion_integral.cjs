@@ -156,6 +156,43 @@ async function main(){
  assert.match(await summary.textContent(),/122,000/);assert.match(await summary.textContent(),/Anualidad/);
  assert.equal(jsErrors.length,0,jsErrors.join('\n'));
  });
+ await runCase('Estabilidad: versión remota y distinción entre selección y documento confirmado',async()=>{
+ const ctx=await browser.newContext({viewport:{width:1280,height:900}});
+ await ctx.route('**/*',route=>{
+   const url=route.request().url();
+   if(!url.startsWith(base+'/'))return route.abort();
+   if(url.includes('/api/'))return route.fulfill({status:200,contentType:'application/json',body:'{"ok":true,"items":[],"solicitudes":[]}'});
+   return route.continue();
+ });
+ const page=await ctx.newPage();
+ const jsErrors=[];page.on('pageerror',e=>jsErrors.push(e.message));
+ await page.goto(base+'/solicitud-venta-qa/');
+ await page.locator('#svEstadoCaptura').waitFor({state:'attached',timeout:15000});
+ await page.locator('#docTitularFrenteArchivo').waitFor({state:'attached',timeout:10000});
+ const version=await page.evaluate(()=>window.SOLICITUD_VERSION);
+ assert.match(version,/^[0-9a-f]{24}$/);
+ const response=await page.evaluate(async()=>{const r=await fetch(location.pathname+'?sv_version=1',{cache:'no-store'});return {status:r.status,cache:r.headers.get('cache-control'),json:await r.json()}});
+ assert.equal(response.status,200);
+ assert.match(response.cache,/no-store/);
+ assert.equal(response.json.version,version);
+ const assets=await page.locator('script[src],link[rel="stylesheet"][href]').evaluateAll(nodes=>nodes.map(n=>n.getAttribute('src')||n.getAttribute('href')).filter(s=>/^(?:[a-zA-Z0-9_-]+)\.(js|css)\?/.test(s)));
+ assert(assets.length>10,'Faltan recursos versionados');
+ assert(assets.every(s=>/\?v=[0-9a-f]{20}$/.test(s)),'Recursos propios sin hash de contenido');
+ await page.locator('#docTitularFrenteArchivo').setInputFiles({name:'ficticio.png',mimeType:'image/png',buffer:Buffer.from('solo prueba; no es una identificación real')});
+ const card=page.locator('[data-document-key="ID_TITULAR_FRENTE"]');
+ assert.match(await card.locator('.file-status').textContent(),/pendiente de guardar/i);
+ assert.equal(await page.evaluate(()=>window.solicitudVentaExtras.capturarEstadoExpediente().documentos.ID_TITULAR_FRENTE),false);
+ await card.evaluate(n=>n.dataset.archivoCargado='1');
+ assert.equal(await page.evaluate(()=>window.solicitudVentaExtras.capturarEstadoExpediente().documentos.ID_TITULAR_FRENTE),true);
+ await page.route('**/*?sv_version=1',route=>route.fulfill({status:200,contentType:'application/json',body:JSON.stringify({version:'f'.repeat(24)})}));
+ await page.evaluate(()=>window.dispatchEvent(new Event('focus')));
+ await page.getByRole('button',{name:'Actualizar herramienta'}).waitFor({state:'visible',timeout:10000});
+ await page.evaluate(()=>{window.solicitudFinanciamientoIntegracion.ventanaAbierta=()=>true;});
+ await page.getByRole('button',{name:'Actualizar herramienta'}).click();
+ assert.match(await page.getByText('Termina el guardado y cierra Financiamiento antes de actualizar.').textContent(),/cierra Financiamiento/);
+ assert.equal(await page.locator('#svEstadoCaptura').count(),1);
+ assert.equal(jsErrors.length,0,jsErrors.join('\n'));
+ });
  // PNG de prueba autónomo: las pruebas presenciales y negativas no dependen de que
  // la firma remota anterior termine. Nunca se utiliza una firma de un cliente real.
  const sigPage=await browser.newPage();

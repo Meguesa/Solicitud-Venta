@@ -88,6 +88,10 @@
 
     document.getElementById('wizardBack')?.addEventListener('click', atras);
     document.getElementById('wizardNext')?.addEventListener('click', adelante);
+    form.addEventListener('keydown', (event) => {
+      if (event.key === 'Enter' && !enResumen && event.target instanceof HTMLInputElement &&
+          !['button', 'submit', 'file', 'checkbox', 'radio'].includes(event.target.type)) event.preventDefault();
+    });
 
     document.getElementById('btnReset')?.addEventListener('click', () => {
       setTimeout(() => mostrarPagina(0, false), 50);
@@ -139,7 +143,10 @@
 
       const paginas = paginasDisponibles();
       if (!paginas.length) return;
-      if (paginaActual >= paginas.length) paginaActual = paginas.length - 1;
+      const activa = form.querySelector('section.wizard-page-active');
+      const indiceActivo = paginas.indexOf(activa);
+      if (indiceActivo >= 0) paginaActual = indiceActivo;
+      else if (paginaActual >= paginas.length) paginaActual = paginas.length - 1;
       aplicarVisibilidad(paginas);
       actualizarControles(paginas);
     });
@@ -324,7 +331,7 @@
         <p>Esta vista reúne las secciones capturadas antes de guardar o enviar la solicitud.</p>
       </div>`;
 
-    paginas.forEach((section) => {
+    paginas.forEach((section, indice) => {
       const clone = section.cloneNode(true);
 
       // cloneNode copia la estructura/atributos, pero no garantiza copiar el
@@ -350,6 +357,14 @@
         firma.textContent = 'Firma registrada / consultar expediente';
         canvas.replaceWith(firma);
       });
+      if (!new URLSearchParams(location.search).has('resumen')) {
+        const editar = document.createElement('button');
+        editar.type = 'button';
+        editar.className = 'wizard-button wizard-button-secondary';
+        editar.textContent = 'Corregir esta sección';
+        editar.addEventListener('click', () => mostrarPagina(indice));
+        clone.prepend(editar);
+      }
       summary.appendChild(clone);
     });
   }
