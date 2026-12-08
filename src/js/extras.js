@@ -507,6 +507,7 @@
 
     const formData = new FormData();
     formData.append("folio", folio);
+    formData.append("itemId", typeof borradorActual !== 'undefined' ? String(borradorActual.itemId || '') : '');
     formData.append("tipoDocumento", tipoDocumento);
     formData.append("archivo", file, file.name);
     const revision = window.solicitudVentaRevisionParaArchivo(folio);
@@ -543,7 +544,7 @@
           "Content-Type": "application/json",
           "Authorization": `Bearer ${token}`
         },
-        body: JSON.stringify({ folio })
+        body: JSON.stringify({ folio, itemId: typeof borradorActual !== 'undefined' ? String(borradorActual.itemId || '') : '' })
       });
 
       const resultado = await response.json().catch(() => null);

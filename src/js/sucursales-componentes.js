@@ -209,7 +209,7 @@
         'Content-Type': 'application/json',
         Authorization: `Bearer ${token}`
       },
-      body: JSON.stringify({ accion: 'guardar', folio, componentes })
+      body: JSON.stringify({ accion: 'guardar', folio, itemId: typeof borradorActual !== 'undefined' ? String(borradorActual.itemId || '') : '', componentes })
     });
     const data = await response.json().catch(() => null);
     if (!response.ok || !data?.ok) throw new Error(data?.message || data?.error || `HTTP ${response.status}`);

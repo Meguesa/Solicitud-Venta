@@ -7,6 +7,7 @@ header('Cache-Control: no-store');
 header('X-Content-Type-Options: nosniff');
 
 require_once __DIR__ . '/_common.php';
+require_once __DIR__ . '/folio.php';
 
 if (($_SERVER['REQUEST_METHOD'] ?? '') !== 'POST') {
     svResponderError(405, 'METHOD_NOT_ALLOWED', 'Metodo no permitido.');
@@ -34,23 +35,9 @@ $itemId = trim((string) ($payload['itemId'] ?? ''));
 if ($itemId !== '' && (!ctype_digit($itemId) || (int) $itemId <= 0)) {
     svResponderError(400, 'INVALID_ITEM_ID', 'El identificador de SharePoint no es valido.');
 }
-if ($itemId === '') {
-    $itemId = (string) ((int) ltrim((string) ($match[2] ?? ''), '0'));
-}
-if ($itemId === '' || $itemId === '0') {
-    svResponderError(400, 'INVALID_ITEM_ID', 'No fue posible determinar el registro principal.');
-}
-
 try {
     $token = svGraphToken($config['tenantId'], $config['clientId'], $config['clientSecret']);
-    $principal = pfrObtenerPrincipal(
-        $token,
-        $config['siteId'],
-        $config['listId'],
-        $itemId,
-        $folio,
-        $correoUsuario
-    );
+    $principal = svResolverPrincipalPorFolio($token, $config['siteId'], $config['listId'], $folio, $itemId);
 
     $itemIdReal = trim((string) ($principal['id'] ?? $itemId));
     $fields = is_array($principal['fields'] ?? null) ? $principal['fields'] : [];

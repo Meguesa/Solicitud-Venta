@@ -474,6 +474,7 @@
 
     const formData = new FormData();
     formData.append('folio', folio);
+    formData.append('itemId', typeof borradorActual !== 'undefined' ? String(borradorActual.itemId || '') : '');
     formData.append('tipoDocumento', 'CORRIDA_FINANCIERA');
     formData.append('archivo', new Blob([buffer], { type: 'application/pdf' }), nombrePdf);
     const revision = window.solicitudVentaRevisionParaArchivo(folio);

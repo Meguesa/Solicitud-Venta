@@ -33,11 +33,15 @@
   }
   async function autoguardar() {
     if (!editable() || cambios === confirmado) return;
-    if (ocupado()) { programarGuardado(5000); return; }
+    if (ocupado() || corridaAbierta()) { programarGuardado(5000); return; }
     const componentes = window.solicitudVentaComponentesObtener?.() || [];
-    if (!componentes.length || componentes.some(c => !c.tipoSolicitud || !c.tipoOperacion || !c.tipoVentaProcap) ||
-        !document.getElementById('fechaSolicitud')?.value || typeof window.solicitudVentaGuardarConArchivos !== 'function') {
-      estadoCaptura('Completa los datos básicos de la venta para guardar el borrador.');
+    const faltanComponentes = !componentes.length || componentes.some(c =>
+      !c.tipoSolicitud || !c.tipoOperacion || !c.tipoVentaProcap ||
+      (c.tipoSolicitud === 'SERVICIO' ? !c.servicioNumero || !c.servicioClave || !c.sucursal : !c.propiedadClave));
+    if (faltanComponentes || !document.getElementById('fechaSolicitud')?.value ||
+        typeof window.solicitudVentaGuardarConArchivos !== 'function' ||
+        window.__solicitudSucursalesGuardadoEnvuelto !== true) {
+      estadoCaptura('Autoguardado pendiente: completa los datos básicos de cada componente.');
       return;
     }
     estadoCaptura('Guardando borrador y documentos en SharePoint…');
@@ -177,7 +181,7 @@
 
     window.guardarBorrador = async function (...args) {
       const resultado = await guardarAnterior.apply(this, args);
-      if (resultado !== true || restaurando) return resultado;
+      if (restaurando) return resultado;
 
       const folio = obtenerFolioActual();
       const itemId = obtenerItemIdActual();
@@ -189,7 +193,10 @@
         (mensaje?.classList.contains('ok') || textoMensaje.includes('borrador principal se guardó'))
       );
 
-      if (!principalGuardado) return resultado;
+      if (principalGuardado) guardarBorradorActivoLocal(folio, itemId);
+      // Un guardado principal parcial conserva su referencia, pero nunca
+      // se anuncia como guardado integral ni escribe un estado confirmado.
+      if (resultado !== true || !principalGuardado) return resultado;
 
       try {
         await guardarEstadoServidor(folio, itemId);
@@ -281,7 +288,7 @@
     if (restaurando) return;
 
     const referencia = referenciaSolicitada();
-    if (!referencia?.folio || !referencia?.itemId) return;
+    if (!referencia?.folio) return;
 
     // Si ya existe un borrador distinto cargado en memoria no lo sobreescribimos.
     const folioMemoria = obtenerFolioActual();
@@ -359,10 +366,7 @@
         if (/^\d+$/.test(itemId) && Number(itemId) > 0) {
           return { folio, itemId, origen: 'query' };
         }
-        const derivado = String(Number(folio.split('-').pop() || 0) || '');
-        if (/^\d+$/.test(derivado) && Number(derivado) > 0) {
-          return { folio, itemId: derivado, origen: 'query-fallback' };
-        }
+        return { folio, itemId: '', origen: 'query-folio' };
       }
     } catch (_) {}
     return leerBorradorActivoLocal();
@@ -586,9 +590,7 @@
       const itemIdUrl = String(new URLSearchParams(window.location.search).get('itemId') || '').trim();
       if (/^\d+$/.test(itemIdUrl) && Number(itemIdUrl) > 0) return itemIdUrl;
     } catch (_) {}
-    const folio = obtenerFolioActual();
-    if (!folio) return '';
-    return String(Number(folio.split('-').pop() || 0) || '');
+    return '';
   }
 
   function claveStorage() {

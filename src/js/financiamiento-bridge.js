@@ -60,10 +60,8 @@
     if (!folio) {
       folio = String(document.querySelector('.folio-box strong')?.textContent || '').trim().toUpperCase();
     }
-    if (!itemId && /^SV-\d{4}-\d+$/.test(folio)) {
-      itemId = String(Number(folio.split('-').pop() || 0) || '');
-    }
-    if (!/^SV-\d{4}-\d+$/.test(folio) || !/^\d+$/.test(itemId) || Number(itemId) <= 0) return;
+    if (!/^SV-\d{4}-\d+$/.test(folio)) return;
+    if (!/^\d+$/.test(itemId) || Number(itemId) <= 0) throw new Error('No se conoce el ID real del borrador. Reabre la solicitud antes de guardar la anualidad.');
 
     const importeAnualidad = Math.max(0, Number(control.value || 0));
     const token = await window.solicitudVentaAuth?.getBackendAccessToken?.();
