@@ -1,4 +1,4 @@
-name: Videoinstructivos: captura natural y cursor estándar (solo local)
+name: "Videoinstructivos: captura natural y cursor estándar (solo local)"
 on:
   push:
     branches: [qa/tutoriales-captura-natural-20261208]
@@ -18,6 +18,8 @@ jobs:
       SV_ESCENARIO: ${{ matrix.escenario }}
     steps:
       - uses: actions/checkout@v4
+      - name: Validar sintaxis del grabador
+        run: node --check tests/qa/grabar_tutoriales_natural.cjs
       - name: Preparar copia QA local (sin publicar)
         run: python3 tools/build_solicitud_qa.py
       - name: Instalar navegador y librerías locales
