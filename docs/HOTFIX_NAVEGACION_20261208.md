@@ -8,3 +8,6 @@ La nueva captura debe mostrar únicamente Componentes de la venta como paso 1, s
 - Ejecutar recorridos completos ya existentes mediante certificación de videoinstructivos en la rama hotfix. No publicar producción desde esa rama.
 - Se elimina el disparo redundante por push directo del workflow canónico en main: la publicación por cambios relevantes ya lo invoca con alcance completo. Se conserva publicación manual y la QA existente.
 - Después de publicar, verificar transferencia y abrir Nueva solicitud en una sesión real. Pruebas automatizadas usan Graph ficticio; no garantizan latencia o recuperación real.
+
+## Corrección tras regresión detectada
+Los runs 48180510969 y 48180520930 reportaron la misma falla: config.js ejecutaba un reordenamiento diferido y volvía a colocar Componentes antes de wizardHeader. Se elimina la doble autoridad: config.js solo aplica su colocación de respaldo antes de la existencia del asistente; wizard.js fija el orden definitivo. Se conserva la comprobación de adyacencia y se verifica también la posición visual, la navegación válida al paso 2 y el retorno al paso 1 con número y precio capturados intactos en ambos tamaños de pantalla.

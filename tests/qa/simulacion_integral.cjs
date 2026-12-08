@@ -216,10 +216,16 @@ async function main(){
    assert(await page.locator('#wizardBack').isDisabled());
    assert.equal(await page.locator('#solicitudForm > section.form-section:visible').count(),1);
    assert.equal(await page.locator('#solicitudForm > section.wizard-page-active').getAttribute('id'),'componentesSection');
-   assert(await page.locator('#componentesSection').evaluate(s=>s.previousElementSibling?.id==='wizardHeader'));
+   assert(await page.locator('#componentesSection').evaluate(s=>s.previousElementSibling?.id==='wizardHeader'),
+     'config.js no debe mover Componentes por encima del encabezado del asistente');
+   const headerBox=await page.locator('#wizardHeader').boundingBox();
+   const stepBox=await page.locator('#componentesSection').boundingBox();
+   assert(headerBox && stepBox && headerBox.y+headerBox.height<=stepBox.y+1,
+     'El encabezado del paso debe quedar visualmente encima del contenido');
  };
  await comprobarPaso1();
  assert.equal((await page.locator('.folio-box strong').textContent()).trim(),'PENDIENTE');
+ // El usuario no debe saltarse el paso por un intento de avanzar con datos vacíos.
  await page.locator('#wizardNext').click();
  await comprobarPaso1(); // El tipo de componente obligatorio está vacío.
  // Los cambios dinámicos de previsión/uso inmediato no deben cambiar de paso.
@@ -232,7 +238,24 @@ async function main(){
  await page.waitForTimeout(400);
  await comprobarPaso1();
  assert.equal(await page.locator('#sustitutoSection').evaluate(s=>s.hidden),false);
+ // Captura válida y navegación real, sin reemplazar el DOM del formulario.
+ const component=page.locator('#componentesSection .component-card').first();
+ await component.locator('.component-sucursal').selectOption('CHURUBUSCO');
+ await component.locator('.component-service-type').selectOption('VELACION Y CREMACION');
+ await component.locator('.component-service-ataud').selectOption('ATAUD MADERA BASICO');
+ await component.locator('.component-service-urna').selectOption('URNA MARMOL');
+ await component.locator('.component-service-duracion').selectOption('12 HORAS');
+ await component.locator('.component-service-numero').fill('9001');
+ await component.locator('.component-base').fill('60000');
+ await page.locator('#wizardNext').click();
+ assert.match(await page.locator('#wizardStepLabel').textContent(),/^Paso 2 de /);
+ assert.equal((await page.locator('#wizardStepTitle').textContent()).trim(),'General');
+ await page.locator('#wizardBack').click();
+ await comprobarPaso1();
+ assert.equal(await component.locator('.component-service-numero').inputValue(),'9001');
+ assert.equal(Number(await component.locator('.component-base').inputValue()),60000);
  assert.equal(errors.length,0,errors.join('\n'));
+ await ctx.close();
  });
  // PNG de prueba autónomo: las pruebas presenciales y negativas no dependen de que
  // la firma remota anterior termine. Nunca se utiliza una firma de un cliente real.

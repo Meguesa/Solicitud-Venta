@@ -24,7 +24,7 @@
     integrarVendedorEnGeneral(form);
     crearControles(form, banner, actions);
     // Componentes se crea dinámicamente cerca de Importe; su lugar lógico y visual es el paso 1.
-    header.after(componentes);
+    if (header.nextElementSibling !== componentes) header.after(componentes);
     enlazarGuardadoCompleto();
     observarCambios(form);
     mostrarPagina(0, false);
