@@ -8,6 +8,7 @@ header('X-Content-Type-Options: nosniff');
 header('X-Robots-Tag: noindex, nofollow, noarchive');
 
 require_once __DIR__ . '/_common.php';
+require_once __DIR__ . '/folio.php';
 require_once __DIR__ . '/evidencias-venta.php';
 require_once __DIR__ . '/notificaciones-flujo.php';
 require_once __DIR__ . '/pdf-final-lib.php';
@@ -33,8 +34,6 @@ if (!preg_match('/^(SV-\d{4}-\d{6,})\.([a-fA-F0-9]{64})$/', $tokenPlano, $match)
     svResponderError(400, 'INVALID_TOKEN', 'El enlace de firma no es valido.');
 }
 $folio = strtoupper($match[1]);
-$itemIdPrincipal = (string) ((int) ltrim(explode('-', $folio)[2] ?? '0', '0'));
-if ($itemIdPrincipal === '0') svResponderError(400, 'INVALID_FOLIO', 'El folio del enlace no es valido.');
 
 try {
     $graphToken = svGraphToken($config['tenantId'], $config['clientId'], $config['clientSecret']);
@@ -43,7 +42,8 @@ try {
     frpValidarEstado($estado, $folio, $tokenPlano);
 
     $snapshot = is_array($estado['snapshot'] ?? null) ? $estado['snapshot'] : [];
-    $principal = frpObtenerPrincipal($graphToken, $config['siteId'], $config['listId'], $itemIdPrincipal);
+    $principal = svResolverPrincipalPorFolio($graphToken, $config['siteId'], $config['listId'], $folio);
+    $itemIdPrincipal = (string) $principal['id'];
     $principalFields = is_array($principal['fields'] ?? null) ? $principal['fields'] : [];
     $estatusActual = strtoupper(trim((string) ($principalFields['field_1'] ?? '')));
 

@@ -7,6 +7,7 @@ header('Cache-Control: no-store');
 header('X-Content-Type-Options: nosniff');
 
 require_once __DIR__ . '/_common.php';
+require_once __DIR__ . '/folio.php';
 
 if (($_SERVER['REQUEST_METHOD'] ?? '') !== 'POST') {
     svResponderError(405, 'METHOD_NOT_ALLOWED', 'Metodo no permitido.');
@@ -35,19 +36,11 @@ if (!preg_match('/^SV-(\d{4})-(\d{6,})$/', $folio, $folioMatch)) {
     svResponderError(400, 'INVALID_FOLIO', 'El folio de la solicitud no es valido.');
 }
 
-$itemId = (string) ((int) ltrim($folioMatch[2], '0'));
-if ($itemId === '0') {
-    svResponderError(400, 'INVALID_ITEM_ID', 'El folio no contiene un ID valido.');
-}
-
 try {
     $graphToken = svGraphToken($config['tenantId'], $config['clientId'], $config['clientSecret']);
-    $fields = esObtenerPrincipal(
-        $graphToken,
-        $config['siteId'],
-        $config['listId'],
-        $itemId
-    );
+    $principal = svResolverPrincipalPorFolio($graphToken, $config['siteId'], $config['listId'], $folio, trim((string) ($payload['itemId'] ?? '')));
+    $itemId = (string) $principal['id'];
+    $fields = is_array($principal['fields'] ?? null) ? $principal['fields'] : [];
 
     esValidarPropietario($fields, $folio, $correoUsuario);
 

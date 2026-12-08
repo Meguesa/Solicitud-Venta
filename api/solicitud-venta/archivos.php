@@ -7,6 +7,7 @@ header('Cache-Control: no-store');
 header('X-Content-Type-Options: nosniff');
 
 require_once __DIR__ . '/_common.php';
+require_once __DIR__ . '/folio.php';
 require_once __DIR__ . '/evidencias-venta.php';
 
 if (($_SERVER['REQUEST_METHOD'] ?? '') !== 'POST') {
@@ -100,13 +101,10 @@ if ($tipoDocumento === 'CORRIDA_FINANCIERA' && $mime !== 'application/pdf') {
     responderError(400, 'FINANCING_PDF_REQUIRED', 'La corrida financiera debe guardarse como archivo PDF.');
 }
 
-$itemId = (string) ((int) ltrim($folioMatch[2], '0'));
-if ($itemId === '0') {
-    responderError(400, 'INVALID_ITEM_ID', 'El folio no contiene un ID valido.');
-}
-
 try {
     $graphToken = obtenerGraphAppToken($tenantId, $clientId, $clientSecret);
+    $principal = svResolverPrincipalPorFolio($graphToken, $siteId, $listId, $folio, trim((string) ($_POST['itemId'] ?? '')));
+    $itemId = (string) $principal['id'];
     $revisionAnterior = verificarBorradorUsuario($graphToken, $siteId, $listId, $itemId, $folio, $correoUsuario);
     if ($revisionEsperada !== '' && !hash_equals($revisionAnterior, $revisionEsperada)) {
         responderError(409, 'DRAFT_CONFLICT', 'El borrador cambio en otra sesion. Reabre la solicitud antes de cargar documentos.');
