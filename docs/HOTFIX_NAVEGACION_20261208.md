@@ -11,3 +11,6 @@ La nueva captura debe mostrar únicamente Componentes de la venta como paso 1, s
 
 ## Corrección tras regresión detectada
 Los runs 48180510969 y 48180520930 reportaron la misma falla: config.js ejecutaba un reordenamiento diferido y volvía a colocar Componentes antes de wizardHeader. Se elimina la doble autoridad: config.js solo aplica su colocación de respaldo antes de la existencia del asistente; wizard.js fija el orden definitivo. Se conserva la comprobación de adyacencia y se verifica también la posición visual, la navegación válida al paso 2 y el retorno al paso 1 con número y precio capturados intactos en ambos tamaños de pantalla.
+
+## Incidencia de autoguardado 404
+Confirmado en la lista QA: folio SV-2026-000001 existe en item ID 2. No borrar ni recrear. El consecutivo anual no es el ID de Graph. Se incorpora resolución por título principal exacto, ID real opcional verificado, autorización existente y rechazo de referencias equivocadas. La matriz de pruebas usa ID 73 y folio 000001, incluidos documentos, sucursales, firmas y Vo.Bo. Nuevo recorrido del temporizador real, validación mínima, actualización y recuperación sin duplicados. Producción queda intacta hasta certificar.
