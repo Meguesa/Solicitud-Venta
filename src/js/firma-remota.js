@@ -176,6 +176,7 @@
         if (uploaded.has(key)) continue;
         await subirArchivo(folio, tipo, file);
         uploaded.add(key);
+        card.dataset.uploadedKeys = Array.from(uploaded).join("|");
         card.dataset.archivoCargado = "1";
       }
       card.dataset.uploadedKeys = Array.from(uploaded).join("|");

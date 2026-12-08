@@ -91,7 +91,7 @@
 
     const archivos = obtenerArchivosCard(card);
     const estado = card.querySelector(".file-status");
-    card.dataset.uploadedKeys = "";
+    // Conservar claves de archivos confirmados hasta limpiar el folio.
 
     if (!archivos.length) {
       if (card.dataset.archivoCargado === "1") {
@@ -102,7 +102,7 @@
       return;
     }
 
-    if (estado) estado.textContent = archivos.map((file) => file.name).join(", ");
+    if (estado) estado.textContent = "Seleccionado(s), pendiente de guardar: " + archivos.map((file) => file.name).join(", ");
   }
 
   function obtenerArchivosCard(card) {
@@ -439,9 +439,17 @@
         validarArchivo(file);
         const key = `${file.name}:${file.size}:${file.lastModified}`;
         if (uploaded.has(key)) continue;
-        await subirArchivo(folio, tipo, file);
-        uploaded.add(key);
-        card.dataset.archivoCargado = "1";
+        const estado = card.querySelector(".file-status");
+        if (estado) estado.textContent = "Cargando " + file.name + "…";
+        try {
+          await subirArchivo(folio, tipo, file);
+          uploaded.add(key);
+          card.dataset.uploadedKeys = Array.from(uploaded).join("|");
+          card.dataset.archivoCargado = "1";
+        } catch (error) {
+          if (estado) estado.textContent = "No se pudo guardar " + file.name + ". Sigue seleccionado; reintenta Guardar borrador.";
+          throw error;
+        }
       }
 
       card.dataset.uploadedKeys = Array.from(uploaded).join("|");
@@ -637,7 +645,7 @@
     const vendedor = document.querySelector('[data-signature-status="FIRMA_VENDEDOR"]');
     firmasEstado.FIRMA_VENDEDOR = vendedor?.dataset.registrada === "1" || /firma ya guardada en el expediente/i.test(vendedor?.textContent || "");
     Object.values(firmas).forEach((state) => {
-      firmasEstado[state.tipo] = firmaDisponible(state);
+      firmasEstado[state.tipo] = Boolean(state.yaCargada);
     });
 
     return {
