@@ -232,6 +232,7 @@
 
     if (folio) guardarReferenciaLocal(folio);
     bloquearFormularioPendienteFirma();
+    window.solicitudVentaPersistencia?.confirmarEnvio?.();
     mostrarMensaje(`Solicitud ${folio} enviada a firma. Comparte el enlace seguro con el cliente.`, "ok");
     iniciarSeguimiento(folio);
   }

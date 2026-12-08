@@ -490,6 +490,13 @@ function calcularEdadDesde(fechaId, salidaId) {
 }
 
 function recalcularImportes() {
+  // No sustituir una corrida oficial vigente por la fórmula provisional.
+  if (document.getElementById("financiamientoIntegrado")?.value === "CALCULADO" &&
+      Number(document.getElementById("financiamientoTotalBase")?.value) === Number(document.getElementById("precioTotal")?.value) &&
+      Number(document.getElementById("financiamientoEngancheBase")?.value) === Number(document.getElementById("enganche")?.value)) {
+    window.solicitudFinanciamientoIntegracion?.restaurarValoresExactos?.();
+    return;
+  }
   const total = Number(document.getElementById("precioTotal").value || 0);
   const inicial = Number(document.getElementById("enganche").value || 0);
   const saldo = Math.max(0, total - inicial);
