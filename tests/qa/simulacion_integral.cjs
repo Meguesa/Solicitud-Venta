@@ -193,6 +193,47 @@ async function main(){
  assert.equal(await page.locator('#svEstadoCaptura').count(),1);
  assert.equal(jsErrors.length,0,jsErrors.join('\n'));
  });
+ // Reproducir la entrada exacta que utiliza el menú de producción y revisar
+ // el paso visible después de que todos los módulos asíncronos se estabilizan.
+ for (const mobile of [false,true]) await runCase('Nueva solicitud: paso 1, campos incompletos y cambios de secciones / '+(mobile?'móvil':'escritorio'),async()=>{
+ const ctx=await browser.newContext({viewport:mobile?{width:390,height:844}:{width:1280,height:900},isMobile:mobile,hasTouch:mobile});
+ await ctx.route('**/*',route=>{
+   const url=route.request().url();
+   if(!url.startsWith(base+'/'))return route.abort();
+   if(url.includes('/api/'))return route.fulfill({status:200,contentType:'application/json',body:'{"ok":true,"items":[],"solicitudes":[]}'});
+   return route.continue();
+ });
+ const page=await ctx.newPage();
+ const errors=[];page.on('pageerror',e=>errors.push(e.message));
+ await page.addInitScript(()=>localStorage.setItem('solicitudVentaQA:borradorActivo:v1:vendedor@example.invalid',JSON.stringify({folio:'SV-2026-000099',itemId:'99'})));
+ await page.goto(base+'/solicitud-venta-qa/?nuevo=1');
+ await page.locator('#wizardHeader').waitFor({state:'visible',timeout:15000});
+ await page.waitForTimeout(3500);
+ const comprobarPaso1=async()=>{
+   assert.match(await page.locator('#wizardStepLabel').textContent(),/^Paso 1 de /);
+   assert.equal((await page.locator('#wizardStepTitle').textContent()).trim(),'Componentes de la venta');
+   assert(await page.locator('#componentesSection').isVisible());
+   assert(await page.locator('#wizardBack').isDisabled());
+   assert.equal(await page.locator('#solicitudForm > section.form-section:visible').count(),1);
+   assert.equal(await page.locator('#solicitudForm > section.wizard-page-active').getAttribute('id'),'componentesSection');
+   assert(await page.locator('#componentesSection').evaluate(s=>s.previousElementSibling?.id==='wizardHeader'));
+ };
+ await comprobarPaso1();
+ assert.equal((await page.locator('.folio-box strong').textContent()).trim(),'PENDIENTE');
+ await page.locator('#wizardNext').click();
+ await comprobarPaso1(); // El tipo de componente obligatorio está vacío.
+ // Los cambios dinámicos de previsión/uso inmediato no deben cambiar de paso.
+ await page.locator('#componentesSection .component-type').first().selectOption('SERVICIO');
+ await page.locator('#componentesSection .component-operation').first().selectOption('USO INMEDIATO');
+ await page.waitForTimeout(400);
+ await comprobarPaso1();
+ assert.equal(await page.locator('#sustitutoSection').evaluate(s=>s.hidden),true);
+ await page.locator('#componentesSection .component-operation').first().selectOption('PREVISION');
+ await page.waitForTimeout(400);
+ await comprobarPaso1();
+ assert.equal(await page.locator('#sustitutoSection').evaluate(s=>s.hidden),false);
+ assert.equal(errors.length,0,errors.join('\n'));
+ });
  // PNG de prueba autónomo: las pruebas presenciales y negativas no dependen de que
  // la firma remota anterior termine. Nunca se utiliza una firma de un cliente real.
  const sigPage=await browser.newPage();

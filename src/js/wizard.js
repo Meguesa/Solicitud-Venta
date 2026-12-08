@@ -1,6 +1,7 @@
 (() => {
   let inicializado = false;
   let paginaActual = 0;
+  let seccionActual = null;
   let enResumen = false;
   let header = null;
   let nav = null;
@@ -22,6 +23,8 @@
     inicializado = true;
     integrarVendedorEnGeneral(form);
     crearControles(form, banner, actions);
+    // Componentes se crea dinámicamente cerca de Importe; su lugar lógico y visual es el paso 1.
+    header.after(componentes);
     enlazarGuardadoCompleto();
     observarCambios(form);
     mostrarPagina(0, false);
@@ -143,10 +146,12 @@
 
       const paginas = paginasDisponibles();
       if (!paginas.length) return;
-      const activa = form.querySelector('section.wizard-page-active');
-      const indiceActivo = paginas.indexOf(activa);
+      // Preservar la identidad de la página elegida, nunca inferirla de clases
+      // transitorias ni del índice de un DOM que otros módulos están modificando.
+      const indiceActivo = paginas.indexOf(seccionActual);
       if (indiceActivo >= 0) paginaActual = indiceActivo;
-      else if (paginaActual >= paginas.length) paginaActual = paginas.length - 1;
+      else paginaActual = Math.max(0, Math.min(paginaActual, paginas.length - 1));
+      seccionActual = paginas[paginaActual];
       aplicarVisibilidad(paginas);
       actualizarControles(paginas);
     });
@@ -162,7 +167,7 @@
   function paginasDisponibles() {
     const form = document.getElementById('solicitudForm');
     if (!form) return [];
-    return Array.from(form.children).filter((element) => {
+    const disponibles = Array.from(form.children).filter((element) => {
       if (!(element instanceof HTMLElement)) return false;
       if (!element.matches('section.form-section')) return false;
       if (element.hidden) return false;
@@ -171,6 +176,8 @@
       if (element.querySelector('#referencia')) return false;
       return true;
     });
+    const componentes = disponibles.find(section => section.id === 'componentesSection');
+    return componentes ? [componentes, ...disponibles.filter(section => section !== componentes)] : disponibles;
   }
 
   function mostrarPagina(indice, scroll = true) {
@@ -179,6 +186,7 @@
     const paginas = paginasDisponibles();
     if (!paginas.length) return;
     paginaActual = Math.max(0, Math.min(indice, paginas.length - 1));
+    seccionActual = paginas[paginaActual];
     aplicarVisibilidad(paginas);
     actualizarControles(paginas);
     controlarBotonFinal(false);
@@ -310,7 +318,10 @@
     }
 
     enResumen = true;
-    document.querySelectorAll('#solicitudForm > section.form-section').forEach((section) => section.classList.add('wizard-page-hidden'));
+    document.querySelectorAll('#solicitudForm > section.form-section').forEach((section) => {
+      section.classList.remove('wizard-page-active');
+      section.classList.add('wizard-page-hidden');
+    });
     summary.hidden = false;
 
     const total = paginas.length + 1;
@@ -362,7 +373,11 @@
         editar.type = 'button';
         editar.className = 'wizard-button wizard-button-secondary';
         editar.textContent = 'Corregir esta sección';
-        editar.addEventListener('click', () => mostrarPagina(indice));
+        editar.addEventListener('click', () => {
+          const actual = paginasDisponibles().indexOf(section);
+          if (actual >= 0) mostrarPagina(actual);
+          else mostrarPagina(0);
+        });
         clone.prepend(editar);
       }
       summary.appendChild(clone);

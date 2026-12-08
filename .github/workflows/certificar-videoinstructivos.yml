@@ -1,13 +1,13 @@
 name: Certificación y grabación de videoinstructivos (solo local)
 on:
   push:
-    branches: [qa/tutoriales-certificacion-20261207]
+    branches: [qa/tutoriales-certificacion-20261207, qa/hotfix-navegacion-20261208]
   workflow_dispatch:
 permissions:
   contents: read
 jobs:
   recorridos:
-    if: github.ref == 'refs/heads/qa/tutoriales-certificacion-20261207'
+    if: github.ref == 'refs/heads/qa/tutoriales-certificacion-20261207' || github.ref == 'refs/heads/qa/hotfix-navegacion-20261208'
     runs-on: ubuntu-24.04
     timeout-minutes: 35
     strategy:
@@ -53,7 +53,7 @@ jobs:
           retention-days: 30
           if-no-files-found: warn
   regresion:
-    if: github.ref == 'refs/heads/qa/tutoriales-certificacion-20261207'
+    if: github.ref == 'refs/heads/qa/tutoriales-certificacion-20261207' || github.ref == 'refs/heads/qa/hotfix-navegacion-20261208'
     runs-on: ubuntu-24.04
     timeout-minutes: 35
     steps:
