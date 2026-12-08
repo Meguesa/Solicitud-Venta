@@ -230,3 +230,49 @@ tbody tr:hover{ background:#f7f7f7; }
   .portal-toolbar-logo{width:46px;height:46px;flex-basis:46px;}
   .portal-toolbar-title strong{font-size:19px;}
 }
+
+.portal-toolbar-logo { width: 52px; height: 52px; flex: 0 0 52px; }
+.portal-toolbar-link:focus-visible { outline: 3px solid #225b8a; outline-offset: 2px; }
+@media (max-width: 720px) {
+  .portal-toolbar-logo { width: 36px; height: 36px; flex-basis: 36px; }
+}
+
+/* JdJP UI v2: encabezado corporativo; sin cambios de lógica operativa. */
+.portal-toolbar .portal-toolbar-logo{width:52px;height:52px;flex:0 0 52px}
+.portal-toolbar .portal-toolbar-link.jdjp-portal-link{min-height:44px;min-width:44px;display:inline-flex;align-items:center;justify-content:center;flex:none;color:#3a1109;background:#fff;border:1px solid #e3d3c8;border-radius:10px;font-weight:800;white-space:nowrap}
+.portal-toolbar .portal-toolbar-link.jdjp-portal-link:hover{background:#fff8e6;border-color:#fdbb2d}
+.portal-toolbar .jdjp-portal-link{gap:8px}
+.portal-toolbar .jdjp-portal-icon{display:block;width:21px;height:21px;flex:0 0 21px}
+.portal-toolbar .jdjp-portal-label{display:inline}
+.portal-toolbar .portal-toolbar-link.jdjp-portal-link:focus-visible,.portal-toolbar .account-trigger:focus-visible{outline:3px solid #225b8a!important;outline-offset:2px}
+.portal-toolbar .account-trigger{flex:none}
+
+@media(max-width:1000px){
+  .portal-toolbar .portal-toolbar-inner{grid-template-columns:minmax(0,1fr) auto;gap:12px}
+  .portal-toolbar .portal-toolbar-context{display:none}
+  .portal-toolbar .portal-toolbar-actions{grid-column:2}
+}
+@media(max-width:720px){
+  .portal-toolbar .portal-toolbar-inner{width:calc(100% - 24px);min-height:76px;gap:6px}
+  .portal-toolbar .portal-toolbar-title-wrap{gap:8px;min-width:0}
+  .portal-toolbar .portal-toolbar-logo{width:36px;height:36px;flex:0 0 36px}
+  .portal-toolbar .portal-toolbar-title{min-width:0}
+  .portal-toolbar .portal-toolbar-title strong{font-size:18px;white-space:normal;overflow-wrap:anywhere;line-height:1.15}
+  .portal-toolbar .portal-toolbar-title span{display:none}
+  .portal-toolbar .portal-toolbar-actions{gap:6px}
+  .portal-toolbar .portal-toolbar-link.jdjp-portal-link{display:inline-flex;width:44px;height:44px;min-width:44px;min-height:44px;padding:0;gap:0;justify-content:center}
+  .portal-toolbar .jdjp-portal-label{display:none}
+  .portal-toolbar .jdjp-portal-icon{width:22px;height:22px;flex-basis:22px}
+  .portal-toolbar .account-trigger{width:44px!important;min-width:44px!important;max-width:44px!important;height:44px!important;min-height:44px!important;max-height:44px!important;flex-basis:44px!important}
+}
+
+/* Navegación de integración, independiente de la corrida. */
+.fin-return{display:flex;align-items:center;flex-wrap:wrap;gap:8px;min-width:0}
+.fin-return .btn{min-height:44px;color:var(--jp-brown);font-weight:800;text-align:left}
+.fin-return .btn:focus-visible{outline:3px solid var(--jp-blue);outline-offset:2px}
+#finReturnStatus{font-size:13px;color:var(--muted);overflow-wrap:anywhere}
+/* La tabla conserva todas las columnas y su propio desplazamiento. */
+.financing-page .container{min-width:0}
+.financing-page .card,.financing-page .table-wrap{min-width:0;max-width:100%}
+.financing-page .field-pair{grid-template-columns:repeat(2,minmax(0,1fr))}
+@media(max-width:420px){.financing-page .field-pair{grid-template-columns:minmax(0,1fr)}.financing-page .summary{grid-template-columns:repeat(2,minmax(0,1fr))}.financing-page .summary-item{min-width:0}.financing-page .summary-item .v{overflow-wrap:anywhere}}
