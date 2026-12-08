@@ -2,6 +2,131 @@
   const STORAGE_PREFIX = 'solicitudVenta:borradorActivo:v1:';
   let inicializado = false;
   let restaurando = false;
+  let cambios = 0, confirmado = 0, firmaPendiente = false, temporizador;
+  const esperaAutoguardado = 25000;
+
+  function editable() {
+    const params = new URLSearchParams(location.search);
+    const estatus = String(document.body.dataset.solicitudEstatus || document.querySelector('.status-pill')?.textContent || 'BORRADOR').trim().toUpperCase();
+    return !params.has('resumen') && !params.has('correccion') && estatus === 'BORRADOR';
+  }
+  function ocupado() {
+    return restaurando || window.__solicitudGuardandoExpediente || window.__solicitudGuardadoCompletoEnCurso ||
+      window.__solicitudFinanciamientoEnCurso || document.getElementById('btnSaveDraft')?.disabled;
+  }
+  function pendiente() { return cambios !== confirmado || firmaPendiente; }
+  function estadoCaptura(texto) {
+    const nodo = document.getElementById('svEstadoCaptura');
+    if (nodo) nodo.textContent = texto;
+  }
+  function programarGuardado(ms = esperaAutoguardado) {
+    clearTimeout(temporizador);
+    temporizador = setTimeout(autoguardar, ms);
+  }
+  function registrarCambio(event) {
+    if (restaurando || !editable() || !event.isTrusted || event.target.closest?.('#wizardSummary')) return;
+    cambios++;
+    if (event.type === 'pointerdown' || event.target.closest?.('[data-clear-signature]')) firmaPendiente = true;
+    estadoCaptura('Cambios sin guardar.');
+    programarGuardado();
+  }
+  async function autoguardar() {
+    if (!editable() || cambios === confirmado) return;
+    if (ocupado()) { programarGuardado(5000); return; }
+    const componentes = window.solicitudVentaComponentesObtener?.() || [];
+    if (!componentes.length || componentes.some(c => !c.tipoSolicitud || !c.tipoOperacion || !c.tipoVentaProcap) ||
+        !document.getElementById('fechaSolicitud')?.value || typeof window.solicitudVentaGuardarConArchivos !== 'function') {
+      estadoCaptura('Completa los datos básicos de la venta para guardar el borrador.');
+      return;
+    }
+    estadoCaptura('Guardando borrador y documentos en SharePoint…');
+    try {
+      if (await window.solicitudVentaGuardarConArchivos({ automatico: true }) !== true)
+        estadoCaptura('No se confirmó el autoguardado. Usa Guardar borrador para reintentar.');
+    } catch (_) { estadoCaptura('No se confirmó el autoguardado. Usa Guardar borrador para reintentar.'); }
+  }
+  function confirmarGuardado(edicion, automatico = false) {
+    if (Number.isInteger(edicion)) confirmado = Math.max(confirmado, edicion);
+    if (!automatico && cambios === confirmado) firmaPendiente = false;
+    estadoCaptura(pendiente() ? 'Hay cambios o firmas pendientes de guardar.' : 'Borrador y documentos guardados en SharePoint.');
+    if (cambios !== confirmado && editable()) programarGuardado();
+  }
+  function confirmarEnvio() {
+    clearTimeout(temporizador);
+    confirmado = cambios;
+    firmaPendiente = false;
+  }
+  function instalarProteccion(form) {
+    const aviso = document.createElement('div');
+    aviso.id = 'svEstadoCaptura';
+    aviso.setAttribute('role', 'status');
+    aviso.textContent = 'Autoguardado disponible al completar los datos básicos.';
+    (form.querySelector('.form-banner') || form).appendChild(aviso);
+    form.addEventListener('input', registrarCambio);
+    form.addEventListener('change', registrarCambio);
+    form.addEventListener('pointerdown', event => {
+      if (event.target instanceof HTMLCanvasElement && event.target.closest('#firmasSection')) registrarCambio(event);
+    });
+    form.addEventListener('click', event => {
+      if (event.target.closest?.('#btnAgregarComponente, .component-remove, [data-clear-signature]')) registrarCambio(event);
+    });
+    document.addEventListener('click', event => {
+      if (!event.target.closest?.('#btnReset') || !editable()) return;
+      if (ocupado() || (pendiente() && !window.confirm('¿Limpiar esta captura? Se perderán los cambios aún no guardados.'))) {
+        event.preventDefault(); event.stopImmediatePropagation(); return;
+      }
+      confirmarEnvio();
+    }, true);
+    window.addEventListener('beforeunload', event => {
+      if (!pendiente() && !ocupado()) return;
+      event.preventDefault(); event.returnValue = '';
+    });
+  }
+  function instalarActualizacion(form) {
+    const actual = window.SOLICITUD_VERSION;
+    if (!actual) return;
+    const banner = document.createElement('div');
+    banner.hidden = true;
+    banner.setAttribute('role', 'status');
+    banner.style.cssText = 'padding:12px;margin:8px 0;background:#fff8e7;border:1px solid #ead49a;border-radius:8px';
+    const texto = document.createElement('span');
+    texto.textContent = 'Nueva versión disponible. Guarda tus cambios antes de actualizar. ';
+    const boton = document.createElement('button');
+    boton.type = 'button';
+    boton.className = 'secondary-button';
+    boton.textContent = 'Actualizar herramienta';
+    banner.append(texto, boton);
+    form.prepend(banner);
+    boton.addEventListener('click', async () => {
+      if (ocupado()) { texto.textContent = 'Termina el guardado o cálculo antes de actualizar. '; return; }
+      if (pendiente()) {
+        if (!editable() || !window.solicitudVentaGuardarConArchivos) return;
+        boton.disabled = true;
+        try {
+          if (await window.solicitudVentaGuardarConArchivos() !== true || pendiente()) {
+            texto.textContent = 'No se confirmó el guardado. Conserva esta pantalla y reintenta. '; return;
+          }
+        } catch (_) { texto.textContent = 'No se confirmó el guardado. Reintenta. '; return; }
+        finally { boton.disabled = false; }
+      }
+      if (!pendiente() && !ocupado()) location.reload();
+    });
+    let consultando = false;
+    async function consultar() {
+      if (consultando) return;
+      consultando = true;
+      try {
+        const url = new URL(location.pathname, location.origin);
+        url.searchParams.set('sv_version', '1');
+        const response = await fetch(url, { cache: 'no-store', credentials: 'same-origin' });
+        if (!response.ok) return;
+        const data = await response.json();
+        if (typeof data.version === 'string' && data.version !== actual) banner.hidden = false;
+      } catch (_) {} finally { consultando = false; }
+    }
+    setInterval(consultar, 180000 + Math.floor(Math.random() * 60000));
+    window.addEventListener('focus', consultar);
+  }
 
   function iniciar() {
     if (inicializado) return;
@@ -34,7 +159,9 @@
     });
 
     actualizarSeccionesPorComponentes();
-    setTimeout(restaurarBorradorActivo, 150);
+    instalarProteccion(form);
+    instalarActualizacion(form);
+    if (!new URLSearchParams(location.search).has('resumen') && !new URLSearchParams(location.search).has('correccion')) restaurarBorradorActivo();
   }
 
   if (document.readyState === 'loading') {
@@ -160,6 +287,9 @@
     if (folioMemoria && folioMemoria !== referencia.folio) return;
 
     restaurando = true;
+    const form = document.getElementById('solicitudForm');
+    const inertAntes = form?.inert;
+    if (form) form.inert = true;
     try {
       if (typeof window.mostrarMensaje === 'function') {
         window.mostrarMensaje(`Recuperando borrador ${referencia.folio} desde SharePoint...`);
@@ -215,6 +345,7 @@
       }
     } finally {
       restaurando = false;
+      if (form) form.inert = Boolean(inertAntes);
     }
   }
 
@@ -504,6 +635,10 @@
   }
 
   window.solicitudVentaPersistencia = {
-    guardarEstadoActual
+    guardarEstadoActual,
+    versionEdicion: () => cambios,
+    confirmarGuardado,
+    confirmarEnvio,
+    tieneCambios: pendiente
   };
 })();
