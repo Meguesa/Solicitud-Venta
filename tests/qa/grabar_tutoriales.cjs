@@ -412,6 +412,17 @@ async function main(){
    await abrir();
    await fill(page,'.component-card:nth-child(1) .component-type','SERVICIO','Capturar solo el tipo de componente');
    await fill(page,'.component-card:nth-child(1) .component-operation','PREVISION','Operación sin clave de servicio');
+   // selectOption() despacha eventos sintéticos. Persistencia solo cuenta
+   // eventos isTrusted para no guardar durante la restauración del DOM.
+   // Usar teclado real de Playwright, escribir y borrar el número, dejando
+   // la captura incompleta. Verificar el indicador antes de esperar.
+   const numero=page.locator('.component-card:nth-child(1) .component-service-numero');
+   await numero.waitFor({state:'visible'});
+   await numero.click();
+   await numero.press('9');
+   await numero.press('Backspace');
+   assert.equal(await numero.inputValue(),'');
+   assert.match(await page.locator('#svEstadoCaptura').textContent(),/Cambios sin guardar/i);
    await nota(page,'Comprobar que el temporizador no crea un registro incompleto.',250);
    await page.waitForTimeout(27000);
    assert.equal(Object.keys(read().items).length,0,'Autoguardado prematuro');
@@ -426,7 +437,11 @@ async function main(){
    assert.equal(saved.items['73'].fields.field_49,'CHURUBUSCO');
    assert.equal(file(saved,'_ESTADO_BORRADOR.json').itemId,'73');
    assert.equal(file(saved,'_ESTADO_BORRADOR.json').estado.componentes[0].servicioNumero,'9001');
-   await fill(page,'#origenVenta','RECOMENDACION','Modificar el mismo borrador');
+   const origen=page.locator('#origenVenta');
+   await origen.click();await origen.press('ControlOrMeta+a');
+   await origen.pressSequentially('RECOMENDACION');
+   await origen.press('Tab');
+   assert.match(await page.locator('#svEstadoCaptura').textContent(),/Cambios sin guardar/i);
    await page.waitForFunction(()=>document.getElementById('svEstadoCaptura')?.textContent?.includes('Borrador y documentos guardados en SharePoint'),{},{timeout:50000});
    saved=read();assert.deepEqual(Object.keys(saved.items),['73']);assert.equal(file(saved,'_ESTADO_BORRADOR.json').estado.controles.origenVenta.valor,'RECOMENDACION');
    await nota(page,'Reabrir el folio por su identificador comercial, sin proporcionar Item ID.',500);
