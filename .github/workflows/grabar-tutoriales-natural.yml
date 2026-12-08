@@ -1,0 +1,54 @@
+name: Videoinstructivos: captura natural y cursor estándar (solo local)
+on:
+  push:
+    branches: [qa/tutoriales-captura-natural-20261208]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  recorridos:
+    if: github.ref == 'refs/heads/qa/tutoriales-captura-natural-20261208'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      matrix:
+        escenario: [servicio, paquete, ui, nicho, excepciones-captura, excepciones-componentes, excepciones-financiamiento, excepciones-enlace]
+    env:
+      SV_ESCENARIO: ${{ matrix.escenario }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Preparar copia QA local (sin publicar)
+        run: python3 tools/build_solicitud_qa.py
+      - name: Instalar navegador y librerías locales
+        timeout-minutes: 12
+        run: |
+          npm install --no-save --no-package-lock --no-audit --no-fund --fetch-retries=2 --fetch-timeout=90000 playwright jspdf@2.5.1 jspdf-autotable@3.8.2 @ffmpeg-installer/ffmpeg@1.1.0
+          npx playwright install chromium
+          if ! node -e "require('playwright').chromium.launch({headless:true}).then(b=>b.close()).catch(e=>{console.error(e);process.exit(1)})"; then
+            npx playwright install-deps chromium
+            node -e "require('playwright').chromium.launch({headless:true}).then(b=>b.close()).catch(e=>{console.error(e);process.exit(1)})"
+          fi
+          if command -v ffmpeg >/dev/null && ffmpeg -hide_banner -encoders 2>&1 | grep -q libx264; then
+            encoder="$(command -v ffmpeg)"
+          else
+            encoder="$(node -p "require('@ffmpeg-installer/ffmpeg').path")"
+          fi
+          "$encoder" -hide_banner -version
+          "$encoder" -hide_banner -f lavfi -i color=size=128x128:rate=5 -t 0.2 -c:v libx264 -f null -
+          echo "SV_FFMPEG_BIN=$encoder" >> "$GITHUB_ENV"
+      - name: Recorrer interfaz vigente y grabar evidencia
+        timeout-minutes: 20
+        run: |
+          mkdir -p tutoriales-evidencia
+          node --check tests/qa/grabar_tutoriales_natural.cjs
+          set -o pipefail
+          node tests/qa/grabar_tutoriales_natural.cjs 2>&1 | tee tutoriales-evidencia/ejecucion.log
+      - name: Adjuntar vídeos y resultado (incluso incidencias)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: tutorial-${{ matrix.escenario }}
+          path: tutoriales-evidencia/
+          retention-days: 30
+          if-no-files-found: warn
