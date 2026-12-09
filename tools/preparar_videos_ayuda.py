@@ -3,7 +3,6 @@ import argparse
 import hashlib
 import json
 import re
-import shutil
 import subprocess
 from pathlib import Path
 
@@ -11,6 +10,7 @@ SCENARIOS = ("servicio","paquete","ui","nicho","autoguardado","excepciones-captu
              "excepciones-componentes","excepciones-financiamiento","excepciones-enlace","excepciones-correccion")
 CERTIFIED_SHA = "4c2cd6611e56ae844c7e65efd211de7272f6c8b7"
 RUN_ID = 48185097691
+MEDIA_HEADER = b"<?php http_response_code(403); exit; __halt_compiler();"
 
 def main():
     p=argparse.ArgumentParser()
@@ -41,7 +41,9 @@ def main():
             seconds=float(info["format"]["duration"])
             if not 0<seconds<3600: raise RuntimeError(f"Duración inválida: {source.name}")
             ident=f"{scenario}-{part:02d}"
-            shutil.copyfile(source,a.out/(ident+".mp4"))
+            # Store original MP4 bytes behind a PHP deny guard. No transcoding.
+            # The authenticated controller streams only the bytes after the guard.
+            (a.out/(ident+".php")).write_bytes(MEDIA_HEADER+data)
             entries.append(dict(id=ident,escenario=scenario,parte=part,bytes=len(data),segundos=round(seconds),sha256=hashlib.sha256(data).hexdigest()))
     (a.out/"catalogo.json").write_text(json.dumps(dict(run=RUN_ID,commit=CERTIFIED_SHA,fecha="2026-12-08",videos=entries),ensure_ascii=False,indent=2)+"\n",encoding="utf-8")
     print(f"VIDEOS_CERTIFICADOS escenarios={len(SCENARIOS)} partes={len(entries)} bytes={sum(v['bytes'] for v in entries)}")

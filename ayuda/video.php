@@ -11,14 +11,14 @@ if(!is_string($id)){http_response_code(404);exit;}
 $match=null;
 foreach(svAyudaVideos() as $parts)foreach($parts as $part)if($part['id']===$id)$match=$part;
 if(!$match){http_response_code(404);exit;}
-$size=filesize($match['path']);
+$size=$match['bytes'];
 if(!is_int($size)||$size<=0){http_response_code(404);exit;}
 $range=(string)($_SERVER['HTTP_RANGE']??'');$bounds=svAyudaRange($range,$size);
 header('Cache-Control: private, no-store, max-age=0');
 header('X-Content-Type-Options: nosniff');header('Accept-Ranges: bytes');
 if($bounds===null){http_response_code(416);header('Content-Range: bytes */'.$size);exit;}
 [$start,$end]=$bounds;$fp=fopen($match['path'],'rb');
-if(!$fp||fseek($fp,$start)!==0){http_response_code(500);exit;}
+if(!$fp||fseek($fp,$match['offset']+$start)!==0){http_response_code(500);exit;}
 while(ob_get_level()>0){if(!@ob_end_clean())break;}
 @ini_set('zlib.output_compression','0');
 header('Content-Type: video/mp4');header('Content-Disposition: inline; filename="'.$id.'.mp4"');

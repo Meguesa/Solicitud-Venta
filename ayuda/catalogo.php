@@ -15,6 +15,10 @@ function svAyudaEscenarios(): array
         'excepciones-correccion'=>['titulo'=>'Atender una solicitud de corrección','grupo'=>'Firmas y autorizaciones','detalle'=>'Abrir una solicitud devuelta a corrección y continuar su captura.','etiquetas'=>'corrección vendedor Vo.Bo. Comercial Cobranza']
     ];
 }
+// La cabecera PHP impide la entrega directa aun si una regla de reescritura
+// del servidor intercepta las respuestas de .htaccess.
+const SV_AYUDA_MEDIA_HEADER = '<?php http_response_code(403); exit; __halt_compiler();';
+
 function svAyudaVideos(): array
 {
     $raw=@file_get_contents(__DIR__.'/media/catalogo.json');
@@ -24,9 +28,12 @@ function svAyudaVideos(): array
         if(!is_array($video))continue;
         $id=(string)($video['id']??'');$esc=(string)($video['escenario']??'');
         if(!isset($scenarios[$esc])||!preg_match('/^'.preg_quote($esc,'/').'-[0-9]{2}$/D',$id))continue;
-        $path=__DIR__.'/media/'.$id.'.mp4';
-        if(!is_file($path)||is_link($path)||filesize($path)!==(int)($video['bytes']??-1))continue;
-        $videos[$esc][]=['id'=>$id,'path'=>$path,'part'=>max(1,(int)($video['parte']??1)),'duration'=>max(0,(int)($video['segundos']??0))];
+        $path=__DIR__.'/media/'.$id.'.php';
+        $bytes=(int)($video['bytes']??0);$offset=strlen(SV_AYUDA_MEDIA_HEADER);
+        if($bytes<=0||!is_file($path)||is_link($path)||filesize($path)!==$bytes+$offset)continue;
+        $header=@file_get_contents($path,false,null,0,$offset);
+        if($header!==SV_AYUDA_MEDIA_HEADER)continue;
+        $videos[$esc][]=['id'=>$id,'path'=>$path,'bytes'=>$bytes,'offset'=>$offset,'part'=>max(1,(int)($video['parte']??1)),'duration'=>max(0,(int)($video['segundos']??0))];
     }
     foreach($videos as &$parts)usort($parts,static fn($a,$b)=>$a['part']<=>$b['part']);
     unset($parts);return $videos;

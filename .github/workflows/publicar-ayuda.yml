@@ -6,6 +6,7 @@ on:
       - 'ayuda/**'
       - '.github/workflows/publicar-ayuda.yml'
       - 'tools/preparar_videos_ayuda.py'
+      - 'tools/verificar_ayuda_http.py'
       - 'tests/qa/ayuda*'
   workflow_dispatch:
 permissions:
@@ -67,6 +68,15 @@ jobs:
           test "$(curl -s -o /dev/null -w '%{http_code}' 'http://127.0.0.1:18745/solicitud-venta/ayuda/video.php?v=servicio-01')" = 302
           test "$(curl -s -H 'X-Test-Auth: qa' -H 'Range: bytes=0-31' -o /tmp/video-range -w '%{http_code}' 'http://127.0.0.1:18745/solicitud-venta/ayuda/video.php?v=servicio-01')" = 206
           test "$(wc -c < /tmp/video-range)" = 32
+          test "$(dd if=/tmp/video-range bs=1 skip=4 count=4 status=none)" = ftyp
+          # PHP's test server ignores .htaccess. Verify the secondary guard by
+          # requesting the media directly, even with an authenticated test actor.
+          test "$(curl -s -H 'X-Test-Auth: qa' -o /tmp/media-direct -w '%{http_code}' 'http://127.0.0.1:18745/solicitud-venta/ayuda/media/servicio-01.php')" = 403
+          test ! -s /tmp/media-direct
+          test "$(curl -s -H 'X-Test-Auth: qa' -H 'Range: bytes=999999999-' -o /dev/null -w '%{http_code}' 'http://127.0.0.1:18745/solicitud-venta/ayuda/video.php?v=servicio-01')" = 416
+          curl -fsS -H 'X-Test-Auth: qa' 'http://127.0.0.1:18745/solicitud-venta/ayuda/video.php?v=servicio-01' -o /tmp/ayuda-original.mp4
+          python3 -c 'import json,hashlib; m=json.load(open("_deploy/solicitud-venta/ayuda/media/catalogo.json")); v=next(x for x in m["videos"] if x["id"]=="servicio-01"); assert hashlib.sha256(open("/tmp/ayuda-original.mp4","rb").read()).hexdigest()==v["sha256"]'
+          echo "PASS AYUDA: guardia PHP independiente, rangos y SHA256 del MP4 servido"
           test "$(curl -s -H 'X-Test-Auth: qa' -o /dev/null -w '%{http_code}' 'http://127.0.0.1:18745/solicitud-venta/ayuda/video.php?v=../catalogo')" = 404
           node tests/qa/ayuda_browser.cjs
       - name: Preparar paquete exclusivo para publicar
@@ -104,7 +114,7 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y lftp
           cd _deploy
-          printf 'Prueba pública de protección sin datos\n' > /tmp/ayuda-probe.txt
+          printf '%s' '<?php http_response_code(403); exit; __halt_compiler();SV_AYUDA_PROBE_NO_PUBLICAR' > /tmp/ayuda-probe.php
           timeout 60s lftp -u "$FTP_USERNAME","$FTP_PASSWORD" "ftp://$FTP_SERVER:21" <<'LFTP'
           set cmd:fail-exit true
           set ftp:ssl-force true
@@ -115,11 +125,15 @@ jobs:
           set net:max-retries 2
           mkdir -p solicitud-venta/ayuda/media
           put solicitud-venta/ayuda/media/.htaccess -o solicitud-venta/ayuda/media/.htaccess
-          put /tmp/ayuda-probe.txt -o solicitud-venta/ayuda/media/probe.txt
+          get solicitud-venta/ayuda/media/.htaccess -o /tmp/ayuda-htaccess-remoto
+          put /tmp/ayuda-probe.php -o solicitud-venta/ayuda/media/probe.php
+          get solicitud-venta/ayuda/media/probe.php -o /tmp/ayuda-probe-remoto.php
           bye
           LFTP
-          code="$(curl --max-time 30 -sS -o /dev/null -w '%{http_code}' 'https://portal.juanpablo.com.mx/solicitud-venta/ayuda/media/probe.txt')"
-          test "$code" = 403 || { echo "Protección no certificada HTTP $code. No se subirán vídeos."; exit 1; }
+          cmp solicitud-venta/ayuda/media/.htaccess /tmp/ayuda-htaccess-remoto
+          cmp /tmp/ayuda-probe.php /tmp/ayuda-probe-remoto.php
+          python3 ../tools/verificar_ayuda_http.py 'https://portal.juanpablo.com.mx/solicitud-venta/ayuda/media/probe.php' --media
+          echo "Protección FTPS verificada; respuesta web sin entrega del archivo."
       - name: Publicar exclusivamente biblioteca y accesos de Solicitud
         env:
           FTP_SERVER: ${{ secrets.FTP_SERVER }}
@@ -133,10 +147,7 @@ jobs:
         run: |
           set -euo pipefail
           root='https://portal.juanpablo.com.mx/solicitud-venta/ayuda'
-          code="$(curl --max-time 30 -sS -o /dev/null -w '%{http_code}' "$root/media/servicio-01.mp4")"
-          test "$code" = 403
-          for url in "$root/" "$root/video.php?v=servicio-01"; do
-            code="$(curl --max-time 30 -sS -o /dev/null -w '%{http_code}' "$url")"
-            case "$code" in 301|302|303|307|308|401|403) ;; *) echo "Acceso sin sesión inesperado HTTP $code"; exit 1;; esac
-          done
+          python3 tools/verificar_ayuda_http.py "$root/media/servicio-01.php" --media
+          python3 tools/verificar_ayuda_http.py "$root/"
+          python3 tools/verificar_ayuda_http.py "$root/video.php?v=servicio-01"
           echo "AYUDA_PUBLICACION_VERIFICADA: archivos íntegros y acceso anónimo bloqueado"
