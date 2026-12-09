@@ -4,8 +4,11 @@ on:
   pull_request:
     branches:
       - main
+  # Publicación de interfaz por push explícito de este workflow a main.
+  # Los demás cambios a main siguen sin publicar automáticamente.
   push:
     branches:
+      - main
       - 'qa/aislamiento-solicitud-venta-20261110'
     paths:
       - '.github/workflows/publicar-solicitud-cpanel.yml'
@@ -32,7 +35,7 @@ concurrency:
 
 jobs:
   qa:
-    if: github.event_name == 'pull_request' || (github.ref == 'refs/heads/main' && (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.alcance != 'qa_integral'))) || (github.ref == 'refs/heads/qa/aislamiento-solicitud-venta-20261110' && (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.alcance == 'qa_integral'))) || ((github.ref == 'refs/heads/qa/estabilidad-solicitud-20261208' || github.ref == 'refs/heads/qa/hotfix-navegacion-20261208') && github.event_name == 'workflow_dispatch' && inputs.alcance == 'qa_integral')
+    if: github.event_name == 'pull_request' || (github.ref == 'refs/heads/main' && ((github.event_name == 'push' && contains(github.event.head_commit.message, '[publicar-interfaz]')) || (github.event_name == 'workflow_dispatch' && inputs.alcance != 'qa_integral'))) || (github.ref == 'refs/heads/qa/aislamiento-solicitud-venta-20261110' && (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.alcance == 'qa_integral'))) || ((github.ref == 'refs/heads/qa/estabilidad-solicitud-20261208' || github.ref == 'refs/heads/qa/hotfix-navegacion-20261208') && github.event_name == 'workflow_dispatch' && inputs.alcance == 'qa_integral')
     name: Verificación aislada (sin publicar)
     runs-on: ubuntu-latest
     timeout-minutes: 20
@@ -322,7 +325,7 @@ jobs:
 
   deploy:
     needs: qa
-    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && inputs.alcance != 'qa_integral' && needs.qa.result == 'success'
+    if: github.ref == 'refs/heads/main' && needs.qa.result == 'success' && ((github.event_name == 'workflow_dispatch' && inputs.alcance != 'qa_integral') || (github.event_name == 'push' && contains(github.event.head_commit.message, '[publicar-interfaz]')))
     name: Construir y publicar Solicitud de Venta
     runs-on: ubuntu-latest
     timeout-minutes: 40
@@ -430,7 +433,7 @@ jobs:
           FTP_SERVER: ${{ secrets.FTP_SERVER }}
           FTP_USERNAME: ${{ secrets.FTP_USERNAME }}
           FTP_PASSWORD: ${{ secrets.FTP_PASSWORD }}
-          SOLICITUD_DEPLOY_SCOPE: ${{ inputs.alcance || 'completo' }}
+          SOLICITUD_DEPLOY_SCOPE: ${{ github.event_name == 'push' && 'interfaz' || inputs.alcance || 'completo' }}
         run: |
           set -euo pipefail
           cd _deploy

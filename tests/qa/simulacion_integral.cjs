@@ -170,6 +170,38 @@ async function main(){
  await page.goto(base+'/solicitud-venta-qa/');
  await page.locator('#svEstadoCaptura').waitFor({state:'attached',timeout:15000});
  await page.locator('#docTitularFrenteArchivo').waitFor({state:'attached',timeout:10000});
+ // Cabecera real autenticada: desktop, tablet y móviles angostos.
+ assert.equal(await page.locator('.form-banner #svEstadoCaptura').count(),0,'El estado de guardado no debe ocupar la cabecera');
+ assert.equal(await page.locator('#svEstadoCaptura').isVisible(),false,'No mostrar mensajes de autoguardado al iniciar');
+ assert.equal(await page.getByText('Autoguardado disponible al completar los datos básicos.',{exact:true}).count(),0);
+ const folioOriginal=await page.locator('.form-banner .folio-box strong').textContent();
+ await page.locator('.form-banner .folio-box strong').evaluate(n=>n.textContent='SV-2026-000064');
+ assert.equal(await page.locator('.form-banner-actions > #btnVolverMisSolicitudes').count(),1);
+ assert.equal(await page.locator('.form-banner-actions > .folio-box').count(),1);
+ for (const width of [1440,1280,1024,768,720,650,390,320]) {
+   await page.setViewportSize({width,height:900});
+   const rects=await page.locator('.form-banner').evaluate(el=>{
+     const rect=n=>{const r=n.getBoundingClientRect();return {left:r.left,right:r.right,top:r.top,bottom:r.bottom,width:r.width,height:r.height}};
+     const style=getComputedStyle(el),box=rect(el);
+     return {box,copy:rect(el.querySelector('.form-banner-copy')),actions:rect(el.querySelector('.form-banner-actions')),back:rect(el.querySelector('#btnVolverMisSolicitudes')),folio:rect(el.querySelector('.folio-box')),right:box.right-parseFloat(style.borderRightWidth)-parseFloat(style.paddingRight)};
+   });
+   const {box,copy,actions,back,folio,right}=rects;
+   assert(box.left>=-1&&box.right<=width+1,'Cabecera fuera del viewport '+width);
+   for(const r of [copy,actions,back,folio])assert(r.width>0&&r.left>=box.left-1&&r.right<=box.right+1&&r.top>=box.top-1&&r.bottom<=box.bottom+1,'Elemento desbordado '+width+' '+JSON.stringify(rects));
+   assert(Math.abs(folio.right-right)<2,'Folio no alineado a la derecha '+width);
+   assert(back.height>=44,'Área táctil insuficiente '+width);
+   assert(Math.abs(actions.right-right)<2,'Grupo de acciones no alineado a la derecha '+width);
+   const gap=folio.left-back.right;
+   assert(gap>=-1&&gap<=9,'Botón separado del folio '+width+' gap='+gap);
+   assert(Math.abs((back.top+back.bottom)/2-(folio.top+folio.bottom)/2)<2,'Botón y folio en distintas filas '+width);
+   if(width>720){
+     assert(copy.right<=actions.left+1,'Texto y acciones superpuestos '+width);
+   }else{
+     assert(copy.bottom<=actions.top+1,'Grupo móvil superpuesto al texto '+width);
+   }
+ }
+ await page.locator('.form-banner .folio-box strong').evaluate((n,v)=>n.textContent=v,folioOriginal);
+ await page.setViewportSize({width:1280,height:900});
  const version=await page.evaluate(()=>window.SOLICITUD_VERSION);
  assert.match(version,/^[0-9a-f]{24}$/);
  const response=await page.evaluate(async()=>{const r=await fetch(location.pathname+'?sv_version=1',{cache:'no-store'});return {status:r.status,cache:r.headers.get('cache-control'),json:await r.json()}});

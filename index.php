@@ -49,7 +49,7 @@ if (($_GET['sv_version'] ?? '') === '1') {
 
 $source = str_replace(
     '<div class="folio-box"><span>Folio</span><strong>PENDIENTE</strong></div>',
-    '<div class="user-box"><button id="btnVolverMisSolicitudes" class="secondary-button" type="button" onclick="window.location.href=\'/solicitud-venta/inicio/\'">← Regresar a Mis solicitudes</button><div class="folio-box"><span>Folio</span><strong>PENDIENTE</strong></div></div>',
+    '<div class="form-banner-actions"><button id="btnVolverMisSolicitudes" class="form-banner-back" type="button" onclick="window.location.href=\'/solicitud-venta/inicio/\'">← Regresar a Mis solicitudes</button><div class="folio-box"><span>Folio</span><strong>PENDIENTE</strong></div></div>',
     $source
 );
 
