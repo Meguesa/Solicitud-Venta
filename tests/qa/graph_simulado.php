@@ -62,6 +62,10 @@ function svCurlJson(string $url,string $method,array $headers,?string $body=null
         $files=[]; foreach(($s['files'][$m[1]]??[]) as $name=>$b64) $files[]=['id'=>$m[1].'--'.$name,'name'=>$name,'size'=>strlen(base64_decode($b64)),'file'=>new stdClass()];
         return ['value'=>$files];
     }
+    if (preg_match('~^/v1\.0/drives/drive-fixture/root:/(SV-[0-9]+-[0-9]+)/([A-Za-z0-9_.-]+):$~',$path,$m) && $method==='GET') {
+        if(!isset($s['files'][$m[1]][$m[2]])) throw new RuntimeException('HTTP 404');
+        return ['id'=>$m[1].'--'.$m[2],'eTag'=>'fixture-etag'];
+    }
     if (preg_match('~^/v1\.0/drives/drive-fixture/root:/(SV-[0-9]+-[0-9]+)/([A-Za-z0-9_.-]+):/content$~',$path,$m)) {
         [$unused,$folio,$name]=$m;
         if ($method==='PUT') { $s['files'][$folio][$name]=base64_encode((string)$body);fixtureWrite($s);return ['id'=>$folio.'--'.$name,'name'=>$name,'webUrl'=>'http://127.0.0.1/fixture']; }
@@ -91,4 +95,46 @@ function qaArchivosCurlRaw(string $url,string $method,array $headers,?string $bo
     }
     $response=svCurlJson($url,$method,$headers,$body);
     return [$method==='POST'?201:200,json_encode($response,JSON_THROW_ON_ERROR|JSON_UNESCAPED_UNICODE)];
+}
+
+
+// Transport strictly simulated; no external calls.
+function qaRecordMail(string $sender,array $message,array $attachments=[]): void {
+    if($sender!=='sender@example.invalid') throw new RuntimeException('Non-fixture sender');
+    $recipients=$message['toRecipients']??[];
+    if(!$recipients) throw new RuntimeException('Empty recipients');
+    foreach($recipients as $r) if(!str_ends_with((string)($r['emailAddress']['address']??''),'@example.invalid')) throw new RuntimeException('Non-fixture recipient');
+    if(empty($message['subject'])||empty($message['body']['content'])) throw new RuntimeException('Missing subject/body');
+    $s=fixtureRead();
+    if(!empty($s['mailFailure'])) throw new RuntimeException('Microsoft Graph respondio HTTP 403: simulated rejection');
+    $s['mailSent'][]=['sender'=>$sender,'message'=>$message,'attachments'=>$attachments];
+    fixtureWrite($s);
+}
+function qaFinalGraphRaw(string $url,string $method,string $body,array $okCodes): string {
+    $p=rawurldecode((string)parse_url($url,PHP_URL_PATH));
+    $s=fixtureRead();$prefix='/v1.0/users/sender@example.invalid/messages';
+    if(!str_starts_with($url,'https://graph.microsoft.com/v1.0/users/sender%40example.invalid/messages')) throw new RuntimeException('Unexpected Graph URL');
+    if($p===$prefix&&$method==='POST'){
+        if(!in_array(201,$okCodes,true))throw new RuntimeException('Invalid expected create response');
+        $message=json_decode($body,true,512,JSON_THROW_ON_ERROR);
+        $id='draft-'.(count($s['mailDrafts']??[])+1);
+        $s['mailDrafts'][$id]=['message'=>$message,'attachments'=>[]];fixtureWrite($s);
+        return json_encode(['id'=>$id],JSON_THROW_ON_ERROR);
+    }
+    if(!preg_match('~^'.preg_quote($prefix,'~').'/([a-z0-9-]+)(/attachments|/send)?$~',$p,$m))throw new RuntimeException('Unexpected mail route');
+    $id=$m[1];$suffix=$m[2]??'';
+    if(!isset($s['mailDrafts'][$id]))throw new RuntimeException('Missing draft');
+    if($method==='POST'&&$suffix==='/attachments'){
+        if(!in_array(201,$okCodes,true))throw new RuntimeException('Invalid expected attachment response');
+        $a=json_decode($body,true,512,JSON_THROW_ON_ERROR);
+        if(empty($a['name'])||!is_string($a['contentBytes']??null)||base64_decode($a['contentBytes'],true)===false)throw new RuntimeException('Invalid attachment');
+        $s['mailDrafts'][$id]['attachments'][]=$a;fixtureWrite($s);return '{"id":"attachment-fixture"}';
+    }
+    if($method==='POST'&&$suffix==='/send'){
+        if($body!==''||!in_array(202,$okCodes,true))throw new RuntimeException('Invalid send request');
+        $d=$s['mailDrafts'][$id];
+        qaRecordMail('sender@example.invalid',$d['message'],$d['attachments']);return '';
+    }
+    if($method==='DELETE'&&$suffix===''){unset($s['mailDrafts'][$id]);fixtureWrite($s);return '';}
+    throw new RuntimeException('Unsupported fake mail action');
 }
