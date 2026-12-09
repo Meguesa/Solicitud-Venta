@@ -4,3 +4,6 @@ El workflow publicar-ayuda.yml conserva su origen fijo para esta edición; para 
 
 ## Protección de archivos (09/12/2026)
 La primera publicación se detuvo por HTTP 302 durante la comprobación de `.htaccess`. Se conserva `Require all denied` y su lectura de retorno FTPS; cada MP4 se guarda con una cabecera PHP de denegación y se sirve mediante el controlador autenticado, sin modificar los bytes de video. Se comprueba acceso directo sin contenido, redirecciones fuera de la ruta protegida, 206/416 y SHA256. La respuesta HTTP de usuario anónimo no sustituye una prueba con sesión real del portal.
+
+## Reanudación de publicación
+cPanel puede responder 550 File exists al repetir mkdir -p. El preflight comprueba primero CWD y crea únicamente si falta acceso, verificando CWD de nuevo; conserva protección y lee de retorno los archivos antes de publicar. Prueba automatizada de carpeta nueva, existente y permisos denegados.

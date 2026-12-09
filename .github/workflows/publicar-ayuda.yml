@@ -7,6 +7,7 @@ on:
       - '.github/workflows/publicar-ayuda.yml'
       - 'tools/preparar_videos_ayuda.py'
       - 'tools/verificar_ayuda_http.py'
+      - 'tools/preparar_ayuda_ftps.sh'
       - 'tests/qa/ayuda*'
   workflow_dispatch:
 permissions:
@@ -41,6 +42,8 @@ jobs:
           python3 tools/build_solicitud_package.py
           python3 tools/preparar_videos_ayuda.py --artifacts _videos_certificados --out _deploy/solicitud-venta/ayuda/media
           php tests/qa/ayuda.php
+          bash -n tools/preparar_ayuda_ftps.sh
+          python3 tests/qa/ayuda_ftps.py
           find _deploy/solicitud-venta -name '*.php' -print0 | xargs -0 -n1 php -l
           node --check ayuda/ayuda.js
           cd _deploy
@@ -114,24 +117,7 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y lftp
           cd _deploy
-          printf '%s' '<?php http_response_code(403); exit; __halt_compiler();SV_AYUDA_PROBE_NO_PUBLICAR' > /tmp/ayuda-probe.php
-          timeout 60s lftp -u "$FTP_USERNAME","$FTP_PASSWORD" "ftp://$FTP_SERVER:21" <<'LFTP'
-          set cmd:fail-exit true
-          set ftp:ssl-force true
-          set ftp:ssl-protect-data true
-          set ssl:verify-certificate true
-          set ssl:check-hostname true
-          set net:timeout 20
-          set net:max-retries 2
-          mkdir -p solicitud-venta/ayuda/media
-          put solicitud-venta/ayuda/media/.htaccess -o solicitud-venta/ayuda/media/.htaccess
-          get solicitud-venta/ayuda/media/.htaccess -o /tmp/ayuda-htaccess-remoto
-          put /tmp/ayuda-probe.php -o solicitud-venta/ayuda/media/probe.php
-          get solicitud-venta/ayuda/media/probe.php -o /tmp/ayuda-probe-remoto.php
-          bye
-          LFTP
-          cmp solicitud-venta/ayuda/media/.htaccess /tmp/ayuda-htaccess-remoto
-          cmp /tmp/ayuda-probe.php /tmp/ayuda-probe-remoto.php
+          bash ../tools/preparar_ayuda_ftps.sh
           python3 ../tools/verificar_ayuda_http.py 'https://portal.juanpablo.com.mx/solicitud-venta/ayuda/media/probe.php' --media
           echo "Protección FTPS verificada; respuesta web sin entrega del archivo."
       - name: Publicar exclusivamente biblioteca y accesos de Solicitud
