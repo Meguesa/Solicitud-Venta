@@ -7,6 +7,7 @@ header('Cache-Control: no-store');
 header('X-Content-Type-Options: nosniff');
 
 require_once __DIR__ . '/_common.php';
+require_once __DIR__ . '/folio.php';
 require_once __DIR__ . '/evidencias-venta.php';
 require_once __DIR__ . '/importes-venta.php';
 
@@ -27,13 +28,12 @@ $folio = strtoupper(trim((string) ($payload['folio'] ?? '')));
 if (!preg_match('/^SV-(\d{4})-(\d{6,})$/', $folio, $match)) {
     svResponderError(400, 'INVALID_FOLIO', 'El folio no es valido.');
 }
-$itemIdPrincipal = (string) ((int) ltrim($match[2], '0'));
-if ($itemIdPrincipal === '0') svResponderError(400, 'INVALID_ITEM_ID', 'El folio no contiene un ID valido.');
 $detalleSolicitud = frNormalizarDetalleSolicitud($payload['detalleSolicitud'] ?? []);
 
 try {
     $token = svGraphToken($config['tenantId'], $config['clientId'], $config['clientSecret']);
-    $principal = frObtenerPrincipal($token, $config['siteId'], $config['listId'], $itemIdPrincipal);
+    $principal = svResolverPrincipalPorFolio($token, $config['siteId'], $config['listId'], $folio, trim((string) ($payload['itemId'] ?? '')));
+    $itemIdPrincipal = (string) $principal['id'];
     $principalFields = is_array($principal['fields'] ?? null) ? $principal['fields'] : [];
 
     frValidarPrincipal($principalFields, $folio, $correoUsuario);

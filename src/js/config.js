@@ -69,7 +69,14 @@ document.addEventListener("DOMContentLoaded", () => {
     if (form && banner && componentes) {
       let bannerAnchor = banner;
       while (bannerAnchor && bannerAnchor.parentElement !== form) bannerAnchor = bannerAnchor.parentElement;
-      form.insertBefore(componentes, bannerAnchor?.nextElementSibling || form.firstElementChild);
+      // El asistente es propietario del orden desde que existe su encabezado.
+      // Esta inicialización diferida no debe volver a mover Componentes por encima
+      // de wizardHeader ni alterar el paso activo.
+      const wizardHeader = document.getElementById("wizardHeader");
+      if (!wizardHeader || wizardHeader.parentElement !== form) {
+        const ancla = bannerAnchor?.nextElementSibling || form.firstElementChild;
+        if (ancla !== componentes) form.insertBefore(componentes, ancla);
+      }
       const numero = componentes.querySelector(".section-title > span");
       if (numero) numero.textContent = "0";
       return;

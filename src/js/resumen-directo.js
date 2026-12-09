@@ -49,7 +49,7 @@
   }
 
   async function restaurarYMostrar(referencia) {
-    const data = await consultarSolicitud(referencia.folio);
+    const data = await consultarSolicitud(referencia.folio, referencia.itemId);
     const estatus = String(data?.estatus || '').trim().toUpperCase();
 
     if (!ESTATUS_RESUMEN.has(estatus)) {
@@ -75,7 +75,7 @@
     window.solicitudVentaWizard.mostrarResumen();
   }
 
-  async function consultarSolicitud(folio) {
+  async function consultarSolicitud(folio, itemId) {
     const accessToken = await window.solicitudVentaAuth.getBackendAccessToken();
     if (!accessToken) throw new Error('No fue posible obtener autorizacion para consultar la solicitud.');
 
@@ -86,7 +86,7 @@
         'Content-Type': 'application/json',
         'Authorization': `Bearer ${accessToken}`
       },
-      body: JSON.stringify({ accion: 'cargar', folio })
+      body: JSON.stringify({ accion: 'cargar', folio, itemId })
     });
 
     const data = await response.json().catch(() => null);
@@ -304,7 +304,7 @@
 
     const itemId = /^\d+$/.test(itemIdQuery) && Number(itemIdQuery) > 0
       ? String(Number(itemIdQuery))
-      : String(Number(folio.split('-').pop() || 0) || '');
+      : '';
 
     return { folio, itemId };
   }

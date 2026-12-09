@@ -189,6 +189,7 @@
 
     const formData = new FormData();
     formData.append("folio", folio);
+    formData.append("itemId", typeof borradorActual !== 'undefined' ? String(borradorActual.itemId || '') : '');
     formData.append("tipoDocumento", tipoDocumento);
     formData.append("archivo", file, file.name);
     const revision = window.solicitudVentaRevisionParaArchivo(folio);
@@ -212,7 +213,7 @@
     const response = await fetch("/api/solicitud-venta/iniciar-firma-remota.php", {
       method: "POST",
       headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
-      body: JSON.stringify({ folio, detalleSolicitud })
+      body: JSON.stringify({ folio, itemId: typeof borradorActual !== 'undefined' ? String(borradorActual.itemId || '') : '', detalleSolicitud })
     });
     const data = await response.json().catch(() => null);
     if (!response.ok || !data?.ok) throw new Error(data?.message || data?.error || `HTTP ${response.status}`);

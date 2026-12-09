@@ -150,6 +150,7 @@
       },
       body: JSON.stringify({
         folio,
+        itemId: typeof borradorActual !== 'undefined' ? String(borradorActual.itemId || '') : '',
         componentes,
         distribucionTipo: distribucion.tipo || document.getElementById('distribucionTipoUI')?.value || 'AUTOMATICA',
         promocionNombre: distribucion.promocionNombre || document.getElementById('promocionNombreUI')?.value?.trim() || ''

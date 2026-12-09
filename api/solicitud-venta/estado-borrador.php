@@ -7,6 +7,7 @@ header('Cache-Control: no-store');
 header('X-Content-Type-Options: nosniff');
 
 require_once __DIR__ . '/_common.php';
+require_once __DIR__ . '/folio.php';
 
 if (($_SERVER['REQUEST_METHOD'] ?? '') !== 'POST') {
     svResponderError(405, 'METHOD_NOT_ALLOWED', 'Metodo no permitido.');
@@ -42,7 +43,7 @@ try {
     $graphToken = svGraphToken($config['tenantId'], $config['clientId'], $config['clientSecret']);
 
     $etapa = 'CARGAR_ITEM';
-    $registro = cargarPrincipal($graphToken, $config['siteId'], $config['listId'], $folio, $itemId, $correoUsuario);
+    $registro = svResolverPrincipalPorFolio($graphToken, $config['siteId'], $config['listId'], $folio, $itemId);
     $itemId = (string) ($registro['id'] ?? $itemId);
     $fields = is_array($registro['fields'] ?? null) ? $registro['fields'] : [];
 
@@ -153,9 +154,6 @@ function resolverItemId(array $payload, array $folioMatch): string
             if ($refererId !== '') $candidatos[] = $refererId;
         }
     }
-
-    $derivado = (string) ((int) ltrim((string) ($folioMatch[2] ?? ''), '0'));
-    if ($derivado !== '' && $derivado !== '0') $candidatos[] = $derivado;
 
     foreach ($candidatos as $id) {
         if (ctype_digit($id) && (int) $id > 0) return (string) ((int) $id);

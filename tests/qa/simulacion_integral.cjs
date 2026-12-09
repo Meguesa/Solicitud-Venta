@@ -22,8 +22,9 @@ const wait=ms=>new Promise(r=>setTimeout(r,ms));
 function fixture(tipo,operacion,pago,opts={}){
   const credito=pago==='CREDITO',enganche=credito?20000:100000;
   const main={Title:folio,field_1:'BORRADOR',field_2:'2026-11-30',Vendedor_Correo:'vendedor@example.invalid',Vendedor_Nombre:'Vendedor ficticio',Solicitud_Grupo:folio,Componente_Numero:1,Componente_Total:opts.multi?2:1,Es_Principal:true,Tipo_Componente:tipo,Tipo_Solicitud:tipo,field_47:operacion,field_48:tipo+' '+operacion,field_6:'RFC-FICTICIO',field_8:'CLIENTE QA',field_9:'FICTICIO',field_18:'APODACA',field_62:pago,field_63:100000,field_64:enganche,field_65:100000-enganche,field_69:'TRANSFERENCIA',field_76:credito?100000:null,field_82:credito?(opts.anual?102000:96000):null,field_81:opts.anual?2:0,field_78:credito?80000:0,field_66:24,field_67:4000,field_103:'PENDIENTE',field_102:'PENDIENTE',Precio_Base_Componente:opts.multi?60000:100000,Monto_Componente:opts.multi?60000:100000};
-  const items={'1':{id:'1',fields:main}};
-  if(opts.multi)items['2']={id:'2',fields:{...main,Title:folio+'-02',Componente_Numero:2,Es_Principal:false,Tipo_Componente:'NICHO',Tipo_Solicitud:'NICHO',Precio_Base_Componente:40000,Monto_Componente:40000}};
+  // Reproducir SharePoint: los IDs no guardan relación con el consecutivo anual.
+  const items={'73':{id:'73',fields:main}};
+  if(opts.multi)items['74']={id:'74',fields:{...main,Title:folio+'-02',Componente_Numero:2,Es_Principal:false,Tipo_Componente:'NICHO',Tipo_Solicitud:'NICHO',Precio_Base_Componente:40000,Monto_Componente:40000}};
   save({items,files:{}});
 }
 async function post(endpoint,body,actor='vendedor'){
@@ -51,11 +52,11 @@ async function approveWorkflow(){
   await no('vobo.php?etapa=comercial',{accion:'aprobar',folio},'INVALID_STATUS','comercial');
   const cobranza=await ok('vobo.php?etapa=cobranza',{accion:'aprobar',folio},'cobranza');
   assert.equal(cobranza.estatus,'APROBADA');checkState('APROBADA');
-  assert.equal(read().items['1'].fields.VoBo_Estatus,'APROBADO');
-  assert.equal(read().items['1'].fields.Cobranza_Estatus,'APROBADO');
+  assert.equal(read().items['73'].fields.VoBo_Estatus,'APROBADO');
+  assert.equal(read().items['73'].fields.Cobranza_Estatus,'APROBADO');
 }
 function checkState(status){for(const row of Object.values(read().items))assert.equal(row.fields.field_1,status)}
-function authCheck(){const s=read(),a=file(s,'_AUTORIZACION_VENDEDOR.json');assert.equal(a.correo,'vendedor@example.invalid');assert.equal(a.folio,folio);assert.equal(a.usuarioId,'oid-vendedor');assert.match(a.documentoSha256,/^[a-f0-9]{64}$/);assert.equal(s.items['1'].fields.field_103,'FIRMADO');assert(!s.files[folio]['FIRMA_VENDEDOR.png'])}
+function authCheck(){const s=read(),a=file(s,'_AUTORIZACION_VENDEDOR.json');assert.equal(a.correo,'vendedor@example.invalid');assert.equal(a.folio,folio);assert.equal(a.usuarioId,'oid-vendedor');assert.match(a.documentoSha256,/^[a-f0-9]{64}$/);assert.equal(s.items['73'].fields.field_103,'FIRMADO');assert(!s.files[folio]['FIRMA_VENDEDOR.png'])}
 function tokenOf(r){const u=new URL(r.firmaUrl);assert.equal(u.pathname,'/firma-qa/');return u.searchParams.get('token')}
 async function remoteStart(){await ok('preparar-firma-remota.php',{folio});const r=await ok('iniciar-firma-remota.php',{folio,detalleSolicitud:[{titulo:'Cliente',campos:[{etiqueta:'Municipio',valor:'APODACA',tipo:'texto'}]}]});checkState('PENDIENTE FIRMA');authCheck();return tokenOf(r)}
 async function signPage(token,opts={}){
@@ -86,7 +87,7 @@ async function signPage(token,opts={}){
  await page.locator('#signedPanel').waitFor({state:'visible',timeout:10000});
  assert.equal(errors.length,0,errors.join('\n'));
  checkState('PENDIENTE VOBO');const s=read(),e=file(s,'_CONDICIONES_ENGANCHE.json');
- assert.equal(e.version,version);assert.equal(e.metodo,'REMOTA');assert.equal(s.items['1'].fields.field_102,'FIRMADO');
+ assert.equal(e.version,version);assert.equal(e.metodo,'REMOTA');assert.equal(s.items['73'].fields.field_102,'FIRMADO');
  assert.equal(file(s,'_FIRMA_REMOTA.json').firmado,true);
  assert(s.files[folio]['_CONSENTIMIENTO_PRIVACIDAD.json']);
  const sig='data:image/png;base64,'+s.files[folio]['FIRMA_CLIENTE.png'];
@@ -193,11 +194,90 @@ async function main(){
  assert.equal(await page.locator('#svEstadoCaptura').count(),1);
  assert.equal(jsErrors.length,0,jsErrors.join('\n'));
  });
+ // Reproducir la entrada exacta que utiliza el menú de producción y revisar
+ // el paso visible después de que todos los módulos asíncronos se estabilizan.
+ for (const mobile of [false,true]) await runCase('Nueva solicitud: paso 1, campos incompletos y cambios de secciones / '+(mobile?'móvil':'escritorio'),async()=>{
+ const ctx=await browser.newContext({viewport:mobile?{width:390,height:844}:{width:1280,height:900},isMobile:mobile,hasTouch:mobile});
+ await ctx.route('**/*',route=>{
+   const url=route.request().url();
+   if(!url.startsWith(base+'/'))return route.abort();
+   if(url.includes('/api/'))return route.fulfill({status:200,contentType:'application/json',body:'{"ok":true,"items":[],"solicitudes":[]}'});
+   return route.continue();
+ });
+ const page=await ctx.newPage();
+ const errors=[];page.on('pageerror',e=>errors.push(e.message));
+ await page.addInitScript(()=>localStorage.setItem('solicitudVentaQA:borradorActivo:v1:vendedor@example.invalid',JSON.stringify({folio:'SV-2026-000099',itemId:'99'})));
+ await page.goto(base+'/solicitud-venta-qa/?nuevo=1');
+ await page.locator('#wizardHeader').waitFor({state:'visible',timeout:15000});
+ await page.waitForTimeout(3500);
+ const comprobarPaso1=async()=>{
+   assert.match(await page.locator('#wizardStepLabel').textContent(),/^Paso 1 de /);
+   assert.equal((await page.locator('#wizardStepTitle').textContent()).trim(),'Componentes de la venta');
+   assert(await page.locator('#componentesSection').isVisible());
+   assert(await page.locator('#wizardBack').isDisabled());
+   assert.equal(await page.locator('#solicitudForm > section.form-section:visible').count(),1);
+   assert.equal(await page.locator('#solicitudForm > section.wizard-page-active').getAttribute('id'),'componentesSection');
+   assert(await page.locator('#componentesSection').evaluate(s=>s.previousElementSibling?.id==='wizardHeader'),
+     'config.js no debe mover Componentes por encima del encabezado del asistente');
+   const headerBox=await page.locator('#wizardHeader').boundingBox();
+   const stepBox=await page.locator('#componentesSection').boundingBox();
+   assert(headerBox && stepBox && headerBox.y+headerBox.height<=stepBox.y+1,
+     'El encabezado del paso debe quedar visualmente encima del contenido');
+ };
+ await comprobarPaso1();
+ assert.equal((await page.locator('.folio-box strong').textContent()).trim(),'PENDIENTE');
+ // El usuario no debe saltarse el paso por un intento de avanzar con datos vacíos.
+ await page.locator('#wizardNext').click();
+ await comprobarPaso1(); // El tipo de componente obligatorio está vacío.
+ // Los cambios dinámicos de previsión/uso inmediato no deben cambiar de paso.
+ await page.locator('#componentesSection .component-type').first().selectOption('SERVICIO');
+ await page.locator('#componentesSection .component-operation').first().selectOption('USO INMEDIATO');
+ await page.waitForTimeout(400);
+ await comprobarPaso1();
+ assert.equal(await page.locator('#sustitutoSection').evaluate(s=>s.hidden),true);
+ await page.locator('#componentesSection .component-operation').first().selectOption('PREVISION');
+ await page.waitForTimeout(400);
+ await comprobarPaso1();
+ assert.equal(await page.locator('#sustitutoSection').evaluate(s=>s.hidden),false);
+ // Captura válida y navegación real, sin reemplazar el DOM del formulario.
+ const component=page.locator('#componentesSection .component-card').first();
+ await component.locator('.component-sucursal').selectOption('CHURUBUSCO');
+ await component.locator('.component-service-type').selectOption('VELACION Y CREMACION');
+ await component.locator('.component-service-ataud').selectOption('ATAUD MADERA BASICO');
+ await component.locator('.component-service-urna').selectOption('URNA MARMOL');
+ await component.locator('.component-service-duracion').selectOption('12 HORAS');
+ await component.locator('.component-service-numero').fill('9001');
+ await component.locator('.component-base').fill('60000');
+ await page.locator('#wizardNext').click();
+ assert.match(await page.locator('#wizardStepLabel').textContent(),/^Paso 2 de /);
+ assert.equal((await page.locator('#wizardStepTitle').textContent()).trim(),'General');
+ await page.locator('#wizardBack').click();
+ await comprobarPaso1();
+ assert.equal(await component.locator('.component-service-numero').inputValue(),'9001');
+ assert.equal(Number(await component.locator('.component-base').inputValue()),60000);
+ assert.equal(errors.length,0,errors.join('\n'));
+ await ctx.close();
+ });
  // PNG de prueba autónomo: las pruebas presenciales y negativas no dependen de que
  // la firma remota anterior termine. Nunca se utiliza una firma de un cliente real.
  const sigPage=await browser.newPage();
  const firma=await sigPage.evaluate(()=>{const c=document.createElement('canvas');c.width=640;c.height=210;const x=c.getContext('2d');x.fillStyle='#fff';x.fillRect(0,0,640,210);x.strokeStyle='#111';x.lineWidth=3;x.beginPath();x.moveTo(25,90);for(let i=1;i<140;i++)x.lineTo(25+i*4,90+Math.sin(i/6)*45+Math.cos(i/3)*12);x.stroke();return c.toDataURL('image/png');});
  await sigPage.close();assert(Buffer.from(firma.split(',')[1],'base64').length>500);
+ await runCase('Folio anual 000001 con ID real 73, registro ajeno ID 1 y adjuntos',async()=>{
+   fixture('SERVICIO','PREVISION','CONTADO');
+   const s=read();s.items['1']={id:'1',fields:{...s.items['73'].fields,Title:'SV-2025-000001',Solicitud_Grupo:'SV-2025-000001',Vendedor_Correo:'otro@example.invalid'}};save(s);
+   const original=JSON.stringify(s.items['1']);
+   const componente={tipoSolicitud:'SERVICIO',tipoOperacion:'PREVISION',servicioTipo:'VELACION Y CREMACION',servicioAtaud:'ATAUD MADERA BASICO',servicioUrna:'URNA MARMOL',servicioDuracion:'12 HORAS',servicioNumero:'9001',servicioClave:'VC-ATMADBA-9001',precioBaseComponente:100000,montoComponente:100000,sucursal:'CHURUBUSCO'};
+   const synced=await ok('componentes.php',{folio,itemId:'1',componentes:[componente],distribucionTipo:'AUTOMATICA'});
+   assert.equal(synced.registros[0].itemId,'73');
+   await ok('servicios.php',{folio,componentes:[componente],registros:synced.registros});
+   await ok('sucursales-componentes.php',{accion:'guardar',folio,componentes:[componente]});
+   const cargada=await upload('ID_TITULAR',firma);assert.equal(cargada.ok,true,JSON.stringify(cargada));
+   assert.equal(read().items['73'].fields.field_49,'CHURUBUSCO');
+   assert.equal(JSON.stringify(read().items['1']),original,'No tocar el item que coincide con el sufijo del folio');
+   const ajeno=await post('componentes.php',{folio,componentes:[componente]},'otro');assert.equal(ajeno.ok,false);
+   assert.equal(JSON.stringify(read().items['1']),original);
+ });
  // 3 tipos x 2 operaciones x 2 pagos: endpoint real de inicio y pantalla real de firma.
  for(const tipo of ['SERVICIO','LOTE','NICHO'])for(const operacion of ['PREVISION','USO INMEDIATO'])for(const pago of ['CONTADO','CREDITO']){
    const credito=pago==='CREDITO',anual=credito&&tipo==='NICHO',multi=tipo==='LOTE';
@@ -218,7 +298,7 @@ async function main(){
    fixture('SERVICIO','PREVISION','CREDITO');await no('iniciar-firma-remota.php',{folio},'DRAFT_FORBIDDEN','otro');await no('iniciar-firma-remota.php',{folio},'SESSION_REQUIRED','sin-sesion');checkState('BORRADOR');
  });
  await runCase('Rechazar grupo incompleto',async()=>{
-   fixture('SERVICIO','PREVISION','CREDITO',{multi:true});let s=read();delete s.items['2'];save(s);await no('iniciar-firma-remota.php',{folio},'COMPONENT_COUNT_MISMATCH');checkState('BORRADOR');
+   fixture('SERVICIO','PREVISION','CREDITO',{multi:true});let s=read();delete s.items['74'];save(s);await no('iniciar-firma-remota.php',{folio},'COMPONENT_COUNT_MISMATCH');checkState('BORRADOR');
  });
  await runCase('Rechazar token incorrecto',async()=>{
    fixture('SERVICIO','PREVISION','CREDITO');await remoteStart();await no('firma-remota-publica.php',{accion:'cargar',token:folio+'.'+'0'.repeat(64)},'TOKEN_FORBIDDEN');
@@ -246,10 +326,10 @@ async function main(){
    const ajeno=await upload('FIRMA_CLIENTE',firma,{actor:'otro'});assert.equal(ajeno.ok,false);
    const pdfFalso='data:application/pdf;base64,'+Buffer.from('%PDF-1.4\n'+'0'.repeat(600)+'\n%%EOF').toString('base64');
    assert.equal((await upload('FIRMA_CLIENTE',pdfFalso,{mime:'application/pdf'})).error,'INVALID_SIGNATURE');
-   assert.equal(read().items['1'].fields.field_102,'PENDIENTE');assert(!read().files[folio]);checkState('BORRADOR');
+   assert.equal(read().items['73'].fields.field_102,'PENDIENTE');assert(!read().files[folio]);checkState('BORRADOR');
  });
  await runCase('Rechazar firma marcada sin evidencia o con evidencia alterada',async()=>{
-   fixture('SERVICIO','PREVISION','CREDITO');let s=read();s.items['1'].fields.field_102='FIRMADO';s.files[folio]={'FIRMA_CLIENTE.png':firma.split(',')[1]};save(s);
+   fixture('SERVICIO','PREVISION','CREDITO');let s=read();s.items['73'].fields.field_102='FIRMADO';s.files[folio]={'FIRMA_CLIENTE.png':firma.split(',')[1]};save(s);
    await no('validar.php',{folio},'ENGANCHE_CONSENT_REQUIRED');checkState('BORRADOR');
    const uploadOk=await upload('FIRMA_CLIENTE',firma);assert.equal(uploadOk.ok,true,JSON.stringify(uploadOk));
    s=read();const e=file(s,'_CONDICIONES_ENGANCHE.json');e.texto+=' ALTERADO';s.files[folio]['_CONDICIONES_ENGANCHE.json']=Buffer.from(JSON.stringify(e)).toString('base64');save(s);
@@ -264,7 +344,7 @@ async function main(){
    assert.equal(e.version,version);assert.equal(e.metodo,'PRESENCIAL');assert.equal(e.aceptado,true);
    const crypto=require('node:crypto');
    assert.equal(e.firmaClienteSha256,crypto.createHash('sha256').update(Buffer.from(firma.split(',')[1],'base64')).digest('hex'));
-   assert.equal(s.items['1'].fields.field_102,'FIRMADO');
+   assert.equal(s.items['73'].fields.field_102,'FIRMADO');
    const result=await ok('validar.php',{folio});checkState('PENDIENTE VOBO');authCheck();
    assert.equal(result.pdfPreliminar?.generado,true,JSON.stringify(result));
    assert(read().files[folio]['SOLICITUD_PRELIMINAR_'+folio+'.pdf']);

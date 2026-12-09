@@ -22,8 +22,9 @@ const wait=ms=>new Promise(r=>setTimeout(r,ms));
 function fixture(tipo,operacion,pago,opts={}){
   const credito=pago==='CREDITO',enganche=credito?20000:100000;
   const main={Title:folio,field_1:'BORRADOR',field_2:'2026-11-30',Vendedor_Correo:'vendedor@example.invalid',Vendedor_Nombre:'Vendedor ficticio',Solicitud_Grupo:folio,Componente_Numero:1,Componente_Total:opts.multi?2:1,Es_Principal:true,Tipo_Componente:tipo,Tipo_Solicitud:tipo,field_47:operacion,field_48:tipo+' '+operacion,field_6:'RFC-FICTICIO',field_8:'CLIENTE QA',field_9:'FICTICIO',field_18:'APODACA',field_62:pago,field_63:100000,field_64:enganche,field_65:100000-enganche,field_69:'TRANSFERENCIA',field_76:credito?100000:null,field_82:credito?(opts.anual?102000:96000):null,field_81:opts.anual?2:0,field_78:credito?80000:0,field_66:24,field_67:4000,field_103:'PENDIENTE',field_102:'PENDIENTE',Precio_Base_Componente:opts.multi?60000:100000,Monto_Componente:opts.multi?60000:100000};
-  const items={'1':{id:'1',fields:main}};
-  if(opts.multi)items['2']={id:'2',fields:{...main,Title:folio+'-02',Componente_Numero:2,Es_Principal:false,Tipo_Componente:'NICHO',Tipo_Solicitud:'NICHO',Precio_Base_Componente:40000,Monto_Componente:40000}};
+  // Reproducir SharePoint: los IDs no guardan relación con el consecutivo anual.
+  const items={'73':{id:'73',fields:main}};
+  if(opts.multi)items['74']={id:'74',fields:{...main,Title:folio+'-02',Componente_Numero:2,Es_Principal:false,Tipo_Componente:'NICHO',Tipo_Solicitud:'NICHO',Precio_Base_Componente:40000,Monto_Componente:40000}};
   save({items,files:{}});
 }
 async function post(endpoint,body,actor='vendedor'){
@@ -51,11 +52,11 @@ async function approveWorkflow(){
   await no('vobo.php?etapa=comercial',{accion:'aprobar',folio},'INVALID_STATUS','comercial');
   const cobranza=await ok('vobo.php?etapa=cobranza',{accion:'aprobar',folio},'cobranza');
   assert.equal(cobranza.estatus,'APROBADA');checkState('APROBADA');
-  assert.equal(read().items['1'].fields.VoBo_Estatus,'APROBADO');
-  assert.equal(read().items['1'].fields.Cobranza_Estatus,'APROBADO');
+  assert.equal(read().items['73'].fields.VoBo_Estatus,'APROBADO');
+  assert.equal(read().items['73'].fields.Cobranza_Estatus,'APROBADO');
 }
 function checkState(status){for(const row of Object.values(read().items))assert.equal(row.fields.field_1,status)}
-function authCheck(){const s=read(),a=file(s,'_AUTORIZACION_VENDEDOR.json');assert.equal(a.correo,'vendedor@example.invalid');assert.equal(a.folio,folio);assert.equal(a.usuarioId,'oid-vendedor');assert.match(a.documentoSha256,/^[a-f0-9]{64}$/);assert.equal(s.items['1'].fields.field_103,'FIRMADO');assert(!s.files[folio]['FIRMA_VENDEDOR.png'])}
+function authCheck(){const s=read(),a=file(s,'_AUTORIZACION_VENDEDOR.json');assert.equal(a.correo,'vendedor@example.invalid');assert.equal(a.folio,folio);assert.equal(a.usuarioId,'oid-vendedor');assert.match(a.documentoSha256,/^[a-f0-9]{64}$/);assert.equal(s.items['73'].fields.field_103,'FIRMADO');assert(!s.files[folio]['FIRMA_VENDEDOR.png'])}
 function tokenOf(r){const u=new URL(r.firmaUrl);assert.equal(u.pathname,'/firma-qa/');return u.searchParams.get('token')}
 async function remoteStart(){await ok('preparar-firma-remota.php',{folio});const r=await ok('iniciar-firma-remota.php',{folio,detalleSolicitud:[{titulo:'Cliente',campos:[{etiqueta:'Municipio',valor:'APODACA',tipo:'texto'}]}]});checkState('PENDIENTE FIRMA');authCheck();return tokenOf(r)}
 async function signPage(token,opts={}){
@@ -86,7 +87,7 @@ async function signPage(token,opts={}){
  await page.locator('#signedPanel').waitFor({state:'visible',timeout:10000});
  assert.equal(errors.length,0,errors.join('\n'));
  checkState('PENDIENTE VOBO');const s=read(),e=file(s,'_CONDICIONES_ENGANCHE.json');
- assert.equal(e.version,version);assert.equal(e.metodo,'REMOTA');assert.equal(s.items['1'].fields.field_102,'FIRMADO');
+ assert.equal(e.version,version);assert.equal(e.metodo,'REMOTA');assert.equal(s.items['73'].fields.field_102,'FIRMADO');
  assert.equal(file(s,'_FIRMA_REMOTA.json').firmado,true);
  assert(s.files[folio]['_CONSENTIMIENTO_PRIVACIDAD.json']);
  const sig='data:image/png;base64,'+s.files[folio]['FIRMA_CLIENTE.png'];
@@ -391,8 +392,8 @@ async function main(){
    await click(page,'#btnSaveDraft','Guardar borrador y comprobar folio');
    await page.waitForFunction(()=>!window.__solicitudGuardandoExpediente&&!window.__solicitudGuardadoCompletoEnCurso&&!document.getElementById('btnSaveDraft')?.disabled&&document.querySelector('.folio-box strong')?.textContent?.match(/^SV-\d{4}-\d{6}$/)&&window.__solicitudComponentesUltimaSincronizacionOk===true,{},{timeout:30000});
    assert.match(await page.locator('#formMessage').textContent(),/archivos guardados correctamente/);
-   const saved=read();assert.equal(Object.keys(saved.items).length,pack?2:1);assert.equal(saved.items['1'].fields.field_63,price);
-   assert.equal(await page.evaluate(()=>borradorActual.revision),saved.items['1'].eTag,'La version local debe coincidir tras guardar los archivos');
+   const saved=read();assert.equal(Object.keys(saved.items).length,pack?2:1);assert.equal(saved.items['73'].fields.field_63,price);
+   assert.equal(await page.evaluate(()=>borradorActual.revision),saved.items['73'].eTag,'La version local debe coincidir tras guardar los archivos');
    assert(saved.files[folio]&&Object.keys(saved.files[folio]).some(k=>k.startsWith('ID_TITULAR_')),'No se cargaron los documentos');
    await nota(page,'Borrador, componentes y documentos guardados; versión de registro comprobada.',700);
    await click(page,'#btnValidate',pack?'Enviar a firma remota':'Validar solicitud y enviar a Vo.Bo.');
@@ -406,6 +407,50 @@ async function main(){
    assert.equal(Buffer.from(preliminar,'base64').subarray(0,5).toString(),'%PDF-');
    await nota(page,'PDF preliminar generado y comprobado en el expediente.',600);
    await aprobarYConsultar(page);
+ }
+ async function autoguardadoReal(){
+   await abrir();
+   await fill(page,'.component-card:nth-child(1) .component-type','SERVICIO','Capturar solo el tipo de componente');
+   await fill(page,'.component-card:nth-child(1) .component-operation','PREVISION','Operación sin clave de servicio');
+   // selectOption() despacha eventos sintéticos. Persistencia solo cuenta
+   // eventos isTrusted para no guardar durante la restauración del DOM.
+   // Usar teclado real de Playwright, escribir y borrar el número, dejando
+   // la captura incompleta. Verificar el indicador antes de esperar.
+   const numero=page.locator('.component-card:nth-child(1) .component-service-numero');
+   await numero.waitFor({state:'visible'});
+   await numero.click();
+   await numero.press('9');
+   await numero.press('Backspace');
+   assert.equal(await numero.inputValue(),'');
+   assert.match(await page.locator('#svEstadoCaptura').textContent(),/Cambios sin guardar/i);
+   await nota(page,'Comprobar que el temporizador no crea un registro incompleto.',250);
+   await page.waitForTimeout(27000);
+   assert.equal(Object.keys(read().items).length,0,'Autoguardado prematuro');
+   assert.match(await page.locator('#svEstadoCaptura').textContent(),/pendiente.*completa/i);
+   await componente(1,'SERVICIO','PREVISION',60000);
+   await next(page);
+   assert.match(await title(page),/General/);
+   await nota(page,'Esperar el autoguardado real de 25 segundos, sin pulsar Guardar borrador.',250);
+   await page.waitForFunction(()=>document.getElementById('svEstadoCaptura')?.textContent?.includes('Borrador y documentos guardados en SharePoint'),{},{timeout:50000});
+   let saved=read();assert.deepEqual(Object.keys(saved.items),['73']);assert.equal(saved.items['73'].fields.Title,folio);
+   assert.equal(await page.evaluate(()=>borradorActual.itemId),'73');
+   assert.equal(saved.items['73'].fields.field_49,'CHURUBUSCO');
+   assert.equal(file(saved,'_ESTADO_BORRADOR.json').itemId,'73');
+   assert.equal(file(saved,'_ESTADO_BORRADOR.json').estado.componentes[0].servicioNumero,'9001');
+   const origen=page.locator('#origenVenta');
+   await origen.click();await origen.press('ControlOrMeta+a');
+   await origen.pressSequentially('RECOMENDACION');
+   await origen.press('Tab');
+   assert.match(await page.locator('#svEstadoCaptura').textContent(),/Cambios sin guardar/i);
+   await page.waitForFunction(()=>document.getElementById('svEstadoCaptura')?.textContent?.includes('Borrador y documentos guardados en SharePoint'),{},{timeout:50000});
+   saved=read();assert.deepEqual(Object.keys(saved.items),['73']);assert.equal(file(saved,'_ESTADO_BORRADOR.json').estado.controles.origenVenta.valor,'RECOMENDACION');
+   await nota(page,'Reabrir el folio por su identificador comercial, sin proporcionar Item ID.',500);
+   await page.goto(base+'/solicitud-venta-qa/?folio='+folio);
+   await page.waitForFunction(()=>typeof borradorActual!=='undefined'&&borradorActual.itemId==='73'&&window.solicitudVentaComponentesObtener?.()[0]?.servicioNumero==='9001',{},{timeout:20000});
+   assert.equal(await page.locator('#origenVenta').inputValue(),'RECOMENDACION');
+   assert.equal(Number(await page.locator('.component-base').first().inputValue()),60000);
+   assert.deepEqual(Object.keys(read().items),['73']);
+   await nota(page,'Folio recuperado sin duplicados, con datos de la captura y el Item ID verdadero.',1000);
  }
  async function excepcionesComponentes(){
    await abrir();await componente(1,'SERVICIO','PREVISION',60000);
@@ -460,7 +505,7 @@ async function main(){
    await nota(page,'Solicitud devuelta a CORRECCION: atender el motivo, no crear otro folio.',1200);
    await page.locator('.request-card').first().waitFor({state:'visible'});await click(page,'.request-card','Abrir folio para atender corrección');
    await page.waitForTimeout(2000);await nota(page,'Conservar el mismo folio y revisar el aviso de corrección antes de volver a enviar.',1300);
-   assert.equal(read().items['1'].fields.Title,folio);
+   assert.equal(read().items['73'].fields.Title,folio);
  }
  let result={escenario,commit:revision,ok:false,alcance:'Navegador real, código del portal y endpoints PHP reales; Microsoft Graph, sesión y correo simulados. No es una sesión de producción.'};
  try {
@@ -470,6 +515,7 @@ async function main(){
    else if(escenario==='excepciones-financiamiento')await recorrido('paquete',{finExcepcion:true});
    else if(escenario==='excepciones-enlace')await excepcionesRemotas();
    else if(escenario==='excepciones-correccion')await excepcionesCorreccion();
+   else if(escenario==='autoguardado')await autoguardadoReal();
    else throw Error('Escenario desconocido');
    assert.equal(errores.length,0,errores.join('\n'));
    result.ok=true;await nota(page,'RECORRIDO APROBADO EN SIMULACIÓN · no es una transacción real.',1200);

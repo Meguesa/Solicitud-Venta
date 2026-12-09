@@ -58,7 +58,8 @@ function svCurlJson(string $url,string $method,array $headers,?string $body=null
     if($path===$base && $method==='POST'){
         $payload=json_decode((string)$body,true,512,JSON_THROW_ON_ERROR);
         $ids=array_map('intval',array_keys($s['items']));
-        $id=(string)(max(array_merge([0],$ids))+1);
+        // El contador interno de SharePoint no se reinicia con el folio anual.
+        $id=(string)(max(array_merge([72],$ids))+1);
         $item=['id'=>$id,'eTag'=>'"1"','lastModifiedDateTime'=>gmdate('c'),'fields'=>$payload['fields']];
         $s['items'][$id]=$item;fixtureWrite($s);return $item;
     }
