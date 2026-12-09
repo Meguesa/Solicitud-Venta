@@ -43,17 +43,74 @@ async function upload(tipo,signature,{acepta=true,versionEnvio=version,actor='ve
   const raw=await res.text();let result;try{result=JSON.parse(raw)}catch{throw Error('archivos.php HTTP '+res.status+' '+raw.slice(0,800))}
   return {status:res.status,...result};
 }
-async function approveWorkflow(){
+async function approveFromUI(etapa, mobile, failure=false) {
+ const ctx=await browser.newContext({viewport:mobile?{width:390,height:844}:{width:1280,height:900},isMobile:mobile,hasTouch:mobile,extraHTTPHeaders:{'X-QA-Actor':etapa}});
+ await ctx.route('**/*',route=>route.request().url().startsWith(base+'/')?route.continue():route.abort());
+ const page=await ctx.newPage(), errors=[], calls=[];
+ page.on('pageerror',e=>errors.push(e.message));
+ page.on('dialog',d=>d.accept());
+ const endpoint=etapa==='comercial'?'notificar-cobranza.php':'notificar-expediente-final.php';
+ page.on('request',r=>{if(r.method()==='POST'&&r.url().includes(endpoint))calls.push(r.postDataJSON());});
+ await page.goto(base+'/solicitud-venta-qa/vobo/?etapa='+etapa);
+ await page.locator('.request-card').filter({hasText:folio}).click({timeout:10000});
+ await page.locator('#btnAprobarVobo').waitFor({state:'visible',timeout:10000});
+ assert.equal((await page.locator('#detailFolio').textContent()).trim(),folio);
+ const [res]=await Promise.all([page.waitForResponse(r=>r.url().includes(endpoint)&&r.request().method()==='POST',{timeout:15000}),page.locator('#btnAprobarVobo').click()]);
+ const data=await res.json();
+ assert.equal(data.ok,!failure,JSON.stringify(data));
+ if(!failure){
+   assert.equal(data.folio,folio);
+   const dest=etapa==='comercial'?'cobranza@example.invalid':'expediente@example.invalid';
+   assert(data.destinatarios.includes(dest),JSON.stringify(data));
+ }
+ await page.waitForFunction(({failure,etapa})=>{
+    const m=document.querySelector('#message')?.textContent||'';
+    return failure?/no fue posible enviar/i.test(m):etapa==='comercial'?/notificacion de Cobranza enviada/i.test(m):/expediente final enviado/i.test(m);
+ },{failure,etapa},{timeout:10000});
+ assert.equal(calls.length,1,'Duplicación de notificación '+etapa);
+ assert.deepEqual(calls[0],{folio});
+ assert.equal(errors.length,0,errors.join('\n'));
+ await ctx.close();
+}
+function assertMail(index,recipient,subject) {
+ const m=read().mailSent?.[index];assert(m,'Correo no capturado '+subject);
+ assert.equal(m.sender,'sender@example.invalid');
+ assert.equal(m.message.toRecipients.length,1);
+ assert.equal(m.message.toRecipients[0].emailAddress.address,recipient);
+ assert(m.message.subject.includes(subject)&&m.message.subject.includes(folio),m.message.subject);
+ const html=m.message.body.content;
+ assert(html.includes('Precio de lista')&&html.includes('Valor total con intereses'));
+ const f=read().items['73'].fields;
+ const total=f.field_62==='CREDITO'?Number(f.field_64)+Number(f.field_82):Number(f.field_63);
+ assert(html.includes('$'+total.toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:2})),'Importe correo '+total);
+ return m;
+}
+async function approveWorkflow(mobile=false){
   checkState('PENDIENTE VOBO');
+  const first=assertMail(0,'comercial@example.invalid','pendiente de Vo.Bo.');
+  assert(first.message.body.content.includes('etapa=comercial'));
+  assert.equal(file(read(),'_NOTIFICACION_COMERCIAL.json').estado,'ACEPTADO_POR_GRAPH');
+  assert.equal((await ok('vobo.php?etapa=comercial',{accion:'notificacion_estado',folio},'comercial')).estado,'ACEPTADO_POR_GRAPH');
   await no('vobo.php?etapa=comercial',{accion:'aprobar',folio},'VOBO_FORBIDDEN','vendedor');
   await no('vobo.php?etapa=cobranza',{accion:'aprobar',folio},'COBRANZA_FORBIDDEN','comercial');
-  const comercial=await ok('vobo.php?etapa=comercial',{accion:'aprobar',folio},'comercial');
-  assert.equal(comercial.estatus,'PENDIENTE COBRANZA');checkState('PENDIENTE COBRANZA');
+  await no('notificar-cobranza.php',{folio},'INVALID_STATUS','comercial');
+  await no('notificar-expediente-final.php',{folio},'REQUEST_NOT_APPROVED','cobranza');
+  await approveFromUI('comercial',mobile);
+  checkState('PENDIENTE COBRANZA');
+  assertMail(1,'cobranza@example.invalid','autorizacion de Cobranza');
+  assert.equal(file(read(),'_NOTIFICACION_COBRANZA.json').etapa,'VOBO_COBRANZA');
   await no('vobo.php?etapa=comercial',{accion:'aprobar',folio},'INVALID_STATUS','comercial');
-  const cobranza=await ok('vobo.php?etapa=cobranza',{accion:'aprobar',folio},'cobranza');
-  assert.equal(cobranza.estatus,'APROBADA');checkState('APROBADA');
-  assert.equal(read().items['73'].fields.VoBo_Estatus,'APROBADO');
-  assert.equal(read().items['73'].fields.Cobranza_Estatus,'APROBADO');
+  await approveFromUI('cobranza',!mobile);
+  checkState('APROBADA');
+  const final=assertMail(2,'expediente@example.invalid','Expediente final aprobado');
+  assert(final.attachments.some(a=>a.name.startsWith('SOLICITUD_FINAL_')&&Buffer.from(a.contentBytes,'base64').subarray(0,5).toString()==='%PDF-'),'Falta PDF final adjunto');
+  assert.equal(file(read(),'_NOTIFICACION_EXPEDIENTE_FINAL.json').etapa,'EXPEDIENTE_FINAL');
+  assert.equal((await ok('notificar-expediente-final.php',{folio},'cobranza')).alreadySent,true);
+  assert.equal(read().mailSent.length,3,'Exactamente tres correos simulados por solicitud');
+  for(const row of Object.values(read().items)){
+    assert.equal(row.fields.VoBo_Estatus,'APROBADO');
+    assert.equal(row.fields.Cobranza_Estatus,'APROBADO');
+  }
 }
 function checkState(status){for(const row of Object.values(read().items))assert.equal(row.fields.field_1,status)}
 function authCheck(){const s=read(),a=file(s,'_AUTORIZACION_VENDEDOR.json');assert.equal(a.correo,'vendedor@example.invalid');assert.equal(a.folio,folio);assert.equal(a.usuarioId,'oid-vendedor');assert.match(a.documentoSha256,/^[a-f0-9]{64}$/);assert.equal(s.items['73'].fields.field_103,'FIRMADO');assert(!s.files[folio]['FIRMA_VENDEDOR.png'])}
@@ -98,7 +155,32 @@ async function main(){
  fs.cpSync('_deploy_qa',doc,{recursive:true});
  // Solo modificar una copia temporal, fuera del directorio publicable.
  fs.copyFileSync('tests/qa/graph_simulado.php',path.join(api,'_common.php'));
- fs.writeFileSync(path.join(api,'notificaciones-flujo.php'),"<?php function svNotificarEntradaVoboComercial(...$args): array { return ['enviado'=>false,'destinatarios'=>[],'grupo'=>'CORREO_SIMULADO']; }");
+ // Restore real notification logic ONLY in this private temporary local copy.
+ // Never write these files to _deploy_qa or the server. No real Graph or mail.
+ for(const name of ['notificaciones-flujo.php','notificaciones.php','notificar-cobranza.php','notificar-expediente-final.php'])
+   fs.copyFileSync(path.join('api','solicitud-venta',name),path.join(api,name));
+ const groups=`<?php
+ function svSharePointGruposConfig(): array {return ['tenantId'=>'fake','clientId'=>'fake','siteId'=>'site-fixture','pfxPath'=>'fake','pfxPassword'=>'fake'];}
+ function svSharePointSiteWebUrlDesdeGraph(...$args): string {return 'https://example.invalid/sites/qa';}
+ function svSharePointTokenConCertificado(...$args): string {return 'fake-group-token';}
+ function svSharePointCorreosGrupo(...$args): array {
+   $name=$args[2]??'';
+   if(str_contains($name,'Comercial')) return ['comercial@example.invalid'];
+   if(str_contains($name,'Cobranza')) return ['cobranza@example.invalid'];
+   if(str_contains($name,'Expediente Final')) return ['expediente@example.invalid'];
+   throw new RuntimeException('Unexpected group fixture '.$name);
+ }`;
+ fs.writeFileSync(path.join(api,'sharepoint-grupos.php'),groups);
+ const substitute=(file,anchor,replacement)=>{
+   const p=path.join(api,file),s=fs.readFileSync(p,'utf8');
+   assert.equal(s.split(anchor).length,2,'Missing/ambiguous local stub '+file);
+   fs.writeFileSync(p,s.replace(anchor,replacement));
+ };
+ substitute('notificaciones.php','function svNotificacionesConfig(): array\n{','function svNotificacionesConfig(): array\n{ return ["sender"=>"sender@example.invalid"];');
+ substitute('notificaciones.php','    $curl = curl_init($url);','    qaRecordMail($sender, $message, $message["attachments"] ?? []); return;\n    $curl = curl_init($url);');
+ substitute('notificar-expediente-final.php','function nefGraphRaw(string $url, string $method, string $token, string $body, array $okCodes, bool $json = true): string\n{','function nefGraphRaw(string $url, string $method, string $token, string $body, array $okCodes, bool $json = true): string\n{ return qaFinalGraphRaw($url,$method,$body,$okCodes);');
+ substitute('notificar-expediente-final.php','function nefDescargarArchivo(string $token, string $driveId, string $itemId): string\n{','function nefDescargarArchivo(string $token, string $driveId, string $itemId): string\n{ [$status,$data]=qaPdfCurlRaw("https://graph.microsoft.com/v1.0/drives/".rawurlencode($driveId)."/items/".rawurlencode($itemId)."/content",[]); if($status!==200)throw new RuntimeException("Fixture attachment missing"); return $data;');
+
  const pl=path.join(api,'pdf-final-lib.php');let pdf=fs.readFileSync(pl,'utf8');
  pdf=pdf.replace(/function svPdfCurlRaw\(string \$url, array \$headers\): array\s*\{/, 'function svPdfCurlRaw(string $url, array $headers): array { return qaPdfCurlRaw($url, $headers);');
  assert(pdf.includes('return qaPdfCurlRaw('));fs.writeFileSync(pl,pdf);
@@ -112,9 +194,9 @@ async function main(){
  assert(curlHeader.test(uploadCode),'No se localizó el transporte real de archivos.php');
  uploadCode=uploadCode.replace(curlHeader,m=>m+' return qaArchivosCurlRaw($url,$method,$headers,$body);');
  assert(uploadCode.includes('return qaArchivosCurlRaw('));fs.writeFileSync(fileEndpoint,uploadCode);
- fs.writeFileSync(path.join(api,'autorizacion.php'),"<?php require_once __DIR__.'/_common.php'; function svSolicitudRequireAuthentication(): void {} function svSolicitudUsuario(): array {$a=$_SERVER['HTTP_X_QA_ACTOR']??'vendedor'; return ['id'=>'oid-'.$a,'email'=>$a.'@example.invalid','name'=>'Usuario ficticio '.$a];} function svQaAllowedEmail(string $email): bool {return str_ends_with($email,'@example.invalid');} function svSolicitudEstaAutenticado(): bool {return ($_SERVER['HTTP_X_QA_ACTOR']??'vendedor')!=='sin-sesion';} function svSolicitudCanVobo(): bool {return ($_SERVER['HTTP_X_QA_ACTOR']??'vendedor')==='comercial';} function svSolicitudCanCobranzaVobo(): bool {return ($_SERVER['HTTP_X_QA_ACTOR']??'vendedor')==='cobranza';} function svSolicitudVoboRole(): string {return 'COMERCIAL';}");
+ fs.writeFileSync(path.join(api,'autorizacion.php'),"<?php require_once __DIR__.'/_common.php'; function svSolicitudRequireAuthentication(): void {} function svSolicitudRequireVobo(): void {if(!svSolicitudCanVobo()){http_response_code(403);exit;} if(session_status()!==PHP_SESSION_ACTIVE)session_start();} function svSolicitudRequireCobranzaVobo(): void {if(!svSolicitudCanCobranzaVobo()){http_response_code(403);exit;} if(session_status()!==PHP_SESSION_ACTIVE)session_start();} function svSolicitudUsuario(): array {$a=$_SERVER['HTTP_X_QA_ACTOR']??'vendedor'; return ['id'=>'oid-'.$a,'email'=>$a.'@example.invalid','name'=>'Usuario ficticio '.$a];} function svQaAllowedEmail(string $email): bool {return str_ends_with($email,'@example.invalid');} function svSolicitudEstaAutenticado(): bool {return ($_SERVER['HTTP_X_QA_ACTOR']??'vendedor')!=='sin-sesion';} function svSolicitudCanVobo(): bool {return ($_SERVER['HTTP_X_QA_ACTOR']??'vendedor')==='comercial';} function svSolicitudCanCobranzaVobo(): bool {return ($_SERVER['HTTP_X_QA_ACTOR']??'vendedor')==='cobranza';} function svSolicitudVoboRole(): string {return 'COMERCIAL';}");
  fixture('SERVICIO','PREVISION','CREDITO');
- server=spawn('php',['-S','127.0.0.1:18742','-t',doc],{env:{...process.env,QA_FIXTURE_JSON:db},stdio:['ignore','ignore','pipe']});
+ server=spawn('php',['-d','disable_functions=curl_exec,curl_multi_exec,mail,fsockopen,pfsockopen,stream_socket_client','-d','allow_url_fopen=0','-S','127.0.0.1:18742','-t',doc],{env:{...process.env,QA_FIXTURE_JSON:db},stdio:['ignore','ignore','pipe']});
  server.stderr.on('data',x=>{phpLogs=(phpLogs+x).slice(-18000)});
  for(let i=0;i<50;i++){try{await fetch(base+'/firma-qa/index.html');break}catch{await wait(100)}}
  browser=await chromium.launch({headless:true});
@@ -322,7 +404,7 @@ async function main(){
      const pdf=read().files[folio]?.['SOLICITUD_PRELIMINAR_'+folio+'.pdf'];
      assert(pdf,'La firma remota no genero el PDF preliminar');
      assert(Buffer.from(pdf,'base64').subarray(0,5).toString()==='%PDF-','PDF preliminar remoto invalido');
-     await approveWorkflow();
+     await approveWorkflow(operacion==='USO INMEDIATO');
    });
  }
  // API real: errores de autorización, vínculo, expiración, versión y evidencia.
@@ -380,7 +462,7 @@ async function main(){
    const result=await ok('validar.php',{folio});checkState('PENDIENTE VOBO');authCheck();
    assert.equal(result.pdfPreliminar?.generado,true,JSON.stringify(result));
    assert(read().files[folio]['SOLICITUD_PRELIMINAR_'+folio+'.pdf']);
-   await approveWorkflow();
+   await approveWorkflow(operacion==='PREVISION');
    });
  }
  await runCase('Corrección comercial y rechazo de aprobaciones indebidas',async()=>{
@@ -389,7 +471,7 @@ async function main(){
    await ok('vobo.php?etapa=comercial',{accion:'correccion',folio,motivo:'Prueba ficticia de corrección'},'comercial');checkState('CORRECCION');
    await no('vobo.php?etapa=comercial',{accion:'aprobar',folio},'INVALID_STATUS','comercial');
  });
- console.log('RESUMEN_SIMULACION_INTEGRAL '+JSON.stringify({aprobadas:count,fallidas:failures.length,fallos:failures,alcance:'Navegador local, carga multipart, endpoints PHP de firma y dos Vo.Bo., Graph simulado; no prueba SSO real ni entrega de correo'}));
+ console.log('RESUMEN_SIMULACION_INTEGRAL '+JSON.stringify({aprobadas:count,fallidas:failures.length,fallos:failures,alcance:'Navegador local, carga multipart, endpoints PHP reales, clics de Comercial y Cobranza, tres correos capturados con transporte Graph simulado; no prueba SSO real ni entrega de correo'}));
  if(failures.length)process.exitCode=1;
 }
 main().catch(e=>{console.error(e.stack||e);console.error('PHP local logs:',phpLogs);process.exitCode=1}).finally(async()=>{if(browser)await browser.close();if(server)server.kill();fs.rmSync(root,{recursive:true,force:true})});
