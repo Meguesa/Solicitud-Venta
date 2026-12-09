@@ -1,0 +1,142 @@
+name: Publicar biblioteca de Ayuda - Solicitud de Venta
+on:
+  push:
+    branches: [main, qa/ayuda-videos-20261209]
+    paths:
+      - 'ayuda/**'
+      - '.github/workflows/publicar-ayuda.yml'
+      - 'tools/preparar_videos_ayuda.py'
+      - 'tests/qa/ayuda*'
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: ${{ github.ref == 'refs/heads/main' && 'solicitud-produccion' || 'solicitud-ayuda-qa' }}
+  cancel-in-progress: false
+jobs:
+  validar:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - name: Validar origen aprobado
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/48185097691" --jq '[.conclusion,.head_sha,.path] | @tsv' > /tmp/ayuda-run
+          grep -Fx "$(printf 'success\t4c2cd6611e56ae844c7e65efd211de7272f6c8b7\t.github/workflows/certificar-videoinstructivos.yml')" /tmp/ayuda-run
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: tutorial-*
+          path: _videos_certificados
+          run-id: 48185097691
+          github-token: ${{ github.token }}
+      - name: Preparar y certificar paquete de ayuda
+        run: |
+          set -euo pipefail
+          command -v ffprobe >/dev/null || { sudo apt-get update; sudo apt-get install -y ffmpeg; }
+          python3 tools/build_solicitud_package.py
+          python3 tools/preparar_videos_ayuda.py --artifacts _videos_certificados --out _deploy/solicitud-venta/ayuda/media
+          php tests/qa/ayuda.php
+          find _deploy/solicitud-venta -name '*.php' -print0 | xargs -0 -n1 php -l
+          node --check ayuda/ayuda.js
+          cd _deploy
+          SOLICITUD_DEPLOY_SCOPE=ayuda SOLICITUD_DEPLOY_DRY_RUN=1 bash ../tools/deploy_solicitud_ftps.sh
+      - name: Instalar navegador de prueba
+        run: |
+          npm install --no-save --no-package-lock --no-audit --no-fund playwright
+          npx playwright install chromium
+      - name: Validar biblioteca, sesión y reproductor local
+        run: |
+          set -euo pipefail
+          cp -a _deploy /tmp/ayuda-local
+          cat > /tmp/ayuda-local/api/solicitud-venta/autorizacion.php <<'PHP'
+          <?php
+          function svSolicitudRequireAuthentication():void{
+            if(($_SERVER['HTTP_X_TEST_AUTH']??'')!=='qa') {header('Location: /login.php');exit;}
+          }
+          PHP
+          php -S 127.0.0.1:18745 -t /tmp/ayuda-local >/tmp/ayuda-php.log 2>&1 &
+          pid=$!
+          trap 'kill "$pid" 2>/dev/null || true; rm -rf /tmp/ayuda-local' EXIT
+          for n in {1..30}; do curl -fsS -H 'X-Test-Auth: qa' http://127.0.0.1:18745/solicitud-venta/ayuda/ > /tmp/ayuda.html && break; sleep 1; done
+          test "$(grep -c 'class="topic"' /tmp/ayuda.html)" = 10
+          ! grep -q 'Video pendiente de publicación' /tmp/ayuda.html
+          test "$(curl -s -o /dev/null -w '%{http_code}' 'http://127.0.0.1:18745/solicitud-venta/ayuda/video.php?v=servicio-01')" = 302
+          test "$(curl -s -H 'X-Test-Auth: qa' -H 'Range: bytes=0-31' -o /tmp/video-range -w '%{http_code}' 'http://127.0.0.1:18745/solicitud-venta/ayuda/video.php?v=servicio-01')" = 206
+          test "$(wc -c < /tmp/video-range)" = 32
+          test "$(curl -s -H 'X-Test-Auth: qa' -o /dev/null -w '%{http_code}' 'http://127.0.0.1:18745/solicitud-venta/ayuda/video.php?v=../catalogo')" = 404
+          node tests/qa/ayuda_browser.cjs
+      - name: Preparar paquete exclusivo para publicar
+        run: |
+          mkdir -p ayuda-paquete/solicitud-venta/{inicio,vobo}
+          cp -a _deploy/solicitud-venta/ayuda ayuda-paquete/solicitud-venta/
+          cp _deploy/solicitud-venta/index.php ayuda-paquete/solicitud-venta/
+          cp _deploy/solicitud-venta/inicio/index.php ayuda-paquete/solicitud-venta/inicio/
+          cp _deploy/solicitud-venta/vobo/index.php ayuda-paquete/solicitud-venta/vobo/
+          tar -C ayuda-paquete -czf ayuda-paquete.tar.gz .
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ayuda-paquete-certificado
+          path: ayuda-paquete.tar.gz
+          retention-days: 30
+  publicar:
+    needs: validar
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: ayuda-paquete-certificado
+      - name: Crear carpetas de Ayuda y preparar protección
+        env:
+          FTP_SERVER: ${{ secrets.FTP_SERVER }}
+          FTP_USERNAME: ${{ secrets.FTP_USERNAME }}
+          FTP_PASSWORD: ${{ secrets.FTP_PASSWORD }}
+        run: |
+          set -euo pipefail
+          mkdir -p _deploy
+          tar -C _deploy -xzf ayuda-paquete.tar.gz
+          sudo apt-get update
+          sudo apt-get install -y lftp
+          cd _deploy
+          printf 'Prueba pública de protección sin datos\n' > /tmp/ayuda-probe.txt
+          timeout 60s lftp -u "$FTP_USERNAME","$FTP_PASSWORD" "ftp://$FTP_SERVER:21" <<'LFTP'
+          set cmd:fail-exit true
+          set ftp:ssl-force true
+          set ftp:ssl-protect-data true
+          set ssl:verify-certificate true
+          set ssl:check-hostname true
+          set net:timeout 20
+          set net:max-retries 2
+          mkdir -p solicitud-venta/ayuda/media
+          put solicitud-venta/ayuda/media/.htaccess -o solicitud-venta/ayuda/media/.htaccess
+          put /tmp/ayuda-probe.txt -o solicitud-venta/ayuda/media/probe.txt
+          bye
+          LFTP
+          code="$(curl --max-time 30 -sS -o /dev/null -w '%{http_code}' 'https://portal.juanpablo.com.mx/solicitud-venta/ayuda/media/probe.txt')"
+          test "$code" = 403 || { echo "Protección no certificada HTTP $code. No se subirán vídeos."; exit 1; }
+      - name: Publicar exclusivamente biblioteca y accesos de Solicitud
+        env:
+          FTP_SERVER: ${{ secrets.FTP_SERVER }}
+          FTP_USERNAME: ${{ secrets.FTP_USERNAME }}
+          FTP_PASSWORD: ${{ secrets.FTP_PASSWORD }}
+          SOLICITUD_DEPLOY_SCOPE: ayuda
+        run: |
+          cd _deploy
+          bash ../tools/deploy_solicitud_ftps.sh
+      - name: Verificar bloqueo público de MP4 y acceso SSO
+        run: |
+          set -euo pipefail
+          root='https://portal.juanpablo.com.mx/solicitud-venta/ayuda'
+          code="$(curl --max-time 30 -sS -o /dev/null -w '%{http_code}' "$root/media/servicio-01.mp4")"
+          test "$code" = 403
+          for url in "$root/" "$root/video.php?v=servicio-01"; do
+            code="$(curl --max-time 30 -sS -o /dev/null -w '%{http_code}' "$url")"
+            case "$code" in 301|302|303|307|308|401|403) ;; *) echo "Acceso sin sesión inesperado HTTP $code"; exit 1;; esac
+          done
+          echo "AYUDA_PUBLICACION_VERIFICADA: archivos íntegros y acceso anónimo bloqueado"
