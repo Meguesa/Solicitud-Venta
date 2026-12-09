@@ -11,6 +11,7 @@ require_once __DIR__ . '/notificaciones.php';
 require_once __DIR__ . '/importes-venta.php';
 require_once __DIR__ . '/notificaciones-flujo.php';
 require_once __DIR__ . '/sharepoint-grupos.php';
+require_once __DIR__ . '/contratos-procap.php';
 require_once __DIR__ . '/pdf-final-lib.php';
 require_once __DIR__ . '/pdf-branding.php';
 require_once __DIR__ . '/pdf-final-layout.php';
@@ -134,6 +135,12 @@ try {
 
     // Para el correo final, consolidar frente y reverso de cada identificacion
     // en un solo PDF. Los originales permanecen intactos en SharePoint.
+    // Candidatos de sobreimpresión: solo activar después de certificar todas
+    // las plantillas, su asignación y los datos fiscales/financieros.
+    if (SV_CONTRATOS_SOBREIMPRESION_CERTIFICADOS) {
+        foreach (svContratoAdjuntos($folio, $grupo) as $contrato) $adjuntos[] = $contrato;
+        $destinatarios = svContratoDestinatarios($destinatarios);
+    }
     $adjuntos = nefConsolidarIdentificacionesAdjuntos($graphToken, $driveId, $folio, $adjuntos);
 
     usort($adjuntos, static function (array $a, array $b) use ($pdfName): int {

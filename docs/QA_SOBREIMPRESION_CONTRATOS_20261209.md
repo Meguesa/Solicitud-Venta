@@ -1,0 +1,7 @@
+# Sobreimpresión de contratos - QA 09/12/2026
+
+Seis mapas de coordenadas candidatos, normalizados de las páginas escaneadas a Legal 612 x 1008 pt. CH Previsión y Total Service mantienen 4 páginas; los otros formatos 2. Las caras vacías preservan el orden físico. No se incluye logo, texto legal, fondo, firmas ni números de contrato preimpresos. Proveedor fijo: Ing. Gabriel Guerra Meyer. Consumidor: titular de solicitud. No se imprime la autorización mercadotécnica.
+
+El generador trabaja con componentes APROBADA y valida importe global y numeración. Usa los campos de la solicitud, no los datos de prueba. Total Service solo con clasificación explícita; no se infiere de un paquete. Nicho queda sin asignación hasta confirmar papel y campos. Subtotal/IVA, fecha contractual, número de cliente/contrato ProcaP, datos de anexos y desglose por componente de crédito no se inventan. Pendientes de calibrar físicamente y validar datos. El envío de contratos está bloqueado con SV_CONTRATOS_SOBREIMPRESION_CERTIFICADOS=false. La notificación habitual queda intacta; cuando se certifique, el código agrega PDFs por componente y ventas.us@juanpablo.com.mx sin duplicados.
+
+No publicar ni enviar correos de prueba reales. Ejecutar php tests/qa/sobreimpresion_contratos.php y revisar la impresión Legal 100%, tamaño real, frente y reverso. Reconciliar fiscales y crédito antes de activar. El flujo de aprobación es independiente de este prototipo.

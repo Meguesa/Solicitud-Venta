@@ -1,0 +1,19 @@
+name: QA sobreimpresion contratos (sin publicar)
+on:
+  push:
+    branches: [qa/sobreimpresion-contratos-20261209]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  pruebas:
+    if: github.ref == 'refs/heads/qa/sobreimpresion-contratos-20261209'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.2'
+          extensions: mbstring, iconv
+          coverage: none
+      - run: php -l api/solicitud-venta/contratos-procap.php && php -l api/solicitud-venta/notificar-expediente-final.php && php tests/qa/sobreimpresion_contratos.php
