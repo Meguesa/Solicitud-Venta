@@ -18,7 +18,10 @@
   function corridaAbierta() { return Boolean(window.solicitudFinanciamientoIntegracion?.ventanaAbierta?.()); }
   function estadoCaptura(texto) {
     const nodo = document.getElementById('svEstadoCaptura');
-    if (nodo) nodo.textContent = texto;
+    if (nodo) {
+      nodo.textContent = texto;
+      nodo.hidden = !texto;
+    }
   }
   function programarGuardado(ms = esperaAutoguardado) {
     clearTimeout(temporizador);
@@ -65,8 +68,12 @@
     const aviso = document.createElement('div');
     aviso.id = 'svEstadoCaptura';
     aviso.setAttribute('role', 'status');
-    aviso.textContent = 'Autoguardado disponible al completar los datos básicos.';
-    (form.querySelector('.form-banner') || form).appendChild(aviso);
+    aviso.className = 'sv-capture-status';
+    aviso.hidden = true;
+    // No ocupar espacio en la cabecera ni perder avisos de guardado/error.
+    const banner = form.querySelector('.form-banner');
+    if (banner) banner.before(aviso);
+    else form.prepend(aviso);
     form.addEventListener('input', registrarCambio);
     form.addEventListener('change', registrarCambio);
     form.addEventListener('pointerdown', event => {
@@ -81,6 +88,7 @@
         event.preventDefault(); event.stopImmediatePropagation(); return;
       }
       confirmarEnvio();
+      estadoCaptura('');
     }, true);
     window.addEventListener('beforeunload', event => {
       if (!pendiente() && !ocupado() && !corridaAbierta()) return;

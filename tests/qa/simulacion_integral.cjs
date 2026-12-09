@@ -170,6 +170,30 @@ async function main(){
  await page.goto(base+'/solicitud-venta-qa/');
  await page.locator('#svEstadoCaptura').waitFor({state:'attached',timeout:15000});
  await page.locator('#docTitularFrenteArchivo').waitFor({state:'attached',timeout:10000});
+ // Cabecera real autenticada: desktop, tablet y móviles angostos.
+ assert.equal(await page.locator('.form-banner #svEstadoCaptura').count(),0,'El estado de guardado no debe ocupar la cabecera');
+ assert.equal(await page.locator('#svEstadoCaptura').isVisible(),false,'No mostrar mensajes de autoguardado al iniciar');
+ assert.equal(await page.getByText('Autoguardado disponible al completar los datos básicos.',{exact:true}).count(),0);
+ for (const width of [1440,1280,1024,768,720,650,390,320]) {
+   await page.setViewportSize({width,height:900});
+   const rects=await page.locator('.form-banner').evaluate(el=>{
+     const rect=n=>{const r=n.getBoundingClientRect();return {left:r.left,right:r.right,top:r.top,bottom:r.bottom,width:r.width,height:r.height}};
+     const style=getComputedStyle(el),box=rect(el);
+     return {box,copy:rect(el.querySelector('.form-banner-copy')),back:rect(el.querySelector('#btnVolverMisSolicitudes')),folio:rect(el.querySelector('.folio-box')),right:box.right-parseFloat(style.borderRightWidth)-parseFloat(style.paddingRight)};
+   });
+   const {box,copy,back,folio,right}=rects;
+   assert(box.left>=-1&&box.right<=width+1,'Cabecera fuera del viewport '+width);
+   for(const r of [copy,back,folio])assert(r.width>0&&r.left>=box.left-1&&r.right<=box.right+1&&r.top>=box.top-1&&r.bottom<=box.bottom+1,'Elemento desbordado '+width+' '+JSON.stringify(rects));
+   assert(Math.abs(folio.right-right)<2,'Folio no alineado a la derecha '+width);
+   assert(back.height>=44,'Área táctil insuficiente '+width);
+   if(width>720){
+     assert(copy.right<=back.left+1&&back.right<=folio.left+1,'Columnas superpuestas '+width);
+     assert(Math.abs((back.left+back.right)/2-(box.left+box.right)/2)<2,'Botón no centrado '+width);
+   }else{
+     assert(copy.bottom<=back.top+1&&back.bottom<=folio.top+1,'Orden móvil incorrecto '+width);
+   }
+ }
+ await page.setViewportSize({width:1280,height:900});
  const version=await page.evaluate(()=>window.SOLICITUD_VERSION);
  assert.match(version,/^[0-9a-f]{24}$/);
  const response=await page.evaluate(async()=>{const r=await fetch(location.pathname+'?sv_version=1',{cache:'no-store'});return {status:r.status,cache:r.headers.get('cache-control'),json:await r.json()}});
