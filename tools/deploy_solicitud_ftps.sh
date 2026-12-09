@@ -5,6 +5,7 @@ DEPLOY_SCOPE="${SOLICITUD_DEPLOY_SCOPE:-completo}"
 DRY_RUN="${SOLICITUD_DEPLOY_DRY_RUN:-0}"
 case "$DEPLOY_SCOPE" in
   interfaz|ui) DEPLOY_SCOPE=ui ;;
+  ayuda) DEPLOY_SCOPE=ayuda ;;
   correccion|correction) DEPLOY_SCOPE=correction ;;
   sesion|session) DEPLOY_SCOPE=session ;;
   completo|full) DEPLOY_SCOPE=full ;;
@@ -60,6 +61,15 @@ case "$DEPLOY_SCOPE" in
     ;;
   session) add_backend ;;
   ui) add_tree solicitud-venta ;;
+  ayuda)
+    # Protección antes de publicar vídeos; los enlaces se publican al final.
+    add_file solicitud-venta/ayuda/media/.htaccess
+    add_tree solicitud-venta/ayuda/media
+    add_tree solicitud-venta/ayuda
+    add_file solicitud-venta/index.php
+    add_file solicitud-venta/inicio/index.php
+    add_file solicitud-venta/vobo/index.php
+    ;;
   correction)
     add_file api/solicitud-venta/reabrir-correccion.php
     add_file solicitud-venta/correccion-validacion.js

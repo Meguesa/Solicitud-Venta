@@ -23,6 +23,8 @@ permissions:
 
 jobs:
   dispatch:
+    # La biblioteca tiene un despliegue acotado; no duplicar ejecuciones.
+    if: github.event_name != 'push' || !contains(github.event.head_commit.message, '[publicar-ayuda]')
     name: Lanzar despliegue completo de Solicitud
     runs-on: ubuntu-latest
     steps:

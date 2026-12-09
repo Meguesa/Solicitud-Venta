@@ -167,6 +167,7 @@ def build() -> None:
         require_file(source)
         shutil.copy2(source, DEPLOY / "solicitud-venta" / target_name)
 
+    copy_tree(ROOT / "ayuda", DEPLOY / "solicitud-venta" / "ayuda")
     copy_tree(ROOT / "inicio", DEPLOY / "solicitud-venta" / "inicio")
     copy_tree(ROOT / "vobo", DEPLOY / "solicitud-venta" / "vobo")
     copy_tree(ROOT / "api" / "solicitud-venta", DEPLOY / "api" / "solicitud-venta")

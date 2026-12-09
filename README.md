@@ -7,6 +7,7 @@ Herramienta independiente para digitalizar y administrar el proceso de Solicitud
 - Portal: `https://portal.juanpablo.com.mx/solicitud-venta/`
 - Inicio / Mis solicitudes: `/solicitud-venta/inicio/`
 - Vo.Bo. Comercial y Cobranza: `/solicitud-venta/vobo/`
+- Ayuda y capacitación: `/solicitud-venta/ayuda/` (SSO, vídeos MP4 almacenados en cPanel).
 - Firma remota publica: `/firma/`
 - Backend: `/api/solicitud-venta/`
 
