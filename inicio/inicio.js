@@ -2,6 +2,8 @@
   const ENDPOINT = '/api/solicitud-venta/mis-solicitudes.php';
   let data = { pendientes: [], aprobadas: [] };
   let vista = 'pendientes';
+  let cancelando=false;
+  const CANCELAR='/api/solicitud-venta/cancelar-borrador.php';
 
   document.addEventListener('DOMContentLoaded', iniciar);
 
@@ -89,7 +91,7 @@
       'PENDIENTE COBRANZA',
       'APROBADA'
     ].includes(voboEstatus);
-    const estatusVisible = esCorreccion ? 'CORRECCION' : (item.estatus || '—');
+    const estatusVisible = item.cancelacionIncompleta ? 'CANCELACIÓN PENDIENTE' : esCorreccion ? 'CORRECCION' : (item.estatus || '—');
 
     const params = new URLSearchParams({ folio });
     if (/^\d+$/.test(itemId)) params.set('itemId', itemId);
@@ -98,16 +100,16 @@
     const solicitudUrl = `/solicitud-venta/?${params.toString()}`;
 
     const abrirSolicitud = () => {
-      window.location.href = solicitudUrl;
+      if (!item.cancelacionIncompleta && !cancelando) window.location.href = solicitudUrl;
     };
 
     card.addEventListener('click', (event) => {
-      if (event.target instanceof Element && event.target.closest('.request-pdf-button')) return;
+      if (event.target instanceof Element && event.target.closest('.request-pdf-button, .request-delete-button')) return;
       abrirSolicitud();
     });
     card.addEventListener('keydown', (event) => {
       if (event.key !== 'Enter' && event.key !== ' ') return;
-      if (event.target instanceof Element && event.target.closest('.request-pdf-button')) return;
+      if (event.target instanceof Element && event.target.closest('.request-pdf-button, .request-delete-button')) return;
       event.preventDefault();
       abrirSolicitud();
     });
@@ -133,7 +135,28 @@
       card.appendChild(pdf);
     }
 
+    if (vista==='pendientes' && item.puedeBorrar===true && /^SV-\d{4}-\d{6,}$/.test(folio) && item.revision) {
+      card.classList.add('has-pdf-action');
+      const borrar=document.createElement('button');borrar.type='button';borrar.className='request-delete-button';
+      borrar.textContent=item.cancelacionIncompleta?'Completar cancelación':'Borrar borrador';
+      borrar.setAttribute('aria-label',borrar.textContent+' '+folio);
+      borrar.addEventListener('click',e=>{e.preventDefault();e.stopPropagation();void borrarBorrador(item,borrar);});
+      card.appendChild(borrar);
+    }
     return card;
+  }
+  async function borrarBorrador(item,button) {
+    if(cancelando)return;
+    const folio=String(item.folio||'');
+    if(!window.confirm('¿Borrar el borrador '+folio+'? Se retirará de pendientes y ya no podrá editarse. El folio y documentos se conservarán en SharePoint para auditoría.'))return;
+    cancelando=true;button.disabled=true;
+    try{
+      const res=await fetch(CANCELAR,{method:'POST',cache:'no-store',credentials:'same-origin',headers:{'Content-Type':'application/json','X-SV-Confirmar':'borrar-borrador'},body:JSON.stringify({folio,itemId:String(item.itemId||''),revision:String(item.revision||''),confirmar:true})});
+      const payload=await res.json().catch(()=>null);
+      if(!res.ok||!payload?.ok)throw new Error(payload?.message||'No se confirmó la cancelación.');
+      await cargar();mostrarMensaje(payload.message||'Borrador retirado de pendientes.');
+    }catch(error){await cargar();mostrarMensaje(error.message||'No fue posible confirmar la cancelación.');}
+    finally{cancelando=false;button.disabled=false;}
   }
 
   function campo(etiqueta, valor, estatus = false) {

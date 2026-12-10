@@ -8,6 +8,7 @@ header('X-Content-Type-Options: nosniff');
 
 require_once dirname(__DIR__, 2) . '/includes/bootstrap.php';
 require_once __DIR__ . '/_common.php';
+require_once __DIR__ . '/_borrador-cancelacion.php';
 
 if (($_SERVER['REQUEST_METHOD'] ?? '') !== 'GET') {
     svResponderError(405, 'METHOD_NOT_ALLOWED', 'Metodo no permitido.');
@@ -32,6 +33,7 @@ try {
     $aprobadas = [];
     foreach ($solicitudes as $solicitud) {
         $estatus = strtoupper(trim((string) ($solicitud['estatus'] ?? '')));
+        if ($estatus === SV_BORRADOR_CANCELADO && empty($solicitud['cancelacionIncompleta'])) continue;
         // APROBADA queda reservada para la aprobacion final posterior al Vo.Bo. de Cobranza.
         if ($estatus === 'APROBADA') {
             $aprobadas[] = $solicitud;
@@ -67,9 +69,10 @@ function msvObtenerSolicitudes(string $token, string $siteId, string $listId, st
 
     $url = 'https://graph.microsoft.com/v1.0/sites/' . rawurlencode($siteId)
         . '/lists/' . rawurlencode($listId)
-        . '/items?$select=id,lastModifiedDateTime&$expand=fields($select=' . $campos . ')&$top=200';
+        . '/items?$select=id,eTag,lastModifiedDateTime&$expand=fields($select=' . $campos . ')&$top=200';
 
     $grupos = [];
+    $estadosGrupo = [];
     while ($url !== '') {
         $respuesta = svCurlJson($url, 'GET', [
             'Authorization: Bearer ' . $token,
@@ -93,11 +96,13 @@ function msvObtenerSolicitudes(string $token, string $siteId, string $listId, st
             $total = max($numero, (int) ($fields['Componente_Total'] ?? 1));
             $esPrincipal = (bool) ($fields['Es_Principal'] ?? false) || $numero === 1;
             $itemIdActual = trim((string) ($item['id'] ?? ''));
+            $estadosGrupo[$grupo][] = ['numero'=>$numero,'estado'=>svBorradorEstado($fields)];
 
             if (!isset($grupos[$grupo])) {
                 $grupos[$grupo] = [
                     'folio' => $grupo,
                     'itemId' => $itemIdActual,
+                    'revision' => '',
                     'estatus' => strtoupper(trim((string) ($fields['field_1'] ?? 'BORRADOR'))),
                     'voboEstatus' => strtoupper(trim((string) ($fields['VoBo_Estatus'] ?? ''))),
                     'voboFecha' => (string) ($fields['VoBo_Fecha'] ?? ''),
@@ -121,6 +126,7 @@ function msvObtenerSolicitudes(string $token, string $siteId, string $listId, st
                 if ($esPrincipal) {
                     $grupos[$grupo]['_principalEncontrado'] = true;
                     if ($itemIdActual !== '') $grupos[$grupo]['itemId'] = $itemIdActual;
+                    $grupos[$grupo]['revision'] = (string) ($item['eTag'] ?? $item['@odata.etag'] ?? '');
                 }
                 $grupos[$grupo]['estatus'] = strtoupper(trim((string) ($fields['field_1'] ?? $grupos[$grupo]['estatus'])));
                 $grupos[$grupo]['voboEstatus'] = strtoupper(trim((string) ($fields['VoBo_Estatus'] ?? $grupos[$grupo]['voboEstatus'])));
@@ -136,7 +142,14 @@ function msvObtenerSolicitudes(string $token, string $siteId, string $listId, st
         $url = trim((string) ($respuesta['@odata.nextLink'] ?? ''));
     }
 
-    foreach ($grupos as &$grupo) unset($grupo['_principalEncontrado']);
+    foreach ($grupos as $folio => &$grupo) {
+        $rows=$estadosGrupo[$folio]??[];$nums=array_column($rows,'numero');$states=array_column($rows,'estado');
+        $completo=$grupo['_principalEncontrado']&&count($rows)===(int)$grupo['componentes']&&count(array_unique($nums))===count($rows);
+        $parcial=$grupo['estatus']===SV_BORRADOR_CANCELADO&&in_array('BORRADOR',$states,true);
+        $grupo['cancelacionIncompleta']=$parcial;
+        $grupo['puedeBorrar']=$completo&&$grupo['revision']!==''&&(($grupo['estatus']==='BORRADOR'&&count(array_unique($states))===1&&$states[0]==='BORRADOR')||($parcial&&!array_diff($states,['BORRADOR',SV_BORRADOR_CANCELADO])));
+        unset($grupo['_principalEncontrado']);
+    }
     unset($grupo);
 
     $resultado = array_values($grupos);

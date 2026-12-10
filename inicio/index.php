@@ -19,7 +19,7 @@ $cobranzaVobo = svSolicitudCanCobranzaVobo();
   <meta name="theme-color" content="#ffffff">
   <title>Mis Solicitudes | Jardines de Juan Pablo</title>
   <link rel="stylesheet" href="/assets/css/account-menu.css">
-  <link rel="stylesheet" href="./inicio.css?v=20261207-jdjp-ui-v3">
+  <link rel="stylesheet" href="./inicio.css?v=20261210-borradores-1">
 <style id="svHelpLinkStyle">
 .sv-help-link{box-sizing:border-box;display:inline-flex;align-items:center;justify-content:center;gap:6px;flex:none;min-height:44px;padding:0 11px;color:#19496f;background:#fff;border:1px solid #c9dbea;border-radius:10px;font:700 13px/1.2 "Segoe UI",Arial,sans-serif;text-decoration:none;white-space:nowrap}
 .sv-help-link>span:first-child{display:grid;place-items:center;border:1.5px solid currentColor;border-radius:50%;width:18px;height:18px;font-size:13px}
@@ -114,6 +114,6 @@ $cobranzaVobo = svSolicitudCanCobranzaVobo();
     </section>
   </main>
 
-  <script src="./inicio.js?v=20260822-1"></script>
+  <script src="./inicio.js?v=20261210-borradores-1"></script>
 </body>
 </html>

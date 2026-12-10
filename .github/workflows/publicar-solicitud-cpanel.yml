@@ -6,9 +6,11 @@ on:
       - main
   push:
     branches:
+      - main
       - 'qa/aislamiento-solicitud-venta-20261110'
     paths:
       - '.github/workflows/publicar-solicitud-cpanel.yml'
+      - 'docs/LIBERACION_CORRECCIONES_BORRADORES_20261210.md'
   workflow_dispatch:
     inputs:
       alcance:
@@ -431,7 +433,7 @@ jobs:
           FTP_SERVER: ${{ secrets.FTP_SERVER }}
           FTP_USERNAME: ${{ secrets.FTP_USERNAME }}
           FTP_PASSWORD: ${{ secrets.FTP_PASSWORD }}
-          SOLICITUD_DEPLOY_SCOPE: ${{ inputs.alcance || 'completo' }}
+          SOLICITUD_DEPLOY_SCOPE: ${{ github.event_name == 'push' && 'seguimiento_correcciones' || inputs.alcance || 'completo' }}
         run: |
           set -euo pipefail
           cd _deploy

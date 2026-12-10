@@ -29,6 +29,14 @@ jobs:
           php -l vobo/index.php
           node --check vobo/vobo.js
           php tests/qa/correcciones_seguimiento.php
+          php -l api/solicitud-venta/cancelar-borrador.php
+          php -l api/solicitud-venta/_borrador-cancelacion.php
+          php -l api/solicitud-venta/mis-solicitudes.php
+          php -l api/solicitud-venta/componentes.php
+          php -l api/solicitud-venta/validar.php
+          php -l api/solicitud-venta/iniciar-firma-remota.php
+          node --check inicio/inicio.js
+          php tests/qa/borrador_cancelacion.php
           python3 tools/build_solicitud_package.py
           python3 tests/qa/alcance_seguimiento.py
           python3 tools/build_solicitud_qa.py

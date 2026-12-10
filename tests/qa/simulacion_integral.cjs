@@ -438,6 +438,28 @@ async function main(){
    await ctx.close();
  });
 
+
+ await runCase('Borrar borrador: grupo, permiso, confirmación, versiones y conservación',async()=>{
+   fixture('SERVICIO','PREVISION','CONTADO',{multi:true});
+   const s=read();s.files[folio]={'COMPROBANTE_DOMICILIO_QA.pdf':Buffer.from('original').toString('base64')};save(s);
+   const before=read(),body={folio,itemId:'73',revision:'fixture-revision-73',confirmar:true};
+   const cancel=async(b,actor='vendedor',confirm=true)=>{
+     const res=await fetch(base+'/api/solicitud-venta-qa/cancelar-borrador.php',{method:'POST',headers:{'Content-Type':'application/json','X-QA-Actor':actor,...(confirm?{'X-SV-Confirmar':'borrar-borrador'}:{})},body:JSON.stringify(b)});
+     return {status:res.status,...await res.json()};
+   };
+   assert.equal((await cancel(body,'vendedor',false)).error,'DRAFT_CONFIRMATION_REQUIRED');
+   assert.equal((await cancel(body,'otro')).error,'DRAFT_FORBIDDEN');
+   assert.equal((await cancel({...body,revision:'otra-version'})).error,'DRAFT_CONFLICT');
+   const approved=read();approved.items['74'].fields.field_1='APROBADA';save(approved);
+   assert.equal((await cancel(body)).error,'DRAFT_NOT_EDITABLE');assert.deepEqual(read(),approved);save(before);
+   const done=await cancel(body);assert.equal(done.ok,true,JSON.stringify(done));checkState('CANCELADA');
+   const after=read();assert.deepEqual(after.files,before.files);
+   for(const id of ['73','74'])assert.deepEqual(after.items[id].fields,{...before.items[id].fields,field_1:'CANCELADA'});
+   await no('validar.php',{folio},'DRAFT_NOT_EDITABLE');
+   await no('reabrir-correccion.php',{folio,itemId:'73'},'CORRECTION_NOT_EDITABLE');
+   assert.equal((await cancel(body)).ok,true);assert.deepEqual(read(),after);
+ });
+
  console.log('RESUMEN_SIMULACION_INTEGRAL '+JSON.stringify({aprobadas:count,fallidas:failures.length,fallos:failures,alcance:'Navegador local, carga multipart, endpoints PHP de firma y dos Vo.Bo., Graph simulado; no prueba SSO real ni entrega de correo'}));
  if(failures.length)process.exitCode=1;
 }

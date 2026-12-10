@@ -73,6 +73,7 @@ case "$DEPLOY_SCOPE" in
     ;;
   correction_tracking)
     # Alcance exclusivo de la incidencia; dependencias primero.
+    add_file api/solicitud-venta/_borrador-cancelacion.php
     add_file api/solicitud-venta/correcciones-seguimiento.php
     add_file api/solicitud-venta/correccion-estado.php
     add_file api/solicitud-venta/reabrir-correccion.php
@@ -84,6 +85,14 @@ case "$DEPLOY_SCOPE" in
     add_file solicitud-venta/sucursales-componentes.js
     add_file solicitud-venta/correccion-validacion.js
     add_file solicitud-venta/correccion.js
+    add_file api/solicitud-venta/componentes.php
+    add_file api/solicitud-venta/validar.php
+    add_file api/solicitud-venta/iniciar-firma-remota.php
+    add_file api/solicitud-venta/cancelar-borrador.php
+    add_file api/solicitud-venta/mis-solicitudes.php
+    add_file solicitud-venta/inicio/inicio.css
+    add_file solicitud-venta/inicio/inicio.js
+    add_file solicitud-venta/inicio/index.php
     ;;
   correction)
     add_file api/solicitud-venta/reabrir-correccion.php
