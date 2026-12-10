@@ -2,18 +2,41 @@ name: QA sobreimpresion contratos (sin publicar)
 on:
   push:
     branches: [qa/sobreimpresion-contratos-20261209]
+  pull_request:
+    branches: [main]
   workflow_dispatch:
 permissions:
   contents: read
 jobs:
   pruebas:
-    if: github.ref == 'refs/heads/qa/sobreimpresion-contratos-20261209'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - uses: shivammathur/setup-php@v2
         with:
           php-version: '8.2'
-          extensions: mbstring, iconv
+          extensions: iconv, mbstring
           coverage: none
-      - run: php -l api/solicitud-venta/contratos-procap.php && php -l api/solicitud-venta/notificar-expediente-final.php && php tests/qa/sobreimpresion_contratos.php
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: |
+          python -m pip install pypdf
+          sudo apt-get update
+          sudo apt-get install -y poppler-utils
+      - run: |
+          php -l api/solicitud-venta/contratos-procap.php
+          php -l api/solicitud-venta/notificar-expediente-final.php
+          php tests/qa/sobreimpresion_contratos.php qa-contratos
+          python tests/qa/validar_sobreimpresion.py qa-contratos
+          python tools/build_solicitud_package.py
+          python tools/build_solicitud_qa.py
+          test -s _deploy/api/solicitud-venta/contratos-plantillas-v3.txt
+          test -s _deploy_qa/api/solicitud-venta-qa/contratos-plantillas-v3.txt
+          grep -q QA_EMAIL_DISABLED _deploy_qa/api/solicitud-venta-qa/notificar-expediente-final.php
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: contratos-v3-qa-datos-ficticios
+          path: qa-contratos/
+          if-no-files-found: warn

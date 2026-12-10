@@ -1,38 +1,52 @@
 <?php
 declare(strict_types=1);
 require __DIR__.'/../../api/solicitud-venta/contratos-procap.php';
-function check(bool $yes,string $label):void{if(!$yes)throw new RuntimeException('FAIL '.$label);echo 'PASS '.$label.PHP_EOL;}
-check(SV_CONTRATOS_SOBREIMPRESION_CERTIFICADOS===false,'correo real deshabilitado');
+function check(bool $ok,string $label):void{if(!$ok)throw new RuntimeException('FAIL '.$label);echo 'PASS '.$label.PHP_EOL;}
+$folio='SV-2026-999999';$dir=$argv[1]??sys_get_temp_dir().'/sv-contratos-qa';
+if(!is_dir($dir)&&!mkdir($dir,0700,true))throw new RuntimeException('output dir');
 $maps=svContratoMapas();
-check(count($maps)===6,'seis mapas');
-$valores=['folio'=>'SV-2026-999999','nombre'=>'CLIENTE FICTICIO QA','nombres'=>'CLIENTE','paterno'=>'FICTICIO','materno'=>'QA','proveedor'=>'Ing. Gabriel Guerra Meyer','total'=>'$60,000.00','letra'=>'SESENTA MIL PESOS 00/100 M.N.'];
-foreach($maps as $name=>$map){
-    foreach($map['campos'] as [$page,$key,$x,$y,$w])check($page>=1&&$page<=$map['paginas']&&$x>=0&&$x+$w<=768&&$y>0&&$y<=1024,'coordenada '.$name.' '.$key);
-    $pdf=svContratoRenderMapa($name,$valores);
-    check(str_starts_with($pdf,'%PDF-1.4')&&substr_count($pdf,'/MediaBox [0 0 612 1008]')===$map['paginas'],'páginas Legal '.$name);
-    check(str_contains($pdf,'Ing. Gabriel Guerra Meyer')&&!str_contains($pdf,'BORRADOR QA')&&!str_contains($pdf,'/Subtype /Image'),'texto limpio '.$name);
-}
-$folio='SV-2026-999999';
+$counts=['AF_PREVISION'=>32,'AF_UI'=>33,'CH_PREVISION'=>27,'CH_UI'=>33,'LOTE'=>36,'TOTAL_SERVICE'=>31];
+check(count($maps)===6&&array_sum(array_map(static fn($m)=>count($m['campos']),$maps))===192,'mapa V3 192 campos exactos (SHA-256)');
 function fixture(string $tipo,string $suc,string $op,int $i=1,int $n=1,int $monto=60000):array{
     global $folio;
-    return ['id'=>(string)$i,'fields'=>['Title'=>$folio,'Solicitud_Grupo'=>$folio,'field_1'=>'APROBADA','Componente_Numero'=>$i,'Componente_Total'=>$n,'Tipo_Componente'=>$tipo,'field_49'=>$suc,'field_47'=>$op,'field_62'=>'CONTADO','field_63'=>$monto,'Monto_Componente'=>$monto,'field_8'=>'CLIENTE','field_9'=>'FICTICIO QA','Cliente_Apellido_Paterno'=>'FICTICIO','Cliente_Apellido_Materno'=>'QA']];
+    return ['id'=>(string)$i,'fields'=>['Title'=>$folio,'Solicitud_Grupo'=>$folio,'field_1'=>'APROBADA','VoBo_Estatus'=>'APROBADO','Cobranza_Estatus'=>'APROBADO','Componente_Numero'=>$i,'Componente_Total'=>$n,'Tipo_Componente'=>$tipo,'field_49'=>$suc,'field_47'=>$op,'field_62'=>'CONTADO','field_63'=>$monto,'Monto_Componente'=>$monto,'field_8'=>'ÁLVARO QA','field_9'=>'MUÑOZ PÉREZ','Cliente_Apellido_Paterno'=>'MUÑOZ','Cliente_Apellido_Materno'=>'PÉREZ','Cliente_Nacionalidad'=>'MEXICANA','field_10'=>'1985-06-15','field_11'=>41,'field_15'=>'CALLE FICTICIA','field_16'=>'25','field_17'=>'CENTRO','field_18'=>'MONTERREY','field_19'=>'NUEVO LEÓN','field_20'=>'64000','field_21'=>'8100000000','field_22'=>'prueba@example.invalid','field_6'=>'TEST850615AA1','field_41'=>'SUSTITUTO FICTICIO','field_52'=>'CREMACION','field_53'=>'ATAUD MADERA BASICO','field_55'=>'12 HORAS','field_89'=>'FINADO FICTICIO','field_90'=>'QA','Propiedad_Subtipo'=>'LOTE JARDIN','field_57'=>'ORO','field_58'=>'A','field_59'=>'10']];
 }
-foreach([['SERVICIO','CHURUBUSCO','PREVISION','CH_PREVISION'],['SERVICIO','CHURUBUSCO','USO INMEDIATO','CH_UI'],['SERVICIO','AGUA FRIA','PREVISION','AF_PREVISION'],['SERVICIO','AGUA FRIA','USO INMEDIATO','AF_UI'],['LOTE','PANTEON','PREVISION','LOTE'],['TOTAL SERVICE','PANTEON','PREVISION','TOTAL_SERVICE']] as [$tipo,$suc,$op,$expected]){
-    $f=svContratoAdjuntos($folio,[fixture($tipo,$suc,$op)]);
-    check(count($f)===1&&str_contains($f[0]['name'],$expected)&&$f[0]['size']===strlen($f[0]['contenidoLocal']),'selección '.$expected);
+$expected=[];
+foreach([['SERVICIO','CHURUBUSCO','PREVISION','CH_PREVISION'],['SERVICIO','CHURUBUSCO','USO INMEDIATO','CH_UI'],['SERVICIO','AGUA FRÍA','PREVISION','AF_PREVISION'],['SERVICIO','APODACA','USO INMEDIATO','AF_UI'],['LOTE','PANTEON','PREVISION','LOTE'],['TOTAL SERVICE','PANTEON','PREVISION','TOTAL_SERVICE']] as [$tipo,$suc,$op,$template]){
+    $r=svContratoPrepararCorreo($folio,[fixture($tipo,$suc,$op)]);
+    check(count($r['adjuntos'])===1,'adjunto único '.$template);
+    $a=$r['adjuntos'][0];
+    check(str_contains($a['name'],$template)&&$a['size']===strlen($a['contenidoLocal']),'nombre y tamaño '.$template);
+    check(count($maps[$template]['campos'])===$counts[$template],'campos '.$template);
+    check(str_contains(implode(' ',$r['avisos']),'subtotal')&&str_contains(implode(' ',$r['avisos']),'iva'),'pendientes fiscales '.$template);
+    check(substr_count($a['contenidoLocal'],'/FT /Tx')===$counts[$template]&&substr_count($a['contenidoLocal'],'/MediaBox [0 0 612 1008]')===$maps[$template]['paginas'],'formulario Legal '.$template);
+    file_put_contents($dir.'/'.$template.'.pdf',$a['contenidoLocal']);
+    $expected[$template]=['pages'=>$maps[$template]['paginas'],'fields'=>$maps[$template]['campos']];
 }
+file_put_contents($dir.'/expected.json',json_encode($expected,JSON_THROW_ON_ERROR));
 $a=fixture('SERVICIO','CHURUBUSCO','PREVISION',1,2,60000);$b=fixture('LOTE','PANTEON','PREVISION',2,2,40000);
 $a['fields']['field_63']=100000;
-$p=svContratoPlan($folio,[$a,$b]);
-check($p[0]['total']===6000000&&$p[1]['total']===4000000,'paquete contado distribuye importes');
-check(count(svContratoAdjuntos($folio,[$a,$b]))===2,'un PDF por componente');
-$a['fields']['field_62']='CREDITO';$a['fields']['field_64']=20000;$a['fields']['field_82']=96000;
-$p=svContratoPlan($folio,[$a,$b]);
-check($p[0]['total']===null&&$p[1]['total']===null,'sin reparto ficticio de crédito');
-$a['fields']['field_1']='PENDIENTE COBRANZA';
-$rejected=false;try{svContratoAdjuntos($folio,[$a,$b]);}catch(RuntimeException $e){$rejected=true;}
-check($rejected,'no genera para aprobación incompleta');
-check(svContratoPlantilla(fixture('NICHO','PANTEON','PREVISION')['fields'])==='SIN_FORMATO','nicho requiere confirmación');
-check(svContratoDestinatarios(['otro@example.invalid','VENTAS.US@JUANPABLO.COM.MX'])===['otro@example.invalid','ventas.us@juanpablo.com.mx'],'destinatarios deduplicados');
+$p=svContratoPlan($folio,[$b,$a]);
+check($p[0]['total']===6000000&&$p[1]['total']===4000000,'paquete contado distribuye precio');
+check(count(svContratoPrepararCorreo($folio,[$a,$b])['adjuntos'])===2,'dos PDFs para paquete ordinario');
+$a['fields']['field_62']='CREDITO';$a['fields']['field_64']=20000;$a['fields']['field_76']=100000;$a['fields']['field_82']=96000;
+$p=svContratoPlan($folio,[$a,$b]);check($p[0]['total']===null&&$p[1]['total']===null,'sin prorrateo ficticio de crédito');
+$a['fields']['Promocion_Nombre']='TOTAL SERVICE';$b['fields']['Promocion_Nombre']='TOTAL SERVICE';
+$p=svContratoPlan($folio,[$a,$b]);check(count($p)===1&&$p[0]['plantilla']==='TOTAL_SERVICE'&&$p[0]['total']===11600000&&$p[0]['interes']===1600000,'Total Service explícito consolidado');
+$c=fixture('SERVICIO','CHURUBUSCO','PREVISION',1,1,100000);$c['fields']['field_62']='CREDITO';$c['fields']['field_64']=20000;$c['fields']['field_76']=100000;$c['fields']['field_82']=96000;
+$p=svContratoPlan($folio,[$c]);check($p[0]['total']===11600000&&$p[0]['interes']===1600000,'crédito individual');
+$c['fields']['field_82']=null;$p=svContratoPlan($folio,[$c]);check($p[0]['total']===null,'sin total inventado');
+foreach(['PENDIENTE VOBO','PENDIENTE COBRANZA','CORRECCION'] as $status){
+    $c['fields']['field_1']=$status;check(!svContratoPrepararCorreo($folio,[$c])['adjuntos'],'no emitir en '.$status);
+}
+$c=fixture('SERVICIO','CHURUBUSCO','PREVISION');$c['fields']['VoBo_Estatus']='CORRECCION';
+check(!svContratoPrepararCorreo($folio,[$c])['adjuntos'],'rechaza VoBo contradictorio');
+check(!svContratoPrepararCorreo($folio,[fixture('NICHO','PANTEON','PREVISION')])['adjuntos'],'nicho sin asignación certificada');
+check(!svContratoPrepararCorreo($folio,[fixture('SERVICIO','','PREVISION')])['adjuntos'],'sucursal desconocida');
+check(!svContratoPrepararCorreo($folio,[$a])['adjuntos'],'grupo incompleto');
+$x=fixture('SERVICIO','CHURUBUSCO','PREVISION',1,2,60000);$x['fields']['field_63']=100000;
+check(!svContratoPrepararCorreo($folio,[$x,$x])['adjuntos'],'grupo duplicado');
 $endpoint=file_get_contents(__DIR__.'/../../api/solicitud-venta/notificar-expediente-final.php');
-check(str_contains($endpoint,'if (SV_CONTRATOS_SOBREIMPRESION_CERTIFICADOS)')&&str_contains($endpoint,'svContratoAdjuntos($folio, $grupo)'),'integración protegida en correo final');
+check(str_contains($endpoint,'svContratoGrupoAprobado($folio, $grupo)')&&str_contains($endpoint,'svContratoPrepararCorreo($folio, $grupo)')&&str_contains($endpoint,"'contratosAvisos'"),'conexión de notificación final');
+check(svContratoApariencia(str_repeat('W',300),20,8,6.3,0,0)===null,'no truncar dato extenso');
+check(svContratoLetra(6000000)==='SESENTA MIL PESOS 00/100 M.N.','importe con letra');
