@@ -181,8 +181,9 @@ jobs:
           fi
           pdftotext -v
           command -v pdftotext
-          python3 -m pip install --user pypdf
-          python3 tests/qa/validar_sobreimpresion.py qa-contratos
+          python3 -m venv "$RUNNER_TEMP/sv-pdf-venv"
+          "$RUNNER_TEMP/sv-pdf-venv/bin/python" -m pip install pypdf
+          "$RUNNER_TEMP/sv-pdf-venv/bin/python" tests/qa/validar_sobreimpresion.py qa-contratos
           pdftotext -layout qa-contratos/CH_PREVISION_CREDITO.pdf qa-contratos/credito.txt
           grep -Fq '127,600.00' qa-contratos/credito.txt
           grep -Fq '17,600.00' qa-contratos/credito.txt
