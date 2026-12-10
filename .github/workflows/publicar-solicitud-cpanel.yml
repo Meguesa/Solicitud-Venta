@@ -4,9 +4,10 @@ on:
   pull_request:
     branches:
       - main
+  # Produccion: el unico disparador automatico es publicar-consentimiento-privacidad.yml.
+  # QA conserva su disparador aislado y los PR solo ejecutan verificaciones.
   push:
     branches:
-      - main
       - 'qa/aislamiento-solicitud-venta-20261110'
     paths:
       - '.github/workflows/publicar-solicitud-cpanel.yml'

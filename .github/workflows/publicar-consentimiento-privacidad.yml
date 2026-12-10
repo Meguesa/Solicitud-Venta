@@ -13,8 +13,9 @@ on:
       - 'index.html'
       - 'tools/build_solicitud_package.py'
       - 'tools/deploy_solicitud_ftps.sh'
-      - '.github/workflows/publicar-solicitud-cpanel.yml'
-      - '.github/workflows/publicar-consentimiento-privacidad.yml'
+      - 'inicio/**'
+      - 'vobo/**'
+    # Cambios solo de workflows no requieren volver a publicar archivos en cPanel.
   workflow_dispatch:
 
 permissions:
