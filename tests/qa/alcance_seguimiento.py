@@ -23,6 +23,10 @@ expected=[
     'solicitud-venta/inicio/inicio.css',
     'solicitud-venta/inicio/inicio.js',
     'solicitud-venta/inicio/index.php',
+    'api/solicitud-venta/contratos-plantillas-v3.txt',
+    'api/solicitud-venta/contratos-corrida.php',
+    'api/solicitud-venta/contratos-procap.php',
+    'api/solicitud-venta/notificar-expediente-final.php',
 ]
 result=subprocess.run(['bash',str(root/'tools/deploy_solicitud_ftps.sh')],cwd=bundle,
     env={**os.environ,'SOLICITUD_DEPLOY_SCOPE':'seguimiento_correcciones','SOLICITUD_DEPLOY_DRY_RUN':'1'},
@@ -30,4 +34,4 @@ result=subprocess.run(['bash',str(root/'tools/deploy_solicitud_ftps.sh')],cwd=bu
 assert [line[5:] for line in result.stdout.splitlines() if line.startswith('PLAN ')]==expected,result.stdout
 assert all((bundle/f).is_file() for f in expected)
 assert 'seguimiento_correcciones' in (root/'.github/workflows/publicar-solicitud-cpanel.yml').read_text()
-print('PASS alcance de seguimiento: exactamente veinte archivos, dependencia primero, sin FTP.')
+print('PASS alcance de seguimiento: exactamente veinticuatro archivos, dependencia primero, sin FTP.')

@@ -1,0 +1,279 @@
+<?php
+declare(strict_types=1);
+require_once __DIR__ . '/importes-venta.php';
+require_once __DIR__ . '/contratos-corrida.php';
+
+/**
+ * Generador AcroForm a partir de los 192 campos de las seis plantillas
+ * V3 sin fondo autorizadas para integrar en QA. No usa raster, firma,
+ * cláusulas, folio preimpreso, datos históricos ni librerías externas.
+ * Medidas PDF: pt, origen inferior izquierdo, Legal 612 x 1008.
+ */
+function svContratoTexto(array $f,string $key): string {
+    $v=$f[$key]??'';
+    if(!is_scalar($v))return '';
+    return trim(preg_replace('/[\x00-\x1F\x7F]+/u',' ',(string)$v)??'');
+}
+function svContratoNorm(string $s): string {
+    return strtoupper(strtr(trim($s),['Á'=>'A','É'=>'E','Í'=>'I','Ó'=>'O','Ú'=>'U','á'=>'a','é'=>'e','í'=>'i','ó'=>'o','ú'=>'u']));
+}
+function svContratoCentavos(mixed $v): ?int {
+    if(!is_numeric($v)||!is_finite((float)$v)||(float)$v<0||(float)$v>1000000000)return null;
+    return (int)round((float)$v*100,0,PHP_ROUND_HALF_UP);
+}
+function svContratoMoneda(?int $c): string {
+    return $c===null?'':'$'.number_format($c/100,2,'.',',');
+}
+function svContratoMapas(): array {
+    static $maps=null;
+    if($maps!==null)return $maps;
+    $raw=file_get_contents(__DIR__.'/contratos-plantillas-v3.txt');
+    if(!is_string($raw)||hash('sha256',$raw)!=='dafeb6f0f9cdc9717ef03846e532bd499033a7780a462eb4f913c45e4f70beab')
+        throw new RuntimeException('Mapa V3 no coincide con los campos originales.');
+    $data=[];$name='';
+    foreach(explode("\n",trim($raw)) as $line){
+        if(str_contains($line,'|')){
+            [$name,$pages]=explode('|',$line);
+            $data[$name]=['paginas'=>(int)$pages,'campos'=>[]];
+            continue;
+        }
+        $row=explode(',',$line);
+        if($name===''||count($row)!==9)throw new RuntimeException('Mapa V3 incorrecto.');
+        [$page,$key,$x0,$y0,$x1,$y1,$size,$align,$flags]=$row;
+        $data[$name]['campos'][]=[(int)$page,$key,(float)$x0,(float)$y0,(float)$x1,(float)$y1,(float)$size,(int)$align,(int)$flags];
+    }
+    return $maps=$data;
+}
+function svContratoGrupoAprobado(string $folio,array $grupo): array {
+    if(!preg_match('/^SV-\d{4}-\d{6,}$/D',$folio)||!$grupo)throw new RuntimeException('Grupo inválido.');
+    $rows=[];$n=count($grupo);
+    foreach($grupo as $item){
+        $f=$item['fields']??null;
+        if(!is_array($f)||svContratoNorm(svContratoTexto($f,'field_1'))!=='APROBADA')throw new RuntimeException('Todos los componentes deben estar APROBADA.');
+        foreach(['VoBo_Estatus','Cobranza_Estatus'] as $etapa){
+            $e=svContratoNorm(svContratoTexto($f,$etapa));
+            // Columnas de auditoría pueden no existir en expedientes legados.
+            // APROBADA sólo se alcanza desde el Vo.Bo. de Cobranza; si existe
+            // evidencia explícita incompatible, no enviar el expediente.
+            if($e!==''&&$e!=='APROBADO'&&$e!=='APROBADA')throw new RuntimeException('Vo.Bo. incompleto.');
+        }
+        $g=svContratoTexto($f,'Solicitud_Grupo');
+        if($g!==$folio&&($g!==''||$n!==1||svContratoTexto($f,'Title')!==$folio))throw new RuntimeException('Componente de otro folio.');
+        $i=(int)($f['Componente_Numero']??($n===1?1:0));
+        if($i<1||$i>$n||isset($rows[$i])||(int)($f['Componente_Total']??$n)!==$n)
+            throw new RuntimeException('Grupo incompleto o numeración duplicada.');
+        $rows[$i]=$f;
+    }
+    ksort($rows,SORT_NUMERIC);
+    return $rows;
+}
+function svContratoPlantilla(array $f): string {
+    $tipo=svContratoNorm(svContratoTexto($f,'Tipo_Componente')?:svContratoTexto($f,'Tipo_Solicitud'));
+    $op=svContratoNorm(svContratoTexto($f,'field_47'));
+    if(!in_array($op,['PREVISION','USO INMEDIATO'],true))return 'SIN_FORMATO';
+    if(($tipo==='TOTAL SERVICE'||svContratoNorm(svContratoTexto($f,'field_48'))==='TOTAL SERVICE')&&$op==='PREVISION')return 'TOTAL_SERVICE';
+    if($tipo==='LOTE')return 'LOTE';
+    if($tipo!=='SERVICIO')return 'SIN_FORMATO';
+    $suc=svContratoNorm(svContratoTexto($f,'field_49'));
+    if($suc==='CHURUBUSCO')return $op==='PREVISION'?'CH_PREVISION':'CH_UI';
+    if(in_array($suc,['AGUA FRIA','APODACA'],true))return $op==='PREVISION'?'AF_PREVISION':'AF_UI';
+    return 'SIN_FORMATO';
+}
+function svContratoPlan(string $folio,array $grupo,?array $desglose=null): array {
+    $rows=svContratoGrupoAprobado($folio,$grupo);$n=count($rows);$principal=$rows[1];
+    $venta=svContratoCentavos($principal['field_63']??null);
+    if($venta===null)throw new RuntimeException('Precio aprobado no disponible.');
+    $imp=svImportesVenta($principal);
+    if(!$imp['contado']&&!$imp['credito'])throw new RuntimeException('Forma de pago no reconocida.');
+    $global=svContratoCentavos($imp['valorTotalConIntereses']);
+    if($global!==null&&$global<$venta)$global=null;
+    $plan=[];$sum=0;
+    if($desglose!==null&&(!$imp['credito']||$desglose['total']!==$global||$desglose['subtotal']+$desglose['iva']+$desglose['intereses']!==$global))throw new RuntimeException('Desglose no coincide con la venta aprobada.');
+    foreach($rows as $i=>$f){
+        $monto=svContratoCentavos($f['Monto_Componente']??($n===1?$principal['field_63']:null));
+        if($monto===null)throw new RuntimeException('Importe aprobado faltante.');
+        $sum+=$monto;
+        $total=$imp['contado']?$monto:($n===1?$global:null);
+        $plan[]=['numero'=>$i,'plantilla'=>svContratoPlantilla($f),'monto'=>$monto,'total'=>$total,
+            'interes'=>$total===null?null:$total-$monto,'principal'=>$principal,'campos'=>$f,
+            'credito'=>$imp['credito'],'grupoTotal'=>false,'desglose'=>$n===1?$desglose:null];
+    }
+    if($sum!==$venta)throw new RuntimeException('Suma de componentes distinta del precio aprobado.');
+    // Solamente identificación explícita. Una venta con servicio y lote NO
+    // equivale automáticamente a Total Service. Si se capturó exactamente
+    // ese nombre de promoción para todo el grupo, emitir un único contrato.
+    $promo=svContratoNorm(svContratoTexto($principal,'Promocion_Nombre'));
+    if(in_array($promo,['TOTAL SERVICE','TOTAL SERVICE JDJP'],true)){
+        foreach($rows as $f){
+            if(svContratoNorm(svContratoTexto($f,'field_47'))!=='PREVISION')
+                throw new RuntimeException('Total Service sólo se asigna a previsión.');
+            $p=svContratoNorm(svContratoTexto($f,'Promocion_Nombre'));
+            if($p!==''&&$p!==$promo)throw new RuntimeException('Promoción de grupo inconsistente.');
+        }
+        return [['numero'=>1,'plantilla'=>'TOTAL_SERVICE','monto'=>$venta,'total'=>$global,
+            'interes'=>$global===null?null:$global-$venta,'principal'=>$principal,'campos'=>$principal,
+            'credito'=>$imp['credito'],'grupoTotal'=>true,'desglose'=>$desglose]];
+    }
+    return $plan;
+}
+function svContratoNumeroLetra(int $n): string {
+    if($n===0)return 'CERO';
+    $u=['','UN','DOS','TRES','CUATRO','CINCO','SEIS','SIETE','OCHO','NUEVE','DIEZ','ONCE','DOCE','TRECE','CATORCE','QUINCE','DIECISÉIS','DIECISIETE','DIECIOCHO','DIECINUEVE','VEINTE','VEINTIÚN','VEINTIDÓS','VEINTITRÉS','VEINTICUATRO','VEINTICINCO','VEINTISÉIS','VEINTISIETE','VEINTIOCHO','VEINTINUEVE'];
+    if($n<30)return $u[$n];
+    if($n<100){$d=[3=>'TREINTA',4=>'CUARENTA',5=>'CINCUENTA',6=>'SESENTA',7=>'SETENTA',8=>'OCHENTA',9=>'NOVENTA'];return $d[intdiv($n,10)].($n%10?' Y '.$u[$n%10]:'');}
+    if($n===100)return 'CIEN';
+    if($n<1000){$h=[1=>'CIENTO',2=>'DOSCIENTOS',3=>'TRESCIENTOS',4=>'CUATROCIENTOS',5=>'QUINIENTOS',6=>'SEISCIENTOS',7=>'SETECIENTOS',8=>'OCHOCIENTOS',9=>'NOVECIENTOS'];return $h[intdiv($n,100)].($n%100?' '.svContratoNumeroLetra($n%100):'');}
+    if($n<1000000){$m=intdiv($n,1000);return ($m===1?'MIL':svContratoNumeroLetra($m).' MIL').($n%1000?' '.svContratoNumeroLetra($n%1000):'');}
+    $m=intdiv($n,1000000);return ($m===1?'UN MILLÓN':svContratoNumeroLetra($m).' MILLONES').($n%1000000?' '.svContratoNumeroLetra($n%1000000):'');
+}
+function svContratoLetra(?int $c): string {
+    if($c===null)return '';
+    $n=intdiv($c,100);
+    return svContratoNumeroLetra($n).($n===1?' PESO':' PESOS').' '.str_pad((string)($c%100),2,'0',STR_PAD_LEFT).'/100 M.N.';
+}
+
+function svContratoValores(string $folio,array $p): array {
+    $f=$p['principal'];$c=$p['campos'];$t=static fn($k)=>svContratoTexto($f,$k);
+    $nombres=$t('field_8');$paterno=$t('Cliente_Apellido_Paterno');$materno=$t('Cliente_Apellido_Materno');
+    $apellidos=$t('field_9')?:trim($paterno.' '.$materno);
+    $nombre=trim($nombres.' '.$apellidos);
+    $proveedor='Ing. Gabriel Guerra Meyer';
+    $fecha=$t('field_10');$nac=[];
+    if(preg_match('/^(\d{4})-(\d{2})-(\d{2})/',$fecha,$m)&&checkdate((int)$m[2],(int)$m[3],(int)$m[1]))
+        $nac=['nac_dia'=>$m[3],'nac_mes'=>$m[2],'nac_ano'=>$m[1]];
+    $ui=svContratoNorm(svContratoTexto($c,'field_47'))==='USO INMEDIATO';
+    $sustituto=$ui?'':$t('field_41');
+    $finado=$ui?trim($t('field_89').' '.$t('field_90')):'';
+    $desc=implode(' / ',array_filter([svContratoTexto($c,'field_52'),svContratoTexto($c,'field_53'),svContratoTexto($c,'field_54'),svContratoTexto($c,'field_55')],static fn($s)=>$s!==''&&$s!=='NO APLICA'));
+    $base = (int) round($p['monto'] * 100 / 116, 0, PHP_ROUND_HALF_UP);
+    $iva = $p['monto'] - $base;
+    // Conservar exactamente el desglose de la corrida validada. Si no se
+    // reconoce el PDF o no existe reparto aprobado, no inventar importes.
+    $d=$p['desglose']??null;
+    // No convertir folio del portal en número de cliente/contrato ProcaP,
+    // no sustituir fecha de firma por fecha de aprobación, no inventar IVA.
+    return array_merge([
+        'solicitud_no'=>$folio,'proveedor'=>$proveedor,'proveedor_declaracion'=>$proveedor,
+        'cliente_nombre'=>$nombre,'nombres'=>$nombres,'paterno'=>$paterno,'materno'=>$materno,
+        'nacionalidad'=>$t('Cliente_Nacionalidad'),'correo'=>$t('field_22'),
+        'telefono'=>$t('Cliente_Telefono')?:$t('field_21'),'rfc'=>$t('field_6'),
+        'calle'=>$t('field_15'),'numero'=>$t('field_16'),'colonia'=>$t('field_17'),
+        'municipio'=>$t('field_18'),'estado'=>$t('field_19'),'cp'=>$t('field_20'),'edad'=>$t('field_11'),
+        'descripcion'=>$desc,'sustituto'=>$sustituto,'nombre_sustituto_firma'=>$sustituto,'finado'=>$finado,
+        'propiedad'=>svContratoTexto($c,'Propiedad_Subtipo'),'manzana'=>svContratoTexto($c,'field_58'),
+        'seccion'=>svContratoTexto($c,'field_57'),'lote'=>svContratoTexto($c,'field_59'),
+        'subtotal'=>svContratoMoneda($d['subtotal']??$base),'iva'=>svContratoMoneda($p['credito']?($d['iva']??null):$iva),
+        'intereses'=>svContratoMoneda($p['credito']?($d['intereses']??null):0),'total'=>svContratoMoneda($p['total']),
+        'letra'=>svContratoLetra($p['total']),'nombre_proveedor_firma'=>$proveedor,'nombre_cliente_firma'=>$nombre,
+    ],$nac);
+}
+function svContratoPdfNum(float $n): string {return rtrim(rtrim(sprintf('%.3F',$n),'0'),'.')?:'0';}
+function svContratoPdfUnicode(string $s): string {
+    if($s==='')return '()';
+    $v=iconv('UTF-8','UTF-16BE',$s);
+    if($v===false)throw new RuntimeException('Texto de campo no válido.');
+    return '<FEFF'.strtoupper(bin2hex($v)).'>';
+}
+function svContratoAncho(string $bytes,float $size): float {
+    static $widths=[278,278,355,556,556,889,667,191,333,333,389,584,278,333,278,278,556,556,556,556,556,556,556,556,556,556,278,278,584,584,584,556,1015,667,667,722,722,667,611,778,722,278,500,667,556,833,722,778,667,778,722,667,611,722,667,944,667,667,611,278,278,278,469,556,333,556,556,500,556,556,278,556,556,222,222,500,222,833,556,556,556,556,333,500,278,556,500,722,500,500,500,334,260,334,584,761,556,761,222,556,333,1000,556,556,333,1000,667,333,1000,761,611,761,761,222,222,333,333,350,556,1000,333,1000,500,333,944,761,500,667,278,333,556,556,556,556,260,556,333,737,370,556,584,333,737,333,400,584,333,333,333,556,537,278,333,333,365,556,834,834,834,611,667,667,667,667,667,667,1000,722,667,667,667,667,278,278,278,278,722,722,778,778,778,778,778,584,778,722,722,722,722,667,667,611,556,556,556,556,556,556,889,500,556,556,556,556,278,278,278,278,556,556,556,556,556,556,556,584,611,556,556,556,556,500,556,500];
+    $units=0;for($i=0;$i<strlen($bytes);$i++)$units+=$widths[ord($bytes[$i])-32]??1000;
+    return $units*$size/1000;
+}
+function svContratoApariencia(string $value,float $w,float $h,float $font,int $q,int $flags): ?array {
+    if($value==='')return ['size'=>$font,'stream'=>''];
+    $bytes=@iconv('UTF-8','Windows-1252',$value);
+    if($bytes===false)return null;
+    $multi=($flags&4096)!==0;$available=$w-2.4;
+    for($s=$font;$s>=4.4;$s=round($s-0.2,2)){
+        $lines=[];
+        if($multi){
+            $line='';$valid=true;
+            foreach(explode(' ',$bytes) as $word){
+                if(svContratoAncho($word,$s)>$available){$valid=false;break;}
+                $next=$line===''?$word:$line.' '.$word;
+                if(svContratoAncho($next,$s)>$available){$lines[]=$line;$line=$word;}else $line=$next;
+            }
+            if(!$valid)continue;
+            if($line!=='')$lines[]=$line;
+        }else{
+            if(svContratoAncho($bytes,$s)>$available)continue;
+            $lines=[$bytes];
+        }
+        $leading=$s*1.17;$height=$s*.925+max(0,count($lines)-1)*$leading;
+        if($height>$h-.5)continue;
+        $baseline=($h-$height)/2+$s*.207+max(0,count($lines)-1)*$leading;
+        $stream='q 0 0 '.svContratoPdfNum($w).' '.svContratoPdfNum($h)." re W n\n/Tx BMC\nBT /Helv ".svContratoPdfNum($s)." Tf 0 g\n";
+        foreach($lines as $i=>$line){
+            $tw=svContratoAncho($line,$s);
+            $x=$q===1?($w-$tw)/2:($q===2?$w-$tw-1.2:1.2);
+            $stream.='1 0 0 1 '.svContratoPdfNum($x).' '.svContratoPdfNum($baseline-$i*$leading).' Tm <'.strtoupper(bin2hex($line))."> Tj\n";
+        }
+        return ['size'=>$s,'stream'=>$stream."ET\nEMC\nQ\n"];
+    }
+    return null;
+}
+/** Produce widgets /Tx editables y apariencias imprimibles sin fondo ni bordes. */
+function svContratoRenderMapa(string $plantilla,array $valores): array {
+    $map=svContratoMapas()[$plantilla]??null;
+    if(!$map)throw new RuntimeException('Plantilla sin confirmar.');
+    $objects=[];$reserve=static function()use(&$objects):int{$objects[]='';return count($objects);};
+    $set=static function(int $id,string $o)use(&$objects):void{$objects[$id-1]=$o;};
+    $catalog=$reserve();$pages=$reserve();$font=$reserve();$acro=$reserve();$blank=$reserve();
+    $set($font,'<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>');
+    $set($blank,"<< /Length 0 >>\nstream\nendstream");
+    $pageIds=[];$pageWidgets=[];$fieldIds=[];$pending=[];
+    for($i=1;$i<=$map['paginas'];$i++){$pageIds[$i]=$reserve();$pageWidgets[$i]=[];}
+    foreach($map['campos'] as [$pg,$key,$x0,$y0,$x1,$y1,$size,$align,$flags]){
+        if(!isset($pageIds[$pg])||$x0<0||$y0<0||$x1>612||$y1>1008||$x1<=$x0||$y1<=$y0)throw new RuntimeException('Coordenada V3 inválida.');
+        $v=svContratoTexto($valores,$key);
+        $w=$x1-$x0;$h=$y1-$y0;
+        $appearance=svContratoApariencia($v,$w,$h,$size,$align,$flags);
+        if($appearance===null){$pending[]=$key.' (revisar longitud o caracteres)';$v='';$appearance=svContratoApariencia('', $w,$h,$size,$align,$flags);}
+        elseif($v==='')$pending[]=$key;
+        $s=$appearance['stream'];$ap=$reserve();$widget=$reserve();$fieldIds[]=$widget.' 0 R';$pageWidgets[$pg][]=$widget.' 0 R';
+        $set($ap,'<< /Type /XObject /Subtype /Form /FormType 1 /BBox [0 0 '.svContratoPdfNum($w).' '.svContratoPdfNum($h).'] /Resources << /Font << /Helv '.$font.' 0 R >> >> /Length '.strlen($s)." >>\nstream\n".$s."endstream");
+        $rect=implode(' ',array_map('svContratoPdfNum',[$x0,$y0,$x1,$y1]));
+        $da='/Helv '.svContratoPdfNum($appearance['size']).' Tf 0 g';
+        $set($widget,'<< /Type /Annot /Subtype /Widget /FT /Tx /T ('.$key.') /TU '.svContratoPdfUnicode(str_replace('_',' ',$key)).
+            ' /Rect ['.$rect.'] /P '.$pageIds[$pg].' 0 R /F 4 /Ff '.$flags.' /Q '.$align.' /BS << /W 0 >> /Border [0 0 0] /DA ('.$da.') /V '.svContratoPdfUnicode($v).' /AP << /N '.$ap.' 0 R >> >>');
+    }
+    foreach($pageIds as $pg=>$id)$set($id,'<< /Type /Page /Parent '.$pages.' 0 R /MediaBox [0 0 612 1008] /Resources << /Font << /Helv '.$font.' 0 R >> >> /Contents '.$blank.' 0 R /Annots ['.implode(' ',$pageWidgets[$pg]).'] >>');
+    $set($pages,'<< /Type /Pages /Count '.count($pageIds).' /Kids ['.implode(' ',array_map(static fn($id)=>$id.' 0 R',$pageIds)).'] >>');
+    $set($acro,'<< /Fields ['.implode(' ',$fieldIds).'] /NeedAppearances false /DA (/Helv 8 Tf 0 g) /DR << /Font << /Helv '.$font.' 0 R >> >> >>');
+    $set($catalog,'<< /Type /Catalog /Pages '.$pages.' 0 R /AcroForm '.$acro.' 0 R >>');
+    $pdf="%PDF-1.4\n";$offset=[0];
+    foreach($objects as $index=>$o){$offset[]=strlen($pdf);$pdf.=($index+1)." 0 obj\n".$o."\nendobj\n";}
+    $xref=strlen($pdf);$pdf.="xref\n0 ".count($offset)."\n0000000000 65535 f \n";
+    for($i=1;$i<count($offset);$i++)$pdf.=sprintf("%010d 00000 n \n",$offset[$i]);
+    $pdf.="trailer\n<< /Size ".count($offset)." /Root ".$catalog." 0 R >>\nstartxref\n".$xref."\n%%EOF\n";
+    return ['pdf'=>$pdf,'pendientes'=>$pending];
+}
+function svContratoPrepararCorreo(string $folio,array $grupo,?string $corridaPdf=null): array {
+    $adjuntos=[];$avisos=[];$desglose=null;
+    try{
+        $rows=svContratoGrupoAprobado($folio,$grupo);
+        if(svImportesVenta($rows[1])['credito']){
+            try{if($corridaPdf===null)throw new RuntimeException('Falta corrida.');$desglose=svCorridaDesglose($corridaPdf,$rows[1]);}
+            catch(Throwable $error){$avisos[]='No se confirmó el desglose de IVA e intereses en la corrida adjunta. Completar únicamente contra el PDF autorizado antes de imprimir.';}
+        }
+        $plan=svContratoPlan($folio,$grupo,$desglose);
+    }catch(Throwable $e){
+        return ['adjuntos'=>[],'avisos'=>['No se generaron contratos: revisar importes, componentes o clasificación de la venta.']];
+    }
+    foreach($plan as $p){
+        $n=$p['numero'];$plantilla=$p['plantilla'];
+        if($plantilla==='SIN_FORMATO'){$avisos[]='Componente '.$n.': sin formato contractual confirmado (revisar tipo y sucursal).';continue;}
+        try{
+            $r=svContratoRenderMapa($plantilla,svContratoValores($folio,$p));
+            $name='SOBREIMPRESION_'.$folio.'_'.str_pad((string)$n,2,'0',STR_PAD_LEFT).'_'.$plantilla.'.pdf';
+            $adjuntos[]=['id'=>'','name'=>$name,'contentType'=>'application/pdf','size'=>strlen($r['pdf']),'contenidoLocal'=>$r['pdf']];
+            if($r['pendientes'])$avisos[]='Componente '.$n.' ('.$plantilla.'): campos editables pendientes de revisar o completar: '.implode(', ',str_replace('_',' ',$r['pendientes'])).'.';
+            if($p['credito']&&in_array($plantilla,['CH_UI','AF_UI'],true)&&($p['desglose']['intereses']??0)>0)$avisos[]='Componente '.$n.': el formato UI no tiene un campo separado de intereses; revisar el contrato antes de imprimir.';
+            if($p['credito']&&$p['total']===null)$avisos[]='Componente '.$n.': total con intereses no desglosado; completar únicamente con importes autorizados.';
+        }catch(Throwable $e){
+            error_log('Solicitud Venta: error de generación de sobreimpresión en '.$plantilla);
+            $avisos[]='Componente '.$n.': no se generó el PDF; solicitar revisión de Sistemas.';
+        }
+    }
+    return ['adjuntos'=>$adjuntos,'avisos'=>$avisos];
+}

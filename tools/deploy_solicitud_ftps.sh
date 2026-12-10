@@ -93,6 +93,10 @@ case "$DEPLOY_SCOPE" in
     add_file solicitud-venta/inicio/inicio.css
     add_file solicitud-venta/inicio/inicio.js
     add_file solicitud-venta/inicio/index.php
+    add_file api/solicitud-venta/contratos-plantillas-v3.txt
+    add_file api/solicitud-venta/contratos-corrida.php
+    add_file api/solicitud-venta/contratos-procap.php
+    add_file api/solicitud-venta/notificar-expediente-final.php
     ;;
   correction)
     add_file api/solicitud-venta/reabrir-correccion.php
