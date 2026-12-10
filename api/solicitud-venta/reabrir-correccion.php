@@ -7,6 +7,7 @@ header('Cache-Control: no-store');
 header('X-Content-Type-Options: nosniff');
 
 require_once __DIR__ . '/_common.php';
+require_once __DIR__ . '/correccion-estado.php';
 
 if (($_SERVER['REQUEST_METHOD'] ?? '') !== 'POST') {
     svResponderError(405, 'METHOD_NOT_ALLOWED', 'Metodo no permitido.');
@@ -53,45 +54,19 @@ try {
     $firmaCliente = strtoupper(trim((string) ($principalFields['field_102'] ?? '')));
     $firmaVendedor = strtoupper(trim((string) ($principalFields['field_103'] ?? '')));
 
-    // En correcciones, una liga remota generada por error pudo sobrescribir el
-    // indicador field_102 aunque la firma original siga existiendo en el expediente.
-    // La evidencia/archivo del expediente es la fuente durable para recuperar la
-    // firma ya realizada sin obligar al cliente a firmar otra vez.
-    $firmaClienteExpediente = false;
-    $firmaVendedorExpediente = false;
-    try {
-        $driveId = rcObtenerDriveExpedientes($graphToken, $config['siteId']);
-        $firmaClienteExpediente = rcExisteArchivoExpediente($graphToken, $driveId, $folio, '_EVIDENCIA_FIRMA_CLIENTE.json')
-            || rcExisteArchivoExpediente($graphToken, $driveId, $folio, 'FIRMA_CLIENTE.png');
-        $firmaVendedorExpediente = rcExisteArchivoExpediente($graphToken, $driveId, $folio, 'FIRMA_VENDEDOR.png');
-    } catch (Throwable $firmaError) {
-        error_log('Solicitud Venta verificar firmas expediente ' . $folio . ': ' . $firmaError->getMessage());
+    // Validate the correction and full durable snapshot before any mutation.
+    $recuperacionFirmaDuplicada = $estatus === 'PENDIENTE FIRMA' && $voboEstatus === 'CORRECCION';
+    if ($voboEstatus !== 'CORRECCION' || (!in_array($estatus,['CORRECCION','BORRADOR'],true) && !$recuperacionFirmaDuplicada)) {
+        svResponderError(409,'CORRECTION_NOT_EDITABLE','La solicitud ya no se encuentra disponible para correccion.');
     }
-
-    $firmaClienteConfirmada = $firmaCliente === 'FIRMADO' || $firmaClienteExpediente;
-    $firmaVendedorConfirmada = $firmaVendedor === 'FIRMADO' || $firmaVendedorExpediente;
-
-    if ($principalId !== '') {
-        $restaurarFirmas = [];
-        if ($firmaClienteConfirmada && $firmaCliente !== 'FIRMADO') $restaurarFirmas['field_102'] = 'FIRMADO';
-        if ($firmaVendedorConfirmada && $firmaVendedor !== 'FIRMADO') $restaurarFirmas['field_103'] = 'FIRMADO';
-        if ($restaurarFirmas) {
-            rcActualizarCampos($graphToken, $config['siteId'], $config['listId'], $principalId, $restaurarFirmas);
-            if (isset($restaurarFirmas['field_102'])) $firmaCliente = 'FIRMADO';
-            if (isset($restaurarFirmas['field_103'])) $firmaVendedor = 'FIRMADO';
-        }
-    }
-
-    $recuperacionFirmaDuplicada = $estatus === 'PENDIENTE FIRMA'
-        && $voboEstatus === 'CORRECCION'
-        && $firmaClienteConfirmada
-        && $firmaVendedorConfirmada;
-
-    if (!in_array($estatus, ['CORRECCION', 'BORRADOR'], true) && !$recuperacionFirmaDuplicada) {
-        svResponderError(409, 'CORRECTION_NOT_EDITABLE', 'La solicitud ya no se encuentra disponible para correccion.');
-    }
-    if ($estatus === 'BORRADOR' && $voboEstatus !== 'CORRECCION') {
-        svResponderError(409, 'CORRECTION_NOT_REQUESTED', 'La solicitud no tiene una correccion pendiente de atender.');
+    $driveId = rcObtenerDriveExpedientes($graphToken,$config['siteId']);
+    $archivos = rcArchivosOriginales($graphToken,$driveId,$folio);
+    $firmaClienteExpediente = in_array('FIRMA_CLIENTE.png',$archivos,true);
+    $firmaVendedorExpediente = in_array('_AUTORIZACION_VENDEDOR.json',$archivos,true) || in_array('FIRMA_VENDEDOR.png',$archivos,true);
+    $firmaClienteConfirmada = $firmaCliente==='FIRMADO' || $firmaClienteExpediente;
+    $firmaVendedorConfirmada = $firmaVendedor==='FIRMADO' || $firmaVendedorExpediente;
+    if ($recuperacionFirmaDuplicada && (!$firmaClienteExpediente || !$firmaVendedorExpediente)) {
+        svResponderError(409,'CORRECTION_SIGNATURE_REQUIRED','No se confirmaron las firmas originales.');
     }
 
     $motivo = rcMotivo($principalFields);
@@ -112,7 +87,9 @@ try {
     if (!in_array($distribucionTipo, ['AUTOMATICA', 'MANUAL_PROMOCION'], true)) $distribucionTipo = 'AUTOMATICA';
     $promocionNombre = trim((string) ($principalFields['Promocion_Nombre'] ?? ''));
 
-    $actualizados = 0;
+    $esperados = max(1,(int)($principalFields['Componente_Total']??1));
+    if(count($items)!==$esperados)svResponderError(409,'GROUP_COUNT_MISMATCH','El expediente no contiene todos los componentes originales. No se modificaron datos.');
+    $vistos=[];
     foreach ($items as $item) {
         $fields = is_array($item['fields'] ?? null) ? $item['fields'] : [];
         $correo = strtolower(trim((string) ($fields['Vendedor_Correo'] ?? '')));
@@ -127,6 +104,24 @@ try {
             svResponderError(409, 'GROUP_STATUS_MISMATCH', 'Uno de los componentes ya no esta disponible para correccion.');
         }
 
+        $numero=(int)($fields['Componente_Numero']??1);
+        if($numero<1||$numero>$esperados||isset($vistos[$numero])||(int)($fields['Componente_Total']??1)!==$esperados)
+            svResponderError(409,'GROUP_COUNT_MISMATCH','Numeración de componentes inconsistente. No se modificaron datos.');
+        $vistos[$numero]=true;
+        if(trim((string)($item['id']??''))==='')throw new RuntimeException('Componente sin ID.');
+    }
+
+    try {
+        $estadoOriginal=rcEstadoCompleto(rcLeerEstadoOriginal($graphToken,$driveId,$folio),$principalFields,$componentesDetalle,$folio,$principalId,$correoUsuario,$archivos);
+    } catch(Throwable $snapshotError) {
+        error_log('Solicitud Venta recuperación íntegra '.$folio.': '.$snapshotError->getMessage());
+        svResponderError(409,'CORRECTION_SNAPSHOT_UNAVAILABLE','No fue posible verificar la recuperación completa. No se modificó la información; solicita revisión de Sistemas y no captures otro folio.');
+    }
+
+    $actualizados=0;
+    foreach($items as $item) {
+        $fields=$item['fields']??[];
+        $estadoItem=strtoupper(trim((string)($fields['field_1']??'')));
         if ($estadoItem === 'CORRECCION' || ($estadoItem === 'PENDIENTE FIRMA' && $recuperacionFirmaDuplicada)) {
             $id = trim((string) ($item['id'] ?? ''));
             if ($id === '') throw new RuntimeException('Componente sin ID de SharePoint.');
@@ -135,11 +130,16 @@ try {
         }
     }
 
+    $revisionItem=svCurlJson('https://graph.microsoft.com/v1.0/sites/'.rawurlencode($config['siteId']).'/lists/'.rawurlencode($config['listId']).'/items/'.rawurlencode($principalId).'?$select=id,eTag','GET',['Authorization: Bearer '.$graphToken,'Accept: application/json']);
+    $revision=trim((string)($revisionItem['eTag']??$revisionItem['@odata.etag']??''));
+    if($revision==='')throw new RuntimeException('No se recuperó la versión del folio original.');
     http_response_code(200);
     echo json_encode([
         'ok' => true,
         'folio' => $folio,
         'itemId' => $principalId !== '' ? $principalId : $itemId,
+        'revision' => $revision,
+        'estadoOriginal' => $estadoOriginal,
         'estatus' => 'BORRADOR',
         'voboEstatus' => 'CORRECCION',
         'motivo' => $motivo,
@@ -180,7 +180,7 @@ function rcEncontrarPrincipal(
                 . '?$select=id&$expand=fields';
             $item = svCurlJson($url, 'GET', ['Authorization: Bearer ' . $token, 'Accept: application/json']);
             $fields = is_array($item['fields'] ?? null) ? $item['fields'] : [];
-            if (rcCoincide($fields, $folio, $correoUsuario)) return $item;
+            if (rcCoincide($fields, $folio, $correoUsuario) && (int)($fields['Componente_Numero']??1)===1) return $item;
         } catch (Throwable $error) {
             error_log('Solicitud Venta correccion item directo ' . $itemId . ': ' . $error->getMessage());
         }

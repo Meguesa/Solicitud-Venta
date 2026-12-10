@@ -74,10 +74,16 @@ case "$DEPLOY_SCOPE" in
   correction_tracking)
     # Alcance exclusivo de la incidencia; dependencias primero.
     add_file api/solicitud-venta/correcciones-seguimiento.php
+    add_file api/solicitud-venta/correccion-estado.php
     add_file api/solicitud-venta/reabrir-correccion.php
     add_file api/solicitud-venta/vobo.php
     add_file solicitud-venta/vobo/vobo.js
     add_file solicitud-venta/vobo/index.php
+    add_file solicitud-venta/app.js
+    add_file solicitud-venta/persistencia.js
+    add_file solicitud-venta/sucursales-componentes.js
+    add_file solicitud-venta/correccion-validacion.js
+    add_file solicitud-venta/correccion.js
     ;;
   correction)
     add_file api/solicitud-venta/reabrir-correccion.php

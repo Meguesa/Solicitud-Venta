@@ -1,0 +1,3 @@
+## Reapertura íntegra de correcciones
+
+Se conserva _ESTADO_BORRADOR.json, documentos existentes, corrida, firmas/evidencias y componentes. Se verifica dueño, folio, ID, integridad y datos financieros antes de cambiar el estado; si no coincide, no se habilita el guardado. La interfaz permanece inerte hasta restaurar y obtener la revisión del folio. Se evita restauración tardía durante edición y reset accidental. Guardado integral antes de reenviar. Los expedientes reales no se usan en pruebas ni se alteran. Alcance FTPS seguimiento_correcciones: 11 archivos de ejecución. Reutilización de firmas sujeta a las validaciones de consentimiento ya existentes; no se elimina el archivo original. No publicar si la prueba integral falla.

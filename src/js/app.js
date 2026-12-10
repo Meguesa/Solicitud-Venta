@@ -599,6 +599,9 @@ function construirPayloadBorrador() {
 
 let guardadoBorradorEnCurso = false;
 async function guardarBorrador() {
+  if (new URLSearchParams(location.search).get('correccion')==='1' && window.__svCorreccionLista !== true) {
+    mostrarMensaje('Recuperación incompleta: no se puede guardar hasta recuperar la solicitud original.','error'); return false;
+  }
   // Protege contra llamadas simultáneas desde firmas, calculadora y botones.
   if (guardadoBorradorEnCurso) {
     mostrarMensaje("Ya se está guardando esta solicitud. Comprueba el resultado antes de reintentar.", "error");

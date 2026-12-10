@@ -98,7 +98,7 @@ async function main(){
  fs.cpSync('_deploy_qa',doc,{recursive:true});
  // Solo modificar una copia temporal, fuera del directorio publicable.
  fs.copyFileSync('tests/qa/graph_simulado.php',path.join(api,'_common.php'));
- fs.writeFileSync(path.join(api,'notificaciones-flujo.php'),"<?php function svNotificarEntradaVoboComercial(...$args): array { return ['enviado'=>false,'destinatarios'=>[],'grupo'=>'CORREO_SIMULADO']; }");
+ fs.copyFileSync('tests/qa/notificaciones_correccion_simuladas.php',path.join(api,'notificaciones-flujo.php'));
  const pl=path.join(api,'pdf-final-lib.php');let pdf=fs.readFileSync(pl,'utf8');
  pdf=pdf.replace(/function svPdfCurlRaw\(string \$url, array \$headers\): array\s*\{/, 'function svPdfCurlRaw(string $url, array $headers): array { return qaPdfCurlRaw($url, $headers);');
  assert(pdf.includes('return qaPdfCurlRaw('));fs.writeFileSync(pl,pdf);
@@ -389,6 +389,55 @@ async function main(){
    await ok('vobo.php?etapa=comercial',{accion:'correccion',folio,motivo:'Prueba ficticia de corrección'},'comercial');checkState('CORRECCION');
    await no('vobo.php?etapa=comercial',{accion:'aprobar',folio},'INVALID_STATUS','comercial');
  });
+
+ await runCase('Reapertura completa de Cobranza, no destruir datos y archivos',async()=>{
+   fixture('SERVICIO','PREVISION','CREDITO');
+   const s=read(),f=s.items['73'].fields;
+   Object.assign(f,{field_1:'CORRECCION',VoBo_Estatus:'CORRECCION',Cobranza_Estatus:'CORRECCION',field_3:'SUCURSAL',field_15:'DOMICILIO QA',field_49:'CHURUBUSCO',field_52:'VELACION Y CREMACION',field_53:'ATAUD MADERA BASICO',field_54:'URNA MARMOL',field_55:'12 HORAS',field_4:'VC-ATMADBA-9001',field_48:'SERVICIO PREVISION',field_102:'FIRMADO',field_103:'FIRMADO',Cobranza_Motivo_Correccion:'Actualizar comprobante'});
+   const vals={clienteNombres:'CLIENTE QA',clienteApellidoPaterno:'FICTICIO',clienteDomicilio:'DOMICILIO QA',clienteMunicipio:'APODACA',fechaSolicitud:'2026-11-30',lugar:'SUCURSAL',formaPago:'CREDITO',precioTotal:'100000',enganche:'20000',saldo:'80000',precioLista:'100000',totalPagar:'96000',montoFinanciar:'80000',mensualidades:'24',importeMensual:'4000',fechaPrimerVencimiento:'2026-12-01',financiamientoIntegrado:'CALCULADO',financiamientoTotalBase:'100000',financiamientoEngancheBase:'20000',financiamientoPdfNombre:'CORRIDA_FINANCIERA_'+folio+'.pdf',financiamientoMesesBase:'24',financiamientoImporteMensualBase:'4000',financiamientoMontoFinanciarBase:'80000',financiamientoPrecioListaBase:'100000',financiamientoTotalPagarBase:'96000',financiamientoFechaBase:'2026-12-01',financiamientoTasaBase:'12',financiamientoPagosAnualesBase:'0',financiamientoImporteAnualidadBase:'0',financiamientoBonificacionBase:'0'};
+   const estado={controles:Object.fromEntries(Object.entries(vals).map(([k,v])=>[k,{tipo:'value',valor:v}])),componentes:[{tipoSolicitud:'SERVICIO'}],distribucion:{tipo:'AUTOMATICA'},expediente:{documentos:{COMPROBANTE_DOMICILIO:true,COMPROBANTE_PAGO:true},firmas:{FIRMA_CLIENTE:true,FIRMA_VENDEDOR:true}}};
+   estado.controles.conformidadFinanciamiento={tipo:'checked',valor:true};
+   const snapshot={version:2,folio,itemId:'73',usuario:'vendedor@example.invalid',estado};
+   const encode=v=>Buffer.from(v).toString('base64');
+   s.files[folio]={'_ESTADO_BORRADOR.json':encode(JSON.stringify(snapshot)),'FIRMA_CLIENTE.png':firma.split(',')[1],'_AUTORIZACION_VENDEDOR.json':encode('{}'),['CORRIDA_FINANCIERA_'+folio+'.pdf']:encode('%PDF-fixture'),'COMPROBANTE_DOMICILIO_QA.pdf':encode('original domicilio'),'COMPROBANTE_PAGO_QA.pdf':encode('original pago')};save(s);
+   const original=read();
+   await no('reabrir-correccion.php',{folio,itemId:'73'},'CORRECTION_NOT_FOUND','otro');
+   assert.deepEqual(read(),original);
+   const missing=read();delete missing.files[folio]['_ESTADO_BORRADOR.json'];save(missing);
+   await no('reabrir-correccion.php',{folio,itemId:'73'},'CORRECTION_SNAPSHOT_UNAVAILABLE');
+   assert.deepEqual(read(),missing,'No cambiar estados ni documentos ante respaldo faltante');
+   save(original);
+   const ctx=await browser.newContext({viewport:{width:1280,height:900}});
+   await ctx.route('**/*',route=>{
+     const url=route.request().url();
+     if(!url.startsWith(base+'/'))return route.abort();
+     if(url.includes('/api/')&&!url.includes('/reabrir-correccion.php'))return route.fulfill({status:200,contentType:'application/json',body:'{"ok":true,"items":[],"solicitudes":[]}'});
+     return route.continue();
+   });
+   const page=await ctx.newPage();const errors=[];page.on('pageerror',e=>errors.push(e.message));
+   await page.goto(base+'/solicitud-venta-qa/?folio='+folio+'&itemId=73&correccion=1');
+   await page.waitForFunction(()=>window.__svCorreccionLista===true,{},{timeout:20000});
+   assert.equal(await page.locator('#clienteNombres').inputValue(),'CLIENTE QA');
+   assert.equal(await page.locator('#clienteDomicilio').inputValue(),'DOMICILIO QA');
+   assert.equal(await page.locator('#totalPagar').inputValue(),'96000');
+   assert.equal(await page.locator('.component-service-numero').inputValue(),'9001');
+   assert.equal(await page.locator('.component-sucursal').inputValue(),'CHURUBUSCO');
+   assert.equal(await page.evaluate(()=>window.solicitudVentaExtras.capturarEstadoExpediente().documentos.COMPROBANTE_DOMICILIO),true);
+   assert.equal(await page.evaluate(()=>window.solicitudVentaExtras.capturarEstadoExpediente().firmas.FIRMA_CLIENTE),true);
+   assert.equal(await page.locator('#solicitudForm').evaluate(e=>e.inert),false);
+   await page.locator('#clienteDomicilio').evaluate(e=>{e.value='DOMICILIO CORREGIDO';e.dispatchEvent(new Event('input',{bubbles:true}));});
+   await page.evaluate(()=>window.dispatchEvent(new Event('focus')));
+   await page.waitForTimeout(1000);
+   assert.equal(await page.locator('#clienteDomicilio').inputValue(),'DOMICILIO CORREGIDO','No reponer el valor anterior durante edición');
+   assert.equal(await page.locator('#clienteNombres').inputValue(),'CLIENTE QA');
+   assert.equal(errors.length,0,errors.join('\n'));
+   checkState('BORRADOR');
+   const after=read();
+   assert.deepEqual(after.files,original.files,'Reabrir no escribe ni elimina archivos');
+   assert.deepEqual(after.items['73'].fields,{...original.items['73'].fields,field_1:'BORRADOR'});
+   await ctx.close();
+ });
+
  console.log('RESUMEN_SIMULACION_INTEGRAL '+JSON.stringify({aprobadas:count,fallidas:failures.length,fallos:failures,alcance:'Navegador local, carga multipart, endpoints PHP de firma y dos Vo.Bo., Graph simulado; no prueba SSO real ni entrega de correo'}));
  if(failures.length)process.exitCode=1;
 }

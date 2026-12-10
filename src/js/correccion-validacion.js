@@ -26,6 +26,8 @@
   }
 
   function validarFormulario(form) {
+    if (window.__svCorreccionLista !== true) { mostrarMensaje('La recuperación completa no está confirmada.','error'); return false; }
+    if (typeof window.validarIdentificacionCliente === 'function') window.validarIdentificacionCliente();
     if (typeof window.actualizarRequiredVisibles === "function") window.actualizarRequiredVisibles();
     if (typeof window.actualizarInformacionLaboral === "function") window.actualizarInformacionLaboral();
 
@@ -49,6 +51,7 @@
       return false;
     }
 
+    if (document.getElementById('formaPago')?.value==='CREDITO' && !window.solicitudFinanciamientoIntegracion?.estaVigente?.()) { mostrarMensaje('Recalcula la corrida si cambiaste las condiciones de venta.','error'); return false; }
     return true;
   }
 
@@ -79,28 +82,12 @@
   }
 
   async function guardarCambios() {
-    const pendientes = obtenerArchivosPendientes();
-    if (pendientes.length > 0) {
-      const guardar = document.getElementById("btnSaveDraft");
-      if (!(guardar instanceof HTMLButtonElement) || guardar.disabled) {
-        throw new Error("Hay documentos nuevos pendientes y no fue posible activar Guardar borrador.");
-      }
-
-      mostrarMensaje("Guardando los cambios y cargando la documentación corregida...");
-      guardar.click();
-      const completo = await esperarArchivosGuardados();
-      if (!completo) throw new Error("La carga de la documentación corregida excedió el tiempo de espera.");
-      return;
-    }
-
-    if (typeof window.guardarBorrador !== "function") {
-      throw new Error("No fue posible localizar el guardado del borrador.");
-    }
-    mostrarMensaje("Guardando los cambios de la corrección...");
-    const guardado = await window.guardarBorrador();
-    if (guardado !== true) {
-      throw new Error('La corrección no se guardó completamente. Revisa el mensaje del formulario.');
-    }
+    if (window.__svCorreccionLista!==true || typeof window.solicitudVentaGuardarConArchivos !== 'function')
+      throw new Error('La recuperación completa no está confirmada.');
+    mostrarMensaje('Guardando los cambios y documentos sin crear otro folio...');
+    if(await window.solicitudVentaGuardarConArchivos()!==true ||
+       window.__solicitudComponentesUltimaSincronizacionOk!==true || obtenerArchivosPendientes().length)
+      throw new Error('No se confirmó el guardado integral. No se enviará a Vo.Bo.');
   }
 
   async function enviarVoBo(folio) {
@@ -142,6 +129,7 @@
     const estatus = String(resultado?.estatus || "PENDIENTE VOBO").trim();
     const total = Number(resultado?.componentesActualizados || 0);
 
+    window.solicitudVentaPersistencia?.confirmarEnvio?.();
     limpiarBorradorActivoLocal();
     document.body.dataset.solicitudEstatus = estatus;
 
