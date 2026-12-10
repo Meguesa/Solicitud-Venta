@@ -19,6 +19,7 @@ on:
         options:
           - interfaz
           - correccion
+          - seguimiento_correcciones
           - sesion
           - completo
           - qa_integral

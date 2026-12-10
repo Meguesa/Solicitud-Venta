@@ -24,5 +24,6 @@ jobs:
           node --check vobo/vobo.js
           php tests/qa/correcciones_seguimiento.php
           python3 tools/build_solicitud_package.py
+          python3 tests/qa/alcance_seguimiento.py
           python3 tools/build_solicitud_qa.py
           grep -q QA_EMAIL_DISABLED _deploy_qa/api/solicitud-venta-qa/notificaciones.php
