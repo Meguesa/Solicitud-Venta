@@ -1,0 +1,28 @@
+name: QA correcciones Cobranza (sin publicar)
+on:
+  push:
+    branches: [qa/correcciones-cobranza-20261210]
+  pull_request:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  pruebas:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.2'
+          extensions: mbstring, iconv
+          coverage: none
+      - run: |
+          php -l api/solicitud-venta/correcciones-seguimiento.php
+          php -l api/solicitud-venta/vobo.php
+          php -l api/solicitud-venta/reabrir-correccion.php
+          php -l vobo/index.php
+          node --check vobo/vobo.js
+          php tests/qa/correcciones_seguimiento.php
+          python3 tools/build_solicitud_package.py
+          python3 tools/build_solicitud_qa.py
+          grep -q QA_EMAIL_DISABLED _deploy_qa/api/solicitud-venta-qa/notificaciones.php

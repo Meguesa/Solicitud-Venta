@@ -316,7 +316,9 @@ function rcPrimerValor(array $fields, array $columnas)
 /** @param array<string,mixed> $fields */
 function rcMotivo(array $fields): string
 {
-    foreach (['VoBo_Motivo_Correccion', 'VoBo_Observaciones', 'Motivo_Correccion'] as $field) {
+    $cobranza = strtoupper(trim((string)($fields['Cobranza_Estatus'] ?? ''))) === 'CORRECCION';
+    $candidatos = $cobranza ? ['Cobranza_Motivo_Correccion','VoBo_Motivo_Correccion','VoBo_Observaciones','Motivo_Correccion'] : ['VoBo_Motivo_Correccion','VoBo_Observaciones','Motivo_Correccion'];
+    foreach ($candidatos as $field) {
         $motivo = trim((string) ($fields[$field] ?? ''));
         if ($motivo !== '') return rcTextoPlano($motivo);
     }

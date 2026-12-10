@@ -9,6 +9,7 @@ header('X-Content-Type-Options: nosniff');
 require_once rtrim((string) ($_SERVER['DOCUMENT_ROOT'] ?? ''), '/') . '/api/solicitud-venta/autorizacion.php';
 require_once __DIR__ . '/_common.php';
 require_once __DIR__ . '/notificaciones-flujo.php';
+require_once __DIR__ . '/correcciones-seguimiento.php';
 
 function voboError(int $status, string $code, string $message): void
 {
@@ -58,17 +59,21 @@ try {
 
 if ($accion === 'listar') {
     $solicitudes = [];
+    $correcciones = [];
     foreach ($items as $item) {
         $fields = is_array($item['fields'] ?? null) ? $item['fields'] : [];
         $estatus = strtoupper(trim((string) ($fields['field_1'] ?? '')));
-        if ($estatus !== $estatusPendiente) continue;
-
         $numero = (int) ($fields['Componente_Numero'] ?? 0);
         $principal = voboBool($fields['Es_Principal'] ?? false) || $numero === 1;
         if (!$principal) continue;
 
         $folio = strtoupper(trim((string) ($fields['Solicitud_Grupo'] ?? $fields['Title'] ?? '')));
         if ($folio === '') continue;
+        if (svCorreccionActiva($fields)) {
+            if ($etapa === 'comercial' || svCorreccionOrigen($fields) === 'Cobranza') $correcciones[] = svCorreccionResumen($fields, $folio);
+            continue;
+        }
+        if ($estatus !== $estatusPendiente) continue;
 
         $solicitudes[] = [
             'folio' => $folio,
@@ -91,6 +96,7 @@ if ($accion === 'listar') {
         return $fechaB <=> $fechaA;
     });
 
+    usort($correcciones, static fn(array $a,array $b): int => strcmp((string)$b['fecha'],(string)$a['fecha']));
     $user = svSolicitudUsuario();
     http_response_code(200);
     echo json_encode([
@@ -103,6 +109,7 @@ if ($accion === 'listar') {
         ],
         'total' => count($solicitudes),
         'solicitudes' => $solicitudes,
+        'correcciones' => $correcciones,
     ], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
     exit;
 }
@@ -452,6 +459,16 @@ function voboProcesarDecision(string $accion, string $etapa, string $folio, arra
         voboError(502, 'VOBO_UPDATE_FAILED', 'No fue posible actualizar todos los componentes de la solicitud. No repitas la accion hasta revisar el estatus en SharePoint.');
     }
 
+    $avisoCorreccion = null;
+    if ($accion === 'correccion') {
+        $principal = [];
+        foreach ($grupo as $item) {
+            $f = $item['fields'] ?? [];
+            if (voboBool($f['Es_Principal'] ?? false) || (int)($f['Componente_Numero'] ?? 0) === 1) { $principal=$f; break; }
+        }
+        $avisoCorreccion = svNotificarCorreccionVendedor($graphToken,$config,$folio,$principal,$etapa,$motivo,$fecha);
+    }
+
     if ($accion === 'aprobar') {
         $message = $etapa === 'cobranza'
             ? 'Vo.Bo. de Cobranza aprobado correctamente. La solicitud ' . $folio . ' quedo APROBADA.'
@@ -472,6 +489,7 @@ function voboProcesarDecision(string $accion, string $etapa, string $folio, arra
         'revisor' => $revisor,
         'fecha' => $fecha,
         'motivo' => $accion === 'correccion' ? $motivo : '',
+        'notificacionCorreccion' => $avisoCorreccion,
         'message' => $message,
     ], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
     exit;
