@@ -7,6 +7,7 @@ case "$DEPLOY_SCOPE" in
   interfaz|ui) DEPLOY_SCOPE=ui ;;
   ayuda) DEPLOY_SCOPE=ayuda ;;
   correccion|correction) DEPLOY_SCOPE=correction ;;
+  seguimiento_correcciones) DEPLOY_SCOPE=correction_tracking ;;
   sesion|session) DEPLOY_SCOPE=session ;;
   completo|full) DEPLOY_SCOPE=full ;;
   *) echo "Alcance invalido: $DEPLOY_SCOPE" >&2; exit 2 ;;
@@ -69,6 +70,33 @@ case "$DEPLOY_SCOPE" in
     add_file solicitud-venta/index.php
     add_file solicitud-venta/inicio/index.php
     add_file solicitud-venta/vobo/index.php
+    ;;
+  correction_tracking)
+    # Alcance exclusivo de la incidencia; dependencias primero.
+    add_file api/solicitud-venta/_borrador-cancelacion.php
+    add_file api/solicitud-venta/correcciones-seguimiento.php
+    add_file api/solicitud-venta/correccion-estado.php
+    add_file api/solicitud-venta/reabrir-correccion.php
+    add_file api/solicitud-venta/vobo.php
+    add_file solicitud-venta/vobo/vobo.js
+    add_file solicitud-venta/vobo/index.php
+    add_file solicitud-venta/app.js
+    add_file solicitud-venta/persistencia.js
+    add_file solicitud-venta/sucursales-componentes.js
+    add_file solicitud-venta/correccion-validacion.js
+    add_file solicitud-venta/correccion.js
+    add_file api/solicitud-venta/componentes.php
+    add_file api/solicitud-venta/validar.php
+    add_file api/solicitud-venta/iniciar-firma-remota.php
+    add_file api/solicitud-venta/cancelar-borrador.php
+    add_file api/solicitud-venta/mis-solicitudes.php
+    add_file solicitud-venta/inicio/inicio.css
+    add_file solicitud-venta/inicio/inicio.js
+    add_file solicitud-venta/inicio/index.php
+    add_file api/solicitud-venta/contratos-plantillas-v3.txt
+    add_file api/solicitud-venta/contratos-corrida.php
+    add_file api/solicitud-venta/contratos-procap.php
+    add_file api/solicitud-venta/notificar-expediente-final.php
     ;;
   correction)
     add_file api/solicitud-venta/reabrir-correccion.php

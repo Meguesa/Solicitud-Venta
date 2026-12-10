@@ -108,6 +108,7 @@ $approveLabel = $isCobranza ? 'Aprobar Cobranza' : 'Aprobar Vo.Bo. Comercial';
       <div class="panel-heading"><div><h2>Bandeja</h2><p id="listCount">Consultando solicitudes...</p></div></div>
       <div id="requestsList" class="requests-list"></div>
       <div id="emptyState" class="empty-state" hidden>No hay solicitudes pendientes en esta etapa.</div>
+      <section class="detail-block" aria-label="Seguimiento de correcciones"><h3>Solicitudes en corrección</h3><p id="correccionesCount" class="muted">Consultando seguimiento...</p><div id="correccionesList" class="requests-list"></div></section>
     </section>
 
     <section id="detailPanel" class="panel" hidden>
@@ -155,7 +156,7 @@ $approveLabel = $isCobranza ? 'Aprobar Cobranza' : 'Aprobar Vo.Bo. Comercial';
       };
     })();
   </script>
-  <script src="./vobo.js?v=20261109-notificacion-1"></script>
+  <script src="./vobo.js?v=20261210-correcciones-1"></script>
   <script src="./vobo-expediente.js?v=20260903-expediente-1"></script>
 </body>
 </html>

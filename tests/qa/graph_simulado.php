@@ -46,10 +46,10 @@ function svCurlJson(string $url,string $method,array $headers,?string $body=null
         return ['value'=>array_map(static fn($name)=>['name'=>$name,'displayName'=>$name,'readOnly'=>false],$names)];
     }
     $base='/v1.0/sites/site-fixture/lists/list-fixture/items';
-    if ($path===$base && $method==='GET') return ['value'=>array_values(array_map($select,$s['items']))];
+    if ($path===$base && $method==='GET') return ['value'=>array_values(array_map(static fn($item)=>$select($item+['eTag'=>'fixture-revision-'.$item['id']]),$s['items']))];
     if (preg_match('~^'.preg_quote($base,'~').'/([0-9]+)(/fields)?$~',$path,$m)) {
         $id=$m[1]; if (!isset($s['items'][$id])) throw new RuntimeException('HTTP 404');
-        if ($method==='GET') return $select($s['items'][$id]);
+        if ($method==='GET') return $select($s['items'][$id]+['eTag'=>'fixture-revision-'.$id]);
         if ($method==='PATCH' && ($m[2]??'')==='/fields') {
             $patch=json_decode((string)$body,true,512,JSON_THROW_ON_ERROR);
             $s['items'][$id]['fields']=array_replace($s['items'][$id]['fields'],$patch);

@@ -25,8 +25,7 @@
   }
 
   function obtenerFolio() {
-    const visible = document.querySelector(".folio-box strong")?.textContent?.trim().toUpperCase() || "";
-    if (/^SV-\d{4}-\d+$/.test(visible)) return visible;
+    // Correction always uses the explicit URL, never a local draft of another folio.
     const query = String(new URLSearchParams(window.location.search).get("folio") || "").trim().toUpperCase();
     return /^SV-\d{4}-\d+$/.test(query) ? query : "";
   }
@@ -382,15 +381,16 @@
   }
 
   async function restaurarComponentesContexto() {
-    if (componentesContextoAplicados || restaurandoComponentes || !esCorreccion()) return;
+    if (componentesContextoAplicados) return true;
+    if (restaurandoComponentes || !esCorreccion()) throw new Error('Recuperación de componentes en curso.');
     const datos = Array.isArray(contexto?.componentesDetalle) ? contexto.componentesDetalle.slice() : [];
-    if (!datos.length) return;
+    if (!datos.length) throw new Error('No se encontraron componentes originales.');
 
     restaurandoComponentes = true;
     try {
       // persistencia.js restaura primero el JSON historico. Esperamos a que termine
       // y despues aplicamos la copia autoritativa de los componentes de SharePoint.
-      await esperarRestauracionInicial();
+      // The persistence module coordinates the complete restore; no polling for a different draft.
 
       datos.sort((a, b) => Number(a?.componenteNumero || 0) - Number(b?.componenteNumero || 0));
       let cards = await asegurarCantidadCards(datos.length);
@@ -468,10 +468,20 @@
         window.solicitudVentaComponentesRecalcular();
       }
 
+      const recuperados=window.solicitudVentaComponentesObtener?.()||[];
+      if(recuperados.length!==datos.length)throw new Error('No coincide el número de componentes.');
+      for(let i=0;i<datos.length;i++){
+        for(const k of ['tipoSolicitud','tipoOperacion','sucursal','servicioTipo','servicioAtaud','servicioUrna','servicioDuracion','servicioNumero','propiedadTipo','propiedadSeccion','propiedadManzana','propiedadNumero']){
+          if(datos[i][k] && normalizar(datos[i][k])!==normalizar(recuperados[i][k]))throw new Error('No se recuperó '+k+' del componente '+(i+1));
+        }
+        for(const k of ['precioBaseComponente','montoComponente'])if(Math.round(Number(datos[i][k])*100)!==Math.round(Number(recuperados[i][k])*100))throw new Error('No se recuperó el importe del componente '+(i+1));
+      }
       componentesContextoAplicados = true;
       asegurarFolioVisible();
+      return true;
     } catch (error) {
-      console.warn("No fue posible restaurar todos los componentes desde SharePoint:", error);
+      componentesContextoAplicados=false;
+      throw error;
     } finally {
       restaurandoComponentes = false;
     }
@@ -499,7 +509,7 @@
 
   async function cargarContexto() {
     if (!esCorreccion() || consultando || contexto) return;
-    if (!window.solicitudVentaAuth?.getBackendAccessToken) {
+    if (!window.solicitudVentaAuth?.getBackendAccessToken || !window.solicitudVentaPersistencia?.lista?.() || !window.solicitudVentaExtras?.capturarEstadoExpediente || !window.solicitudFinanciamientoIntegracion || !window.__solicitudSucursalesGuardadoEnvuelto) {
       setTimeout(cargarContexto, 150);
       return;
     }
@@ -531,11 +541,21 @@
       }
 
       contexto = data;
+      if (data.folio !== folio || !data.itemId) throw new Error('El servidor devolvió un folio diferente.');
+      await window.solicitudVentaPersistencia.restaurarCorreccion(data,restaurarComponentesContexto);
       asegurarFolioVisible();
-      restaurarLugar();
       aplicarFirmasPersistidas();
-      void restaurarComponentesContexto();
+      window.__svCorreccionLista=true;
+      const form=document.getElementById('solicitudForm');
+      if(form)form.inert=false;
+      const notice=document.getElementById('svCorreccionRecuperacion');
+      if(notice)notice.textContent='Solicitud '+folio+' recuperada. Motivo de corrección: '+(data.motivo||'No disponible')+'. Edita únicamente lo necesario y guarda.';
+      mostrarMensaje('Se recuperaron los datos, documentos y componentes del folio original.','ok');
     } catch (error) {
+      contexto=null;
+      window.__svCorreccionLista=false;
+      const notice=document.getElementById('svCorreccionRecuperacion');
+      if(notice)notice.textContent='No se habilitó el guardado: '+(error.message||error)+'. Regresa a Mis solicitudes y reintenta; no generes otra solicitud.';
       console.warn("No fue posible completar el contexto de correccion:", error);
     } finally {
       consultando = false;
@@ -546,21 +566,19 @@
     asegurarBotonRegresarInicio();
     if (!esCorreccion()) return;
 
+    window.__svCorreccionLista=false;
+    const form=document.getElementById('solicitudForm');
+    if(form){
+      form.inert=true;
+      const aviso=document.createElement('p');
+      aviso.id='svCorreccionRecuperacion'; aviso.setAttribute('role','status');
+      aviso.textContent='Recuperando íntegramente la solicitud y su documentación. No guardes hasta completar la recuperación.';
+      form.before(aviso);
+      const volver=document.createElement('a');volver.href='/solicitud-venta/inicio/';volver.textContent='Regresar a Mis solicitudes';
+      aviso.after(volver);
+    }
     asegurarCatalogoLugar();
     cargarContexto();
-
-    let ciclos = 0;
-    const timer = window.setInterval(() => {
-      ciclos += 1;
-      asegurarBotonRegresarInicio();
-      asegurarFolioVisible();
-      asegurarCatalogoLugar();
-      restaurarLugar();
-      asegurarPaginaFirmas();
-      aplicarFirmasPersistidas();
-      if (!componentesContextoAplicados && !restaurandoComponentes) void restaurarComponentesContexto();
-      if (ciclos >= 80) window.clearInterval(timer);
-    }, 250);
 
     document.addEventListener("click", (event) => {
       const element = event.target instanceof Element ? event.target : null;
@@ -605,13 +623,7 @@
       setTimeout(asegurarPaginaFirmas, 80);
     }, true);
 
-    window.addEventListener("focus", () => {
-      asegurarFolioVisible();
-      restaurarLugar();
-      asegurarPaginaFirmas();
-      aplicarFirmasPersistidas();
-      if (!componentesContextoAplicados && !restaurandoComponentes) void restaurarComponentesContexto();
-    });
+    window.addEventListener("focus", () => { if (window.__svCorreccionLista === true) asegurarPaginaFirmas(); });
   }
 
   if (document.readyState === "loading") {

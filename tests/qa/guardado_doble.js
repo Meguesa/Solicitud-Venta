@@ -31,9 +31,10 @@ async function fakeFetch(_url, init){
   }
   return {ok:true,status:200,json:async()=>({ok:true,itemId:'123',folio:draft.folio,revision:'"v3"'})};
 }
-const engine = new Function('document','window','borradorActual','construirPayloadBorrador',
+const location = {search: ''};
+const engine = new Function('document','window','location','URLSearchParams','borradorActual','construirPayloadBorrador',
   'mostrarMensaje','actualizarFolio','fetch', code+'\nreturn guardarBorrador;');
-const save = engine(fakeDoc,win,draft,payload,(msg,type)=>logged.push({msg,type}),()=>{},fakeFetch);
+const save = engine(fakeDoc,win,location,URLSearchParams,draft,payload,(msg,type)=>logged.push({msg,type}),()=>{},fakeFetch);
 async function main(){
   const one=save();
   // Dejar avanzar la primera llamada hasta el fetch pendiente.
@@ -49,6 +50,13 @@ async function main(){
   assert.equal(calls.length,2,'Solo dos solicitudes secuenciales');
   assert.equal(calls[0].revision,'"v1"');
   assert.equal(calls[1].revision,'"v2"');
-  console.log('PASS: guardado serializado, version enviada, version renovada y segunda captura permitida.');
+  location.search='?correccion=1';
+  win.__svCorreccionLista=false;
+  assert.equal(await save(),false,'No guardar una corrección antes de recuperar el expediente');
+  assert.equal(calls.length,2,'No se llama al backend con una recuperación incompleta');
+  win.__svCorreccionLista=true;
+  assert.equal(await save(),true,'Se puede guardar después de recuperar el folio original');
+  assert.equal(calls.length,3,'Se conserva la petición normal tras la recuperación');
+  console.log('PASS: guardado serializado, revisiones y bloqueo de corrección incompleta.');
 }
 main().catch(e=>{console.error(e);process.exitCode=1;});

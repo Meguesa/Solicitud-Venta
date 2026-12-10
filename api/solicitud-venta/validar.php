@@ -398,6 +398,11 @@ function actualizarEstatus(
         . '/lists/' . rawurlencode($listId)
         . '/items/' . rawurlencode($itemId) . '/fields';
 
+    $current=svCurlJson(substr($url,0,-strlen('/fields')).'?$expand=fields','GET',['Authorization: Bearer '.$token,'Accept: application/json']);
+    $actual=strtoupper(trim((string)($current['fields']['field_1']??'')));
+    $esperado=$estatus==='BORRADOR'?'PENDIENTE VOBO':'BORRADOR';
+    $revision=(string)($current['eTag']??$current['@odata.etag']??'');
+    if($actual!==$esperado||$revision==='')throw new RuntimeException('El estado cambió durante el envío.');
     $fields = ['field_1' => $estatus];
     if ($fechaEnvio !== '') $fields['field_2'] = $fechaEnvio;
 
@@ -408,5 +413,6 @@ function actualizarEstatus(
         'Authorization: Bearer ' . $token,
         'Accept: application/json',
         'Content-Type: application/json',
+        'If-Match: '.$revision,
     ], $body);
 }

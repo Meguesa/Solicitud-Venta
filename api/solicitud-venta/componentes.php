@@ -458,6 +458,7 @@ function crearItem(string $token, string $siteId, string $listId, array $fields)
 
 function actualizarCampos(string $token, string $siteId, string $listId, string $itemId, array $fields): void
 {
+    unset($fields['field_1']); // Existing state is authoritative; do not revive a cancelled draft.
     $url = 'https://graph.microsoft.com/v1.0/sites/' . rawurlencode($siteId) . '/lists/' . rawurlencode($listId) . '/items/' . rawurlencode($itemId) . '/fields';
     $body = json_encode($fields, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
     if (!is_string($body)) throw new RuntimeException('No fue posible serializar la actualizacion.');

@@ -6,9 +6,11 @@ on:
       - main
   push:
     branches:
+      - main
       - 'qa/aislamiento-solicitud-venta-20261110'
     paths:
       - '.github/workflows/publicar-solicitud-cpanel.yml'
+      - 'docs/LIBERACION_CORRECCIONES_BORRADORES_20261210.md'
   workflow_dispatch:
     inputs:
       alcance:
@@ -19,6 +21,7 @@ on:
         options:
           - interfaz
           - correccion
+          - seguimiento_correcciones
           - sesion
           - completo
           - qa_integral
@@ -150,11 +153,19 @@ jobs:
           path: qa-auditoria-resultados/
           if-no-files-found: warn
 
+      - name: Certificar recuperación, borradores y contratos antes del despliegue
+        run: |
+          php tests/qa/correcciones_seguimiento.php
+          php tests/qa/borrador_cancelacion.php
+          php tests/qa/sobreimpresion_contratos.php qa-contratos
+
       - name: Construir paquete (sin FTP ni correos)
         run: python3 tools/build_solicitud_package.py
 
       - name: Probar publicacion FTPS, reintentos y verificacion de archivos sin red
-        run: python3 tests/qa/deploy_ftps.py
+        run: |
+          python3 tests/qa/deploy_ftps.py
+          python3 tests/qa/alcance_seguimiento.py
 
       - name: Construir paquete aislado de Solicitud Venta QA (sin publicar)
         run: python3 tools/build_solicitud_qa.py
@@ -170,6 +181,13 @@ jobs:
           fi
           pdftotext -v
           command -v pdftotext
+          python3 -m venv "$RUNNER_TEMP/sv-pdf-venv"
+          "$RUNNER_TEMP/sv-pdf-venv/bin/python" -m pip install pypdf
+          "$RUNNER_TEMP/sv-pdf-venv/bin/python" tests/qa/validar_sobreimpresion.py qa-contratos
+          pdftotext -layout qa-contratos/CH_PREVISION_CREDITO.pdf qa-contratos/credito.txt
+          grep -Fq '127,600.00' qa-contratos/credito.txt
+          grep -Fq '17,600.00' qa-contratos/credito.txt
+          grep -Fq '10,000.00' qa-contratos/credito.txt
 
       - name: Ejecutar simulación de navegador y endpoints PHP con Graph ficticio
         shell: bash
@@ -430,7 +448,7 @@ jobs:
           FTP_SERVER: ${{ secrets.FTP_SERVER }}
           FTP_USERNAME: ${{ secrets.FTP_USERNAME }}
           FTP_PASSWORD: ${{ secrets.FTP_PASSWORD }}
-          SOLICITUD_DEPLOY_SCOPE: ${{ inputs.alcance || 'completo' }}
+          SOLICITUD_DEPLOY_SCOPE: ${{ github.event_name == 'push' && 'seguimiento_correcciones' || inputs.alcance || 'completo' }}
         run: |
           set -euo pipefail
           cd _deploy

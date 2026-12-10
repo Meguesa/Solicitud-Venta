@@ -32,3 +32,5 @@
   .seller-header .account-trigger{box-sizing:border-box;width:44px!important;min-width:44px!important;max-width:44px!important;height:44px!important;min-height:44px!important;max-height:44px!important}
 }
 
+
+.request-delete-button{display:inline-flex;align-items:center;justify-content:center;min-height:42px;padding:9px 13px;border:1px solid #b83a2a;border-radius:10px;background:#fff;color:#9c2d1f;font-size:.82rem;font-weight:800;cursor:pointer;white-space:nowrap}.request-delete-button:hover,.request-delete-button:focus-visible{background:#fff0ed;outline:2px solid #b83a2a;outline-offset:2px}.request-delete-button:disabled{opacity:.55;cursor:wait}@media(max-width:1000px){.request-delete-button{grid-column:1/-1;justify-self:end}}@media(max-width:850px){.request-delete-button{justify-self:stretch}}@media(max-width:560px){.request-delete-button{width:100%}}

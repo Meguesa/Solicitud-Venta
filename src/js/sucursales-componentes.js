@@ -26,7 +26,7 @@
     instalarEnriquecimientoFirmaRemota();
     prepararEnvolturaGuardado();
 
-    if (folioInicial) {
+    if (folioInicial && new URLSearchParams(location.search).get('correccion') !== '1') {
       setTimeout(() => restaurarSucursales(folioInicial), 1400);
     }
   }

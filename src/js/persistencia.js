@@ -2,13 +2,15 @@
   const STORAGE_PREFIX = 'solicitudVenta:borradorActivo:v1:';
   let inicializado = false;
   let restaurando = false;
+  let estadoOriginalCorreccion = null;
+  const esCorreccion = () => new URLSearchParams(location.search).get('correccion') === '1';
   let cambios = 0, confirmado = 0, firmaPendiente = false, temporizador;
   const esperaAutoguardado = 25000;
 
   function editable() {
     const params = new URLSearchParams(location.search);
     const estatus = String(document.body.dataset.solicitudEstatus || document.querySelector('.status-pill')?.textContent || 'BORRADOR').trim().toUpperCase();
-    return !params.has('resumen') && !params.has('correccion') && estatus === 'BORRADOR';
+    return !params.has('resumen') && (!esCorreccion() || window.__svCorreccionLista === true) && estatus === 'BORRADOR';
   }
   function ocupado() {
     return restaurando || window.__solicitudGuardandoExpediente || window.__solicitudGuardadoCompletoEnCurso ||
@@ -83,7 +85,9 @@
       if (event.target.closest?.('#btnAgregarComponente, .component-remove, [data-clear-signature]')) registrarCambio(event);
     });
     document.addEventListener('click', event => {
-      if (!event.target.closest?.('#btnReset') || !editable()) return;
+      if (!event.target.closest?.('#btnReset')) return;
+      if (esCorreccion()) { event.preventDefault(); event.stopImmediatePropagation(); return; }
+      if (!editable()) return;
       if (ocupado() || corridaAbierta() || (pendiente() && !window.confirm('¿Limpiar esta captura? Se perderán los cambios aún no guardados.'))) {
         event.preventDefault(); event.stopImmediatePropagation(); return;
       }
@@ -188,6 +192,7 @@
     const guardarAnterior = window.guardarBorrador;
 
     window.guardarBorrador = async function (...args) {
+      if (esCorreccion() && window.__svCorreccionLista !== true) return false;
       const resultado = await guardarAnterior.apply(this, args);
       if (restaurando) return resultado;
 
@@ -217,6 +222,7 @@
             'error'
           );
         }
+        if (esCorreccion()) return false;
       }
 
       return resultado;
@@ -261,7 +267,8 @@
 
   function capturarEstado() {
     const form = document.getElementById('solicitudForm');
-    const controles = {};
+    // Keep values of historical controls no longer displayed by the form.
+    const controles = { ...(estadoOriginalCorreccion?.controles || {}) };
 
     form?.querySelectorAll('[id]').forEach((control) => {
       if (!(control instanceof HTMLInputElement || control instanceof HTMLSelectElement || control instanceof HTMLTextAreaElement)) return;
@@ -380,7 +387,7 @@
     return leerBorradorActivoLocal();
   }
 
-  function aplicarControles(controles) {
+  function aplicarControles(controles, conservarCatalogo = false) {
     Object.entries(controles).forEach(([id, estado]) => {
       if (!estado || typeof estado !== 'object') return;
       const control = document.getElementById(id);
@@ -390,7 +397,11 @@
       if (estado.tipo === 'checked' && control instanceof HTMLInputElement) {
         control.checked = Boolean(estado.valor);
       } else if ('valor' in estado) {
-        control.value = estado.valor == null ? '' : String(estado.valor);
+        const value = estado.valor == null ? '' : String(estado.valor);
+        if (conservarCatalogo && control instanceof HTMLSelectElement && value && !Array.from(control.options).some(o=>o.value===value)) {
+          const option=document.createElement('option'); option.value=value; option.textContent=value; control.appendChild(option);
+        }
+        control.value = value;
       }
     });
   }
@@ -645,7 +656,51 @@
     }
   }
 
+  async function restaurarCorreccion(data, restaurarComponentes) {
+    if (!esCorreccion() || !inicializado || restaurando || !data?.estadoOriginal || !data.revision ||
+        typeof restaurarComponentes!=='function') throw new Error('No se confirmó el contexto de recuperación.');
+    const estado=data.estadoOriginal;
+    if (!estado.controles || !estado.expediente || !Array.isArray(estado.componentes) || !estado.componentes.length) throw new Error('Respaldo incompleto.');
+    restaurando=true;
+    try {
+      aplicarControles(estado.controles,true);
+      await restaurarComponentes();
+      // Component events may recalculate provisional figures. The authorized
+      // snapshot must be applied again AFTER component construction.
+      aplicarControles(estado.controles,true);
+      recalcularDespuesDeRestaurar();
+      window.solicitudFinanciamientoIntegracion?.actualizarEstado?.();
+      if (estado.controles.formaPago?.valor==='CREDITO' && !window.solicitudFinanciamientoIntegracion?.estaVigente?.())
+        throw new Error('La corrida financiera original no pudo recuperarse íntegramente.');
+      if (!window.solicitudVentaExtras?.restaurarEstadoExpediente) throw new Error('No se encontró el módulo de documentos.');
+      window.solicitudVentaExtras.restaurarEstadoExpediente(estado.expediente);
+      const actual=window.solicitudVentaExtras.capturarEstadoExpediente();
+      for (const [tipo,cargado] of Object.entries(estado.expediente.documentos||{}))
+        if (cargado && !actual.documentos?.[tipo]) throw new Error('No se recuperó un indicador de documento: '+tipo);
+      for (const [tipo,cargado] of Object.entries(estado.expediente.firmas||{}))
+        if (cargado && !actual.firmas?.[tipo]) throw new Error('No se recuperó una firma registrada.');
+      for (const id of ['clienteNombres','clienteDomicilio','clienteMunicipio','formaPago','precioTotal','enganche','totalPagar']) {
+        const original=estado.controles[id]?.valor;
+        const actual=document.getElementById(id)?.value;
+        if (original!=null && String(original)!=='' && String(actual)!==String(original) &&
+          !(['precioTotal','enganche','totalPagar'].includes(id)&&actual!==''&&Number(actual)===Number(original)))
+          throw new Error('No se recuperó un dato original: '+id);
+      }
+      if(typeof borradorActual==='undefined')throw new Error('No se encontró el identificador original.');
+      borradorActual.itemId=String(data.itemId);
+      borradorActual.folio=String(data.folio);
+      borradorActual.revision=String(data.revision);
+      estadoOriginalCorreccion=estado;
+      window.actualizarFolio?.(data.folio);
+      guardarBorradorActivoLocal(data.folio,data.itemId);
+      document.body.dataset.solicitudEstatus='BORRADOR';
+      return true;
+    } finally { restaurando=false; }
+  }
+
   window.solicitudVentaPersistencia = {
+    restaurarCorreccion,
+    lista: () => inicializado,
     guardarEstadoActual,
     versionEdicion: () => cambios,
     confirmarGuardado,

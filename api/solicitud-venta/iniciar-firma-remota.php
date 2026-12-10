@@ -296,5 +296,10 @@ function frActualizarCampos(string $token, string $siteId, string $listId, strin
     if (!is_string($body)) throw new RuntimeException('No fue posible serializar campos.');
     $url = 'https://graph.microsoft.com/v1.0/sites/' . rawurlencode($siteId) . '/lists/' . rawurlencode($listId)
         . '/items/' . rawurlencode($itemId) . '/fields';
-    svCurlJson($url, 'PATCH', ['Authorization: Bearer ' . $token, 'Accept: application/json', 'Content-Type: application/json'], $body);
+    $current=svCurlJson(substr($url,0,-strlen('/fields')).'?$expand=fields','GET',['Authorization: Bearer '.$token,'Accept: application/json']);
+    $estado=strtoupper(trim((string)($current['fields']['field_1']??'')));
+    $esperado=($fields['field_1']??'')==='BORRADOR'?'PENDIENTE FIRMA':'BORRADOR';
+    $revision=(string)($current['eTag']??$current['@odata.etag']??'');
+    if($estado!==$esperado||$revision==='')throw new RuntimeException('El estado cambió durante la preparación de firma.');
+    svCurlJson($url,'PATCH',['Authorization: Bearer '.$token,'Accept: application/json','Content-Type: application/json','If-Match: '.$revision],$body);
 }

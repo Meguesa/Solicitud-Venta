@@ -17,6 +17,7 @@ require_once __DIR__ . '/pdf-final-layout.php';
 require_once __DIR__ . '/pdf-final-layout-v2.php';
 require_once __DIR__ . '/pdf-final-layout-v3.php';
 require_once __DIR__ . '/identificaciones-pdf.php';
+require_once __DIR__ . '/contratos-procap.php';
 
 function nefError(int $status, string $code, string $message): void
 {
@@ -57,6 +58,12 @@ try {
     $estatus = strtoupper(trim((string) ($principal['field_1'] ?? '')));
     if ($estatus !== 'APROBADA') {
         nefError(409, 'REQUEST_NOT_APPROVED', 'El expediente final solo se envia cuando la solicitud se encuentra APROBADA.');
+    }
+
+    try {
+        svContratoGrupoAprobado($folio, $grupo);
+    } catch (RuntimeException $errorAprobacion) {
+        nefError(409, 'GROUP_NOT_APPROVED', 'Todos los componentes deben concluir ambos Vo.Bo. antes de enviar el expediente.');
     }
 
     $driveId = svPdfDriveExpedientes($graphToken, (string) $config['siteId']);
@@ -136,6 +143,26 @@ try {
     // en un solo PDF. Los originales permanecen intactos en SharePoint.
     $adjuntos = nefConsolidarIdentificacionesAdjuntos($graphToken, $driveId, $folio, $adjuntos);
 
+    // Generar sobreimpresiones desde el grupo final de SharePoint, nunca
+    // desde datos del navegador. Mantener los destinatarios existentes.
+    $corridaPdf = null;
+    if (svImportesVenta($principal)['credito']) {
+        $nombreCorrida = 'CORRIDA_FINANCIERA_' . $folio . '.pdf';
+        $candidatas = array_values(array_filter($adjuntos, static fn(array $a): bool => strcasecmp((string)($a['name']??''),$nombreCorrida)===0));
+        if(count($candidatas)===1) {
+            try {
+                $a=$candidatas[0];
+                if((int)($a['size']??0)>25*1024*1024)throw new RuntimeException('Corrida demasiado grande.');
+                $corridaPdf=(string)($a['contenidoLocal']??nefDescargarArchivo($graphToken,$driveId,(string)$a['id']));
+                // Attach exactly the same bytes used to validate monetary fields.
+                foreach($adjuntos as &$adj)if((string)$adj['name']===(string)$a['name'])$adj['contenidoLocal']=$corridaPdf;
+                unset($adj);
+            }catch(Throwable $e){$corridaPdf=null;error_log('Solicitud Venta: no se confirmó lectura de corrida para contrato.');}
+        }
+    }
+    $contratos = svContratoPrepararCorreo($folio, $grupo, $corridaPdf);
+    foreach ($contratos['adjuntos'] as $contrato) $adjuntos[] = $contrato;
+
     usort($adjuntos, static function (array $a, array $b) use ($pdfName): int {
         $apdf = strcasecmp((string) ($a['name'] ?? ''), $pdfName) === 0;
         $bpdf = strcasecmp((string) ($b['name'] ?? ''), $pdfName) === 0;
@@ -168,6 +195,8 @@ try {
             'parte' => (string) $numeroParte,
             'partes' => (string) $totalPartes,
             'archivos' => implode(', ', array_map(static fn(array $a): string => (string) ($a['name'] ?? ''), $parte)),
+            'contratos' => (string) count($contratos['adjuntos']),
+            'contratosAvisos' => implode(' | ', $contratos['avisos']),
         ]);
 
         $messageId = nefCrearBorrador($graphToken, $sender, $destinatarios, $asunto, $html);
@@ -217,6 +246,8 @@ try {
                 'remitente' => $sender,
                 'enviadoUtc' => gmdate('c'),
                 'partes' => $enviados,
+                'contratosSobreimpresion' => array_column($contratos['adjuntos'], 'name'),
+                'contratosAvisos' => $contratos['avisos'],
             ]
         );
     } catch (Throwable $auditError) {
@@ -231,6 +262,8 @@ try {
         'destinatarios' => $destinatarios,
         'partes' => $totalPartes,
         'archivos' => count($adjuntos),
+        'contratos' => count($contratos['adjuntos']),
+        'contratosAvisos' => $contratos['avisos'],
         'message' => 'Expediente final enviado correctamente con PDF y documentos adjuntos.',
     ], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
 } catch (Throwable $error) {
@@ -519,6 +552,12 @@ function nefPlantillaFinal(array $datos): string
     $parte = $h($datos['parte'] ?? '1');
     $partes = $h($datos['partes'] ?? '1');
     $archivos = $h($datos['archivos'] ?? '');
+    $contratos = $h($datos['contratos'] ?? '');
+    $avisos = $h($datos['contratosAvisos'] ?? '');
+    $notaContratos = $contratos === '' ? '' :
+        '<p style="margin:16px 0 6px;font-weight:700">Sobreimpresiones de contrato en el expediente: '.$contratos.'</p>'
+        . '<p style="margin:0;line-height:1.5">Los archivos SOBREIMPRESION son PDF editables sin fondo. Revisar y completar los campos pendientes antes de imprimir sobre el contrato físico correspondiente. Usar papel Legal, tamaño real 100%, sin ajustar a página. No contienen firmas.</p>'
+        . ($avisos !== '' ? '<p style="margin:8px 0;color:#665d58;line-height:1.5"><strong>Revisión requerida:</strong> '.$avisos.'</p>' : '');
     $notaParte = $partes !== '1' ? '<p style="margin:8px 0 0;color:#665d58">Este correo corresponde a la parte ' . $parte . ' de ' . $partes . ' del expediente.</p>' : '';
 
     return '<!doctype html><html><body style="margin:0;padding:0;background:#f5f1ec;font-family:Arial,sans-serif;color:#2b1b15">'
@@ -538,7 +577,7 @@ function nefPlantillaFinal(array $datos): string
         . '<tr><td style="font-weight:700;border-bottom:1px solid #eee7e1">Valor total con intereses</td><td style="border-bottom:1px solid #eee7e1">' . $valorTotalConIntereses . '</td></tr>'
         . '<tr><td style="font-weight:700;border-bottom:1px solid #eee7e1">Componentes</td><td style="border-bottom:1px solid #eee7e1">' . $componentes . '</td></tr>'
         . '<tr><td style="font-weight:700">Archivos adjuntos</td><td>' . $archivos . '</td></tr>'
-        . '</table>'
+        . '</table>' . $notaContratos
         . '<p style="margin:22px 0 0;color:#756a64;font-size:12px;line-height:1.5">Este mensaje fue generado automaticamente por Solicitud de Venta. El expediente original permanece resguardado en SharePoint.</p>'
         . '</td></tr></table></td></tr></table></body></html>';
 }

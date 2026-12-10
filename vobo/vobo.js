@@ -168,6 +168,7 @@
     try {
       const data = await llamarApi({ accion: 'listar' });
       renderBandeja(data.solicitudes || []);
+      renderCorrecciones(Array.isArray(data.correcciones) ? data.correcciones : []);
       mostrarMensaje('');
     } catch (error) {
       mostrarMensaje(error.message || String(error), 'error');
@@ -192,6 +193,23 @@
       `;
       button.addEventListener('click', () => cargarDetalle(item.folio));
       requestsList.appendChild(button);
+    });
+  }
+
+  function renderCorrecciones(items) {
+    const lista = document.getElementById('correccionesList');
+    if (!lista) return;
+    lista.textContent = '';
+    document.getElementById('correccionesCount').textContent = items.length + ' solicitud(es) en corrección — seguimiento, sin autorización.';
+    items.forEach(item => {
+      const card = document.createElement('article');
+      card.className = 'request-card';
+      card.innerHTML = requestCell('Folio',escapeHtml(item.folio||'')) +
+        requestCell('Vendedor',escapeHtml(item.vendedor||'')) +
+        requestCell('Origen',escapeHtml(item.origen||'')) +
+        requestCell('Estado',escapeHtml(item.estatus==='BORRADOR'?'BORRADOR · CORRECCIÓN EN CURSO':item.estatus||'CORRECCION')) +
+        requestCell('Motivo',escapeHtml(item.motivo||'Sin motivo disponible'));
+      lista.appendChild(card);
     });
   }
 
@@ -465,8 +483,20 @@
     try {
       const data = await llamarApi({ accion: 'correccion', folio, motivo });
       document.getElementById('detailStatus').textContent = data.estatus || 'CORRECCION';
-      mostrarMensaje(data.message || `Corrección solicitada para ${folio}.`, 'ok');
-      window.setTimeout(() => window.location.reload(), 900);
+      const n = data.notificacionCorreccion || {};
+      if (n.estado === 'ACEPTADO_POR_GRAPH') {
+        mostrarMensaje((data.message || 'Corrección registrada.') + ' Correo aceptado por Microsoft 365.' + (n.evidencia ? '' : ' No se pudo guardar la evidencia del correo.'), n.evidencia?'ok':'error');
+      } else {
+        mostrarMensaje((data.message || 'Corrección registrada.') + ' No hay confirmación del correo (' + (n.estado || 'SIN_CONFIRMACION') + '). La corrección está guardada; avisa al vendedor desde Mis solicitudes. No repitas el rechazo.', 'error');
+      }
+      ocultarCorreccion();
+      mostrarBandeja();
+      try {
+        const actualizado=await llamarApi({accion:'listar'});
+        renderBandeja(actualizado.solicitudes||[]);
+        renderCorrecciones(actualizado.correcciones||[]);
+      } catch (_) { /* Conservar el resultado de la decisión y permitir actualización manual. */ }
+      bloquearDecision(false);
     } catch (error) {
       mostrarMensaje(error.message || String(error), 'error');
       bloquearDecision(false);
