@@ -143,6 +143,10 @@ function svContratoValores(string $folio,array $p): array {
     $sustituto=$ui?'':$t('field_41');
     $finado=$ui?trim($t('field_89').' '.$t('field_90')):'';
     $desc=implode(' / ',array_filter([svContratoTexto($c,'field_52'),svContratoTexto($c,'field_53'),svContratoTexto($c,'field_54'),svContratoTexto($c,'field_55')],static fn($s)=>$s!==''&&$s!=='NO APLICA'));
+    $base = (int) round($p['monto'] * 100 / 116, 0, PHP_ROUND_HALF_UP);
+    $iva = $p['monto'] - $base;
+    // El importe del interés de la corrida no equivale a la tasa anual ni a la diferencia bruta.
+    // Hasta recibir las sumas exactas, dejar IVA e intereses de crédito pendientes.
     // No convertir folio del portal en número de cliente/contrato ProcaP,
     // no sustituir fecha de firma por fecha de aprobación, no inventar IVA.
     return array_merge([
@@ -155,7 +159,8 @@ function svContratoValores(string $folio,array $p): array {
         'descripcion'=>$desc,'sustituto'=>$sustituto,'nombre_sustituto_firma'=>$sustituto,'finado'=>$finado,
         'propiedad'=>svContratoTexto($c,'Propiedad_Subtipo'),'manzana'=>svContratoTexto($c,'field_58'),
         'seccion'=>svContratoTexto($c,'field_57'),'lote'=>svContratoTexto($c,'field_59'),
-        'intereses'=>svContratoMoneda($p['interes']),'total'=>svContratoMoneda($p['total']),
+        'subtotal'=>svContratoMoneda($base),'iva'=>svContratoMoneda($p['credito']?null:$iva),
+        'intereses'=>svContratoMoneda($p['credito']?null:0),'total'=>svContratoMoneda($p['total']),
         'letra'=>svContratoLetra($p['total']),'nombre_proveedor_firma'=>$proveedor,'nombre_cliente_firma'=>$nombre,
     ],$nac);
 }

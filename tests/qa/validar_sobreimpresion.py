@@ -25,7 +25,8 @@ for name, spec in expected.items():
         assert a[0]==e[0] and a[1]==e[1] and a[2]==e[2:6] and a[3]==e[7] and a[4]==e[8],(name,a,e)
     assert values['solicitud_no']=='SV-2026-999999'
     assert values['total']=='$60,000.00'
-    assert values['subtotal']==values['iva']==values['cliente_no']==''
+    assert values['subtotal']=='$51,724.14' and values['iva']=='$8,275.86' and values['cliente_no']==''
+    if 'intereses' in values: assert values['intereses']=='$0.00'
     assert values['nombre_proveedor_firma']=='Ing. Gabriel Guerra Meyer'
     assert 'MUÑOZ' in values['nombre_cliente_firma']
     text=subprocess.check_output(['pdftotext','-layout',str(pdf),'-'],text=True)

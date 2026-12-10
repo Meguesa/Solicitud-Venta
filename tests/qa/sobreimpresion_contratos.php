@@ -18,7 +18,7 @@ foreach([['SERVICIO','CHURUBUSCO','PREVISION','CH_PREVISION'],['SERVICIO','CHURU
     $a=$r['adjuntos'][0];
     check(str_contains($a['name'],$template)&&$a['size']===strlen($a['contenidoLocal']),'nombre y tamaño '.$template);
     check(count($maps[$template]['campos'])===$counts[$template],'campos '.$template);
-    check(str_contains(implode(' ',$r['avisos']),'subtotal')&&str_contains(implode(' ',$r['avisos']),'iva'),'pendientes fiscales '.$template);
+    check(!str_contains(implode(' ',$r['avisos']),'subtotal')&&!str_contains(implode(' ',$r['avisos']),'iva'),'desglose contado '.$template);
     check(substr_count($a['contenidoLocal'],'/FT /Tx')===$counts[$template]&&substr_count($a['contenidoLocal'],'/MediaBox [0 0 612 1008]')===$maps[$template]['paginas'],'formulario Legal '.$template);
     file_put_contents($dir.'/'.$template.'.pdf',$a['contenidoLocal']);
     $expected[$template]=['pages'=>$maps[$template]['paginas'],'fields'=>$maps[$template]['campos']];
@@ -50,3 +50,7 @@ $endpoint=file_get_contents(__DIR__.'/../../api/solicitud-venta/notificar-expedi
 check(str_contains($endpoint,'svContratoGrupoAprobado($folio, $grupo)')&&str_contains($endpoint,'svContratoPrepararCorreo($folio, $grupo)')&&str_contains($endpoint,"'contratosAvisos'"),'conexión de notificación final');
 check(svContratoApariencia(str_repeat('W',300),20,8,6.3,0,0)===null,'no truncar dato extenso');
 check(svContratoLetra(6000000)==='SESENTA MIL PESOS 00/100 M.N.','importe con letra');
+
+$z=fixture('SERVICIO','CHURUBUSCO','PREVISION',1,1,116000);
+$v=svContratoValores($folio,svContratoPlan($folio,[$z])[0]);
+check($v['subtotal']==='$100,000.00'&&$v['iva']==='$16,000.00'&&$v['intereses']==='$0.00'&&$v['total']==='$116,000.00','IVA incluido 16% contado');
