@@ -213,11 +213,13 @@ function svPdfConstruirFinalFisicoV3(
     $grid->row([['Descripción de la venta',svPdfFisicoValor($controles,'descripcionVenta',$principal,['field_61'])]]);
 
     svPdfV3Section($grid,'Importe y Forma de Pago');
-    $grid->row([['Forma de pago',svPdfFisicoValor($controles,'formaPago',$principal,['field_62'])],['Precio total',svPdfFisicoValor($controles,'precioTotal',$principal,['field_63'],'money')],['Enganche',svPdfFisicoValor($controles,'enganche',$principal,['field_64'],'money')],['Saldo',svPdfFisicoValor($controles,'saldo',$principal,['field_65'],'money')]],[.85,1.05,1,1]);
+    $grid->row([['Forma de pago',svFinanciamientoSinIntereses($principal) ? 'CREDITO SIN INTERESES' : svPdfFisicoValor($controles,'formaPago',$principal,['field_62'])],['Precio total',svPdfFisicoValor($controles,'precioTotal',$principal,['field_63'],'money')],['Enganche',svPdfFisicoValor($controles,'enganche',$principal,['field_64'],'money')],['Saldo',svPdfFisicoValor($controles,'saldo',$principal,['field_65'],'money')]],[.85,1.05,1,1]);
     $grid->row([['Método de pago',svPdfFisicoValor($controles,'metodoPago',$principal,['field_69'])]]);
     $formaPago=strtoupper(svPdfFisicoValor($controles,'formaPago',$principal,['field_62']));
     if($formaPago==='CREDITO'||$formaPago==='CRÉDITO'){
-        $grid->subBand('Financiamiento');
+        $grid->subBand(svFinanciamientoSinIntereses($principal)
+            ? 'Financiamiento - ' . svFinanciamientoModalidad($principal)
+            : 'Financiamiento');
         $grid->row([['Valor total con intereses',svImporteVentaTexto(svImportesVenta($principal)['valorTotalConIntereses'])],['Inicial',svPdfFisicoValor($controles,'enganche',$principal,['field_71','field_64'],'money')],['Saldo',svPdfFisicoValor($controles,'saldo',$principal,['field_72','field_65'],'money')]]);
         $grid->row([['Mensualidades',svPdfFisicoValor($controles,'mensualidades',$principal,['field_66','field_73'])],['Importe mensual',svPdfFisicoValor($controles,'importeMensual',$principal,['field_67','field_74'],'money')],['Día de pago',svPdfFisicoValor($controles,'diaPago',$principal,['field_68'])],['Fecha de inicio',svPdfFisicoValor($controles,'fechaPrimerVencimiento',$principal,['field_75'],'date')]],[.9,1.1,.75,1.25]);
         $grid->row([['Precio de lista',svPdfFisicoValor($controles,'precioLista',$principal,['field_76','Precio_Base_Componente'],'money')],['Bonificación',svPdfFisicoValor($controles,'bonificacion',$principal,['field_77'],'money')],['Monto a financiar',svPdfFisicoValor($controles,'montoFinanciar',$principal,['field_78'],'money')],['Interés (%)',svPdfFisicoValor($controles,'interesFinanciamiento',$principal,['field_79'])]],[1.1,.9,1.2,.75]);

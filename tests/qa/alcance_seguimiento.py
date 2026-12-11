@@ -42,3 +42,10 @@ vobo=subprocess.run(['bash',str(root/'tools/deploy_solicitud_ftps.sh')],cwd=bund
     capture_output=True,text=True,check=True)
 assert [line[5:] for line in vobo.stdout.splitlines() if line.startswith('PLAN ')]==expected_vobo,vobo.stdout
 print('PASS alcance VoBo importes: tres archivos, sin FTP.')
+
+expected_modalidad=["api/solicitud-venta/importes-venta.php","api/solicitud-venta/vobo.php","api/solicitud-venta/pdf-final-layout-v3.php","api/solicitud-venta/notificaciones-flujo.php","api/solicitud-venta/notificar-cobranza.php","api/solicitud-venta/notificar-expediente-final.php","solicitud-venta/vobo/vobo.js","solicitud-venta/vobo/index.php","solicitud-venta/financiamiento-integracion.js"]
+modalidad=subprocess.run(['bash',str(root/'tools/deploy_solicitud_ftps.sh')],cwd=bundle,
+    env={**os.environ,'SOLICITUD_DEPLOY_SCOPE':'modalidad_pago','SOLICITUD_DEPLOY_DRY_RUN':'1'},
+    capture_output=True,text=True,check=True)
+assert [line[5:] for line in modalidad.stdout.splitlines() if line.startswith('PLAN ')]==expected_modalidad,modalidad.stdout
+print('PASS alcance modalidad: nueve archivos, sin FTP.')

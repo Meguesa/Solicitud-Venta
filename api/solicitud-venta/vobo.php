@@ -517,6 +517,7 @@ function voboImportesResumen(array $fields): array
     $i = svImportesVenta($fields);
     return [
         'credito' => $i['credito'],
+        'formaPagoPresentacion' => svFormaPagoPresentacion($fields),
         'precioTotal' => $i['precioVenta'],
         'precioLista' => $i['precioLista'],
         'valorTotalConIntereses' => $i['valorTotalConIntereses'],
@@ -533,6 +534,7 @@ function voboDetalleFinanciamiento(array $fields, array $i): array
         return $v === null || trim((string)$v) === '' ? 'No disponible' : trim((string)$v);
     };
     $valores = [
+        'FINANCIAMIENTO_MODALIDAD' => svFinanciamientoModalidad($fields),
         'FINANCIAMIENTO_VALOR_TOTAL_CON_INTERESES' => svImporteVentaTexto($i['valorTotalConIntereses']),
         'FINANCIAMIENTO_INICIAL' => $dinero($fields['field_71'] ?? $fields['field_64'] ?? null),
         'FINANCIAMIENTO_SALDO' => $dinero($fields['field_72'] ?? $fields['field_65'] ?? null),
@@ -580,6 +582,10 @@ function voboDetalleComun(array $fields, array $labels): array
                 $financiamientoMostrado = true;
             }
             continue; // No mostrar field_70 como total: contiene el precio sin intereses.
+        }
+        if ($financiado && $name === 'field_62') {
+            $detalle[] = ['etiqueta' => 'FORMA_PAGO', 'valor' => svFormaPagoPresentacion($fields)];
+            continue;
         }
         if ($financiado && $name === 'field_63') {
             $detalle[] = ['etiqueta' => 'PRECIO_TOTAL_SIN_INTERESES', 'valor' => svImporteVentaTexto($importes['precioVenta'])];

@@ -53,6 +53,17 @@ jobs:
             done <<< "$cambios"
             if [[ "$permitido" == 1 && -n "$cambios" ]]; then alcance=vobo_importes; fi
           fi
+          if [[ "$GITHUB_EVENT_NAME" == push && "$HEAD_MESSAGE" == *'[modalidad-pago]'* ]] && git cat-file -e "${BEFORE}^{commit}" 2>/dev/null; then
+            cambios="$(git diff --name-only "$BEFORE" "$GITHUB_SHA")"
+            permitido=1
+            while IFS= read -r archivo; do
+              case "$archivo" in
+                api/solicitud-venta/importes-venta.php|api/solicitud-venta/vobo.php|api/solicitud-venta/pdf-final-layout-v3.php|api/solicitud-venta/notificaciones-flujo.php|api/solicitud-venta/notificar-cobranza.php|api/solicitud-venta/notificar-expediente-final.php|vobo/vobo.js|vobo/index.php|src/js/financiamiento-integracion.js|tests/qa/importes_venta.php|tests/qa/simulacion_pdf_correo.php|tests/qa/simulacion_integral.cjs|tools/deploy_solicitud_ftps.sh|tests/qa/alcance_seguimiento.py|.github/workflows/publicar-solicitud-cpanel.yml|.github/workflows/publicar-consentimiento-privacidad.yml) ;;
+                *) permitido=0 ;;
+              esac
+            done <<< "$cambios"
+            if [[ "$permitido" == 1 && -n "$cambios" ]]; then alcance=modalidad_pago; fi
+          fi
           gh workflow run publicar-solicitud-cpanel.yml \
             --repo "${GITHUB_REPOSITORY}" \
             --ref main \

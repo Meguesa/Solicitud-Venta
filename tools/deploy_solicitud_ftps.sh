@@ -9,6 +9,7 @@ case "$DEPLOY_SCOPE" in
   correccion|correction) DEPLOY_SCOPE=correction ;;
   seguimiento_correcciones) DEPLOY_SCOPE=correction_tracking ;;
   vobo_importes) DEPLOY_SCOPE=vobo_importes ;;
+  modalidad_pago) DEPLOY_SCOPE=modalidad_pago ;;
   sesion|session) DEPLOY_SCOPE=session ;;
   completo|full) DEPLOY_SCOPE=full ;;
   *) echo "Alcance invalido: $DEPLOY_SCOPE" >&2; exit 2 ;;
@@ -71,6 +72,18 @@ case "$DEPLOY_SCOPE" in
     add_file solicitud-venta/index.php
     add_file solicitud-venta/inicio/index.php
     add_file solicitud-venta/vobo/index.php
+    ;;
+  modalidad_pago)
+    # Solo presentacion de modalidad y recursos de revision; dependencia primero.
+    add_file api/solicitud-venta/importes-venta.php
+    add_file api/solicitud-venta/vobo.php
+    add_file api/solicitud-venta/pdf-final-layout-v3.php
+    add_file api/solicitud-venta/notificaciones-flujo.php
+    add_file api/solicitud-venta/notificar-cobranza.php
+    add_file api/solicitud-venta/notificar-expediente-final.php
+    add_file solicitud-venta/vobo/vobo.js
+    add_file solicitud-venta/vobo/index.php
+    add_file solicitud-venta/financiamiento-integracion.js
     ;;
   vobo_importes)
     # Actualizacion de lectura financiera, sin tocar la captura ni los contratos.

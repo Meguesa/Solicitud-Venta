@@ -16,3 +16,16 @@ foreach ($cases as $i=>[$fields,$list,$total]) {
     }
     echo 'PASS importes escenario ' . ($i+1) . PHP_EOL;
 }
+
+// La tasa debe estar presente explicitamente; no se infiere de los totales.
+$base = ['field_62'=>'CREDITO','field_63'=>42650,'field_76'=>42650,'field_64'=>2559,'field_82'=>40091.05,'field_66'=>24];
+foreach ([0,'0.00',12,'',null,'N/A',-1] as $tasa) {
+    $f = $base + ['field_79'=>$tasa];
+    $esperado = $tasa === 0 || $tasa === '0.00';
+    if (svFinanciamientoSinIntereses($f) !== $esperado
+        || str_contains(svFormaPagoPresentacion($f),'24 meses sin intereses') !== $esperado
+        || abs(svImportesVenta($f)['valorTotalConIntereses']-42650.05)>0.001) throw new RuntimeException('Modalidad incorrecta');
+}
+if (svFinanciamientoSinIntereses($base) || svFinanciamientoSinIntereses(array_replace($base,['field_62'=>'CONTADO','field_79'=>0]))
+    || svFinanciamientoSinIntereses(array_replace($base,['field_82'=>null,'field_79'=>0]))) throw new RuntimeException('Falso positivo sin intereses');
+echo "PASS modalidad explicita, importes intactos", PHP_EOL;

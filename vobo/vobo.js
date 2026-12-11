@@ -116,6 +116,7 @@
     DIA_PAGO: ['Importe y Forma de Pago', 'Día de pago'],
     METODO_PAGO: ['Importe y Forma de Pago', 'Método de pago'],
 
+    FINANCIAMIENTO_MODALIDAD: ['Información Financiera y de Crédito', 'Modalidad de financiamiento'],
     FINANCIAMIENTO_VALOR_TOTAL_CON_INTERESES: ['Información Financiera y de Crédito', 'Valor total con intereses'],
     FINANCIAMIENTO_INICIAL: ['Información Financiera y de Crédito', 'Inicial'],
     FINANCIAMIENTO_SALDO: ['Información Financiera y de Crédito', 'Saldo'],
@@ -198,7 +199,7 @@
         ${requestCell('Cliente', escapeHtml(item.cliente || ''))}
         ${requestCell('Vendedor', escapeHtml(item.vendedor || ''))}
         ${requestCell('Componentes', String(item.componentes || 1))}
-        <div class="request-cell request-price">${resumenImportes(item).map(([label, value]) => `<span>${escapeHtml(label)}</span><strong>${escapeHtml(value)}</strong>`).join('')}</div>
+        <div class="request-cell request-price">${[...(item.formaPagoPresentacion ? [['Forma de pago', item.formaPagoPresentacion]] : []), ...resumenImportes(item)].map(([label, value]) => `<span>${escapeHtml(label)}</span><strong>${escapeHtml(value)}</strong>`).join('')}</div>
       `;
       button.addEventListener('click', () => cargarDetalle(item.folio));
       requestsList.appendChild(button);
@@ -255,7 +256,7 @@
       ['Vendedor', resumen.vendedor || '—'],
       ['Tipo de venta', resumen.tipoVenta || '—'],
       ['Lugar', resumen.lugar || '—'],
-      ['Forma de pago', resumen.formaPago || '—'],
+      ['Forma de pago', resumen.formaPagoPresentacion || resumen.formaPago || '—'],
       ['Método de pago', resumen.metodoPago || '—'],
       ...resumenImportes(resumen),
       ['Estatus', resumen.estatus || '—']

@@ -57,5 +57,18 @@ foreach(['SERVICIO','LOTE','NICHO'] as $tipo)foreach(['PREVISION','USO INMEDIATO
         });
     }
 }
+// Corrida ficticia con tasa cero: comprobar ambos PDF y los tres correos.
+caso('Modalidad de pago sin intereses en PDF y correo',function()use($folio,$png,$auth,$e){
+    $fields=['Title'=>$folio,'Solicitud_Grupo'=>$folio,'Componente_Numero'=>1,'Componente_Total'=>1,'Es_Principal'=>true,'Tipo_Componente'=>'SERVICIO','field_47'=>'PREVISION','field_48'=>'SERVICIO PREVISION','field_8'=>'CLIENTE QA','field_9'=>'FICTICIO','field_62'=>'CREDITO','field_63'=>42650,'field_64'=>2559,'field_65'=>40091,'field_66'=>24,'field_76'=>42650,'field_79'=>0,'field_82'=>40091.05,'Precio_Base_Componente'=>42650,'Monto_Componente'=>42650];
+    foreach([true,false] as $pre){
+        $r=svPdfConstruirFinalFisicoV3($folio,[['id'=>'1','fields'=>$fields]],[],'Revisor QA',gmdate('c'),$png,null,null,null,$pre,$auth,$e);
+        $tmp=tempnam(sys_get_temp_dir(),'svqa-');file_put_contents($tmp,$r['contenido']);$lines=[];
+        try {exec('pdftotext -layout '.escapeshellarg($tmp).' -',$lines,$rc);check($rc===0,'Extraccion PDF MSI');}finally{unlink($tmp);}
+        $txt=preg_replace('/\s+/u',' ',implode(" ",$lines));
+        check(str_contains(strtolower($txt),'24 meses sin intereses')&&str_contains($txt,'42,650.05'),'PDF MSI y total original');
+    }
+    $data=['folio'=>$folio,'cliente'=>'CLIENTE QA','precio'=>'$42,650.00',...svImportesVentaCorreo($fields)];
+    foreach(['svNotificacionPlantillaComercial','ncbPlantillaCobranza','nefPlantillaFinal'] as $fn)check(str_contains($fn($data),'24 meses sin intereses')&&str_contains($fn($data),'42,650.05'),'Correo MSI '.$fn);
+});
 echo 'RESUMEN_PDF_CORREO '.json_encode(['aprobadas'=>$n,'fallidas'=>count($fallos),'fallos'=>$fallos,'alcance'=>'PDF generado y extraído; HTML de los 3 correos sin envío'],JSON_UNESCAPED_UNICODE).PHP_EOL;
 if($fallos)exit(1);

@@ -24,6 +24,7 @@ on:
           - correccion
           - seguimiento_correcciones
           - vobo_importes
+          - modalidad_pago
           - sesion
           - completo
           - qa_integral
