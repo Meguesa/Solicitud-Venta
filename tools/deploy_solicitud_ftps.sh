@@ -8,6 +8,7 @@ case "$DEPLOY_SCOPE" in
   ayuda) DEPLOY_SCOPE=ayuda ;;
   correccion|correction) DEPLOY_SCOPE=correction ;;
   seguimiento_correcciones) DEPLOY_SCOPE=correction_tracking ;;
+  vobo_importes) DEPLOY_SCOPE=vobo_importes ;;
   sesion|session) DEPLOY_SCOPE=session ;;
   completo|full) DEPLOY_SCOPE=full ;;
   *) echo "Alcance invalido: $DEPLOY_SCOPE" >&2; exit 2 ;;
@@ -69,6 +70,12 @@ case "$DEPLOY_SCOPE" in
     add_tree solicitud-venta/ayuda
     add_file solicitud-venta/index.php
     add_file solicitud-venta/inicio/index.php
+    add_file solicitud-venta/vobo/index.php
+    ;;
+  vobo_importes)
+    # Actualizacion de lectura financiera, sin tocar la captura ni los contratos.
+    add_file api/solicitud-venta/vobo.php
+    add_file solicitud-venta/vobo/vobo.js
     add_file solicitud-venta/vobo/index.php
     ;;
   correction_tracking)

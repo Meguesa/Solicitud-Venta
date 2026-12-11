@@ -35,3 +35,10 @@ assert [line[5:] for line in result.stdout.splitlines() if line.startswith('PLAN
 assert all((bundle/f).is_file() for f in expected)
 assert 'seguimiento_correcciones' in (root/'.github/workflows/publicar-solicitud-cpanel.yml').read_text()
 print('PASS alcance de seguimiento: exactamente veinticuatro archivos, dependencia primero, sin FTP.')
+
+expected_vobo=['api/solicitud-venta/vobo.php','solicitud-venta/vobo/vobo.js','solicitud-venta/vobo/index.php']
+vobo=subprocess.run(['bash',str(root/'tools/deploy_solicitud_ftps.sh')],cwd=bundle,
+    env={**os.environ,'SOLICITUD_DEPLOY_SCOPE':'vobo_importes','SOLICITUD_DEPLOY_DRY_RUN':'1'},
+    capture_output=True,text=True,check=True)
+assert [line[5:] for line in vobo.stdout.splitlines() if line.startswith('PLAN ')]==expected_vobo,vobo.stdout
+print('PASS alcance VoBo importes: tres archivos, sin FTP.')

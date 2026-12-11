@@ -108,6 +108,7 @@
 
     FORMA_PAGO: ['Importe y Forma de Pago', 'Forma de pago'],
     PRECIO_TOTAL: ['Importe y Forma de Pago', 'Precio total'],
+    PRECIO_TOTAL_SIN_INTERESES: ['Importe y Forma de Pago', 'Precio de venta (sin intereses)'],
     ENGANCHE: ['Importe y Forma de Pago', 'Enganche'],
     SALDO: ['Importe y Forma de Pago', 'Saldo'],
     NUMERO_MENSUALIDADES: ['Importe y Forma de Pago', 'Número de mensualidades'],
@@ -115,11 +116,19 @@
     DIA_PAGO: ['Importe y Forma de Pago', 'Día de pago'],
     METODO_PAGO: ['Importe y Forma de Pago', 'Método de pago'],
 
+    FINANCIAMIENTO_VALOR_TOTAL_CON_INTERESES: ['Información Financiera y de Crédito', 'Valor total con intereses'],
+    FINANCIAMIENTO_INICIAL: ['Información Financiera y de Crédito', 'Inicial'],
+    FINANCIAMIENTO_SALDO: ['Información Financiera y de Crédito', 'Saldo'],
+    FINANCIAMIENTO_MENSUALIDADES: ['Información Financiera y de Crédito', 'Mensualidades'],
+    FINANCIAMIENTO_IMPORTE_MENSUAL: ['Información Financiera y de Crédito', 'Importe mensual'],
+    FINANCIAMIENTO_FECHA_INICIO: ['Información Financiera y de Crédito', 'Fecha de inicio'],
+    FINANCIAMIENTO_PERIODO_PAGOS: ['Información Financiera y de Crédito', 'Periodo de pagos'],
+    FINANCIAMIENTO_PAGOS_ANUALES: ['Información Financiera y de Crédito', 'Pagos anuales'],
     FINANCIAMIENTO_PRECIO_LISTA: ['Información Financiera y de Crédito', 'Precio de lista'],
     FINANCIAMIENTO_BONIFICACION: ['Información Financiera y de Crédito', 'Bonificación'],
     FINANCIAMIENTO_MONTO_FINANCIAR: ['Información Financiera y de Crédito', 'Monto a financiar'],
-    FINANCIAMIENTO_INTERES: ['Información Financiera y de Crédito', 'Interés'],
-    FINANCIAMIENTO_TOTAL_PAGAR: ['Información Financiera y de Crédito', 'Total a pagar'],
+    FINANCIAMIENTO_INTERES: ['Información Financiera y de Crédito', 'Interés (%)'],
+    FINANCIAMIENTO_TOTAL_PAGAR: ['Información Financiera y de Crédito', 'Pagos financiados (sin enganche)'],
     FINANCIAMIENTO_CONFORMIDAD: ['Información Financiera y de Crédito', 'Conformidad del financiamiento'],
 
     OBSERVACIONES_SOLICITUD: ['Observaciones', 'Observaciones de la solicitud'],
@@ -189,7 +198,7 @@
         ${requestCell('Cliente', escapeHtml(item.cliente || ''))}
         ${requestCell('Vendedor', escapeHtml(item.vendedor || ''))}
         ${requestCell('Componentes', String(item.componentes || 1))}
-        <div class="request-cell request-price"><span>Precio total</span><strong>${moneda(item.precioTotal)}</strong></div>
+        <div class="request-cell request-price">${resumenImportes(item).map(([label, value]) => `<span>${escapeHtml(label)}</span><strong>${escapeHtml(value)}</strong>`).join('')}</div>
       `;
       button.addEventListener('click', () => cargarDetalle(item.folio));
       requestsList.appendChild(button);
@@ -248,7 +257,7 @@
       ['Lugar', resumen.lugar || '—'],
       ['Forma de pago', resumen.formaPago || '—'],
       ['Método de pago', resumen.metodoPago || '—'],
-      ['Precio total', moneda(resumen.precioTotal)],
+      ...resumenImportes(resumen),
       ['Estatus', resumen.estatus || '—']
     ].forEach(([label, value]) => summaryGrid.appendChild(summaryItem(label, value)));
 
@@ -585,6 +594,20 @@
   function mostrarMensaje(text, type = '') {
     message.textContent = text || '';
     message.className = `message ${type}`.trim();
+  }
+
+  function monedaImporte(value) {
+    if (value === null || value === undefined || value === '' || !Number.isFinite(Number(value))) return 'No disponible';
+    return moneda(value);
+  }
+
+  function resumenImportes(item) {
+    const credito = item.credito === true || normalizarClave(item.formaPago) === 'CREDITO';
+    if (!credito) return [['Precio total', monedaImporte(item.precioTotal)]];
+    const campos = [['Precio de lista', monedaImporte(item.precioLista)]];
+    if (item.precioTotal !== item.precioLista) campos.push(['Precio de venta (sin intereses)', monedaImporte(item.precioTotal)]);
+    campos.push(['Valor total con intereses', monedaImporte(item.valorTotalConIntereses)]);
+    return campos;
   }
 
   function moneda(value) {

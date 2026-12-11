@@ -118,6 +118,67 @@ async function main(){
  server.stderr.on('data',x=>{phpLogs=(phpLogs+x).slice(-18000)});
  for(let i=0;i<50;i++){try{await fetch(base+'/firma-qa/index.html');break}catch{await wait(100)}}
  browser=await chromium.launch({headless:true});
+ // Regresion VoBo: la lectura usa los mismos importes que el PDF, sin editar expedientes.
+ await runCase('VoBo Comercial y Cobranza: precio de lista y total real con intereses',async()=>{
+   for(const etapa of ['comercial','cobranza']){
+     for(const escenario of ['credito','anual','incompleto','contado','sin-enganche']){
+       fixture('SERVICIO','PREVISION',escenario==='contado'?'CONTADO':'CREDITO');
+       const s=read(),f=s.items['73'].fields;
+       f.field_1=etapa==='comercial'?'PENDIENTE VOBO':'PENDIENTE COBRANZA';
+       if(escenario!=='contado') Object.assign(f,{field_70:100000,field_77:0,field_79:12,field_80:'MENSUAL'});
+       if(escenario==='anual')Object.assign(f,{field_76:105000,field_77:5000,field_81:2,field_82:101234.57});
+       if(escenario==='incompleto')delete f.field_82;
+       if(escenario==='sin-enganche')Object.assign(f,{field_64:0,field_82:116000});
+       save(s);
+       const antes=read(), endpoint='vobo.php?etapa='+etapa;
+       const lista=await ok(endpoint,{accion:'listar'},etapa), detalle=await ok(endpoint,{accion:'detalle',folio},etapa);
+       const esperado={credito:116000,anual:121234.57,incompleto:null,contado:100000,'sin-enganche':116000}[escenario];
+       const listaPrecio=escenario==='anual'?105000:escenario==='contado'?null:100000;
+       const fila=lista.solicitudes.find(x=>x.folio===folio);
+       assert(fila,'La solicitud de prueba debe aparecer en la bandeja');
+       for(const x of [fila,detalle.resumen]){
+         assert.equal(x.precioTotal,100000);assert.equal(x.precioLista,listaPrecio);assert.equal(x.valorTotalConIntereses,esperado);
+       }
+       const campos=Object.fromEntries(detalle.detalle.map(x=>[x.etiqueta,x.valor]));
+       if(escenario!=='contado'){
+         assert.equal(campos.FINANCIAMIENTO_VALOR_TOTAL_CON_INTERESES,esperado===null?'No disponible':new Intl.NumberFormat('en-US',{style:'currency',currency:'USD'}).format(esperado));
+         assert(!Object.hasOwn(campos,'field_70'));
+         assert.equal(campos.FINANCIAMIENTO_PRECIO_LISTA,listaPrecio===105000?'$105,000.00':'$100,000.00');
+         assert.equal(campos.FINANCIAMIENTO_BONIFICACION,escenario==='anual'?'$5,000.00':'$0.00');
+       }else{assert(!Object.hasOwn(campos,'FINANCIAMIENTO_VALOR_TOTAL_CON_INTERESES'));}
+       assert.deepEqual(read(),antes,'Las consultas de VoBo no deben modificar los expedientes');
+       // DOM del script de produccion con respuestas de la API ficticia, sin red externa.
+       if(escenario==='credito'||escenario==='incompleto'||escenario==='contado'){
+         const ctx=await browser.newContext();
+         await ctx.route('**/*',async route=>{
+           const req=route.request(),url=req.url();
+           if(url===base+'/vobo-fixture')return route.fulfill({contentType:'text/html',body:'<!doctype html><html><body>'+['listPanel','detailPanel','requestsList','emptyState','message','listCount','detailFolio','detailClient','detailStatus','summaryGrid','componentsList','documentsList','detailFields'].map(id=>'<div id="'+id+'"></div>').join('')+'<script>window.SOLICITUD_VOBO_ETAPA='+JSON.stringify(etapa)+'</script></body></html>'});
+           if(url===base+'/api/solicitud-venta/vobo.php'){
+             const accion=req.postDataJSON().accion;
+             return route.fulfill({contentType:'application/json',body:JSON.stringify(accion==='listar'?lista:detalle)});
+           }
+           return route.abort();
+         });
+         const page=await ctx.newPage();
+         await page.goto(base+'/vobo-fixture');await page.addScriptTag({path:'vobo/vobo.js'});
+         const card=page.locator('#requestsList button').first();
+         await card.waitFor({state:'visible'});await card.click();
+         await page.waitForFunction(f=>document.getElementById('detailFolio').textContent===f,folio);
+         const summary=await page.locator('#summaryGrid').innerText();
+         const bandeja=await card.textContent();
+         if(escenario==='contado'){
+           assert(summary.includes('Precio total'));assert(!summary.includes('Valor total con intereses'));
+         }else{
+           for(const t of [summary,bandeja]){assert(t.includes('Precio de lista'));assert(t.includes('Valor total con intereses'));assert(t.includes(esperado===null?'No disponible':'116,000.00'));}
+           const total=page.locator('#detailFields .detail-field').filter({has:page.getByText('Valor total con intereses',{exact:true})});
+           assert.equal(await total.count(),1);
+           assert.equal(await total.locator('strong').innerText(),esperado===null?'No disponible':'$116,000.00');
+         }
+         await ctx.close();
+       }
+     }
+   }
+ });
  // Render real de la página de captura con sesión ficticia, sin llamadas externas.
  await runCase('Formulario real y corrida mensual/anual en DOM',async()=>{
  const ctx=await browser.newContext({viewport:{width:1280,height:900}});

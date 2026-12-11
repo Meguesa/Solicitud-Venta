@@ -26,16 +26,35 @@ jobs:
   dispatch:
     # La biblioteca tiene un despliegue acotado; no duplicar ejecuciones.
     if: github.event_name != 'push' || !contains(github.event.head_commit.message, '[publicar-ayuda]')
-    name: Lanzar despliegue completo de Solicitud
+    name: Lanzar despliegue de Solicitud
     runs-on: ubuntu-latest
     steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
       - name: Disparar workflow canonico
         env:
           GH_TOKEN: ${{ github.token }}
+          BEFORE: ${{ github.event.before }}
+          HEAD_MESSAGE: ${{ github.event.head_commit.message }}
         run: |
           set -euo pipefail
+          alcance=completo
+          # El alcance acotado requiere marcador y diff comprobado; cualquier otro
+          # cambio funcional conserva la publicacion completa por defecto.
+          if [[ "$GITHUB_EVENT_NAME" == push && "$HEAD_MESSAGE" == *'[vobo-importes]'* ]] && git cat-file -e "${BEFORE}^{commit}" 2>/dev/null; then
+            cambios="$(git diff --name-only "$BEFORE" "$GITHUB_SHA")"
+            permitido=1
+            while IFS= read -r archivo; do
+              case "$archivo" in
+                api/solicitud-venta/vobo.php|vobo/vobo.js|vobo/index.php|tools/deploy_solicitud_ftps.sh|.github/workflows/publicar-solicitud-cpanel.yml|.github/workflows/publicar-consentimiento-privacidad.yml|tests/qa/simulacion_integral.cjs|tests/qa/alcance_seguimiento.py) ;;
+                *) permitido=0 ;;
+              esac
+            done <<< "$cambios"
+            if [[ "$permitido" == 1 && -n "$cambios" ]]; then alcance=vobo_importes; fi
+          fi
           gh workflow run publicar-solicitud-cpanel.yml \
             --repo "${GITHUB_REPOSITORY}" \
             --ref main \
-            -f alcance=completo
-          echo "Despliegue completo de Solicitud de Venta solicitado."
+            -f alcance="$alcance"
+          echo "Despliegue de Solicitud solicitado: $alcance."

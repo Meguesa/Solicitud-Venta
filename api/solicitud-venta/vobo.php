@@ -10,6 +10,7 @@ require_once rtrim((string) ($_SERVER['DOCUMENT_ROOT'] ?? ''), '/') . '/api/soli
 require_once __DIR__ . '/_common.php';
 require_once __DIR__ . '/notificaciones-flujo.php';
 require_once __DIR__ . '/correcciones-seguimiento.php';
+require_once __DIR__ . '/importes-venta.php';
 
 function voboError(int $status, string $code, string $message): void
 {
@@ -83,7 +84,7 @@ if ($accion === 'listar') {
             'vendedorCorreo' => trim((string) ($fields['Vendedor_Correo'] ?? '')),
             'tipoVenta' => trim((string) ($fields['field_48'] ?? '')),
             'componentes' => max(1, (int) ($fields['Componente_Total'] ?? 1)),
-            'precioTotal' => voboNumero($fields['field_63'] ?? 0),
+            ...voboImportesResumen($fields),
             'lugar' => trim((string) ($fields['field_3'] ?? '')),
             'estatus' => $estatus,
         ];
@@ -302,7 +303,7 @@ echo json_encode([
         'vendedor' => trim((string) ($principalFields['Vendedor_Nombre'] ?? '')),
         'vendedorCorreo' => trim((string) ($principalFields['Vendedor_Correo'] ?? '')),
         'tipoVenta' => trim((string) ($principalFields['field_48'] ?? '')),
-        'precioTotal' => voboNumero($principalFields['field_63'] ?? 0),
+        ...voboImportesResumen($principalFields),
         'formaPago' => trim((string) ($principalFields['field_62'] ?? '')),
         'metodoPago' => trim((string) ($principalFields['field_69'] ?? '')),
         'lugar' => trim((string) ($principalFields['field_3'] ?? '')),
@@ -510,6 +511,47 @@ function voboActualizarCampos(string $token, string $siteId, string $listId, str
     );
 }
 
+/** Importes de lectura: misma fuente que el PDF y el correo; no escribe en SharePoint. */
+function voboImportesResumen(array $fields): array
+{
+    $i = svImportesVenta($fields);
+    return [
+        'credito' => $i['credito'],
+        'precioTotal' => $i['precioVenta'],
+        'precioLista' => $i['precioLista'],
+        'valorTotalConIntereses' => $i['valorTotalConIntereses'],
+    ];
+}
+
+/** @return array<int,array{etiqueta:string,valor:string}> */
+function voboDetalleFinanciamiento(array $fields, array $i): array
+{
+    $dinero = static function ($v): string {
+        return svImporteVentaTexto(is_numeric($v) && is_finite((float)$v) && (float)$v >= 0 ? (float)$v : null);
+    };
+    $texto = static function ($v): string {
+        return $v === null || trim((string)$v) === '' ? 'No disponible' : trim((string)$v);
+    };
+    $valores = [
+        'FINANCIAMIENTO_VALOR_TOTAL_CON_INTERESES' => svImporteVentaTexto($i['valorTotalConIntereses']),
+        'FINANCIAMIENTO_INICIAL' => $dinero($fields['field_71'] ?? $fields['field_64'] ?? null),
+        'FINANCIAMIENTO_SALDO' => $dinero($fields['field_72'] ?? $fields['field_65'] ?? null),
+        'FINANCIAMIENTO_MENSUALIDADES' => $texto($fields['field_66'] ?? $fields['field_73'] ?? null),
+        'FINANCIAMIENTO_IMPORTE_MENSUAL' => $dinero($fields['field_67'] ?? $fields['field_74'] ?? null),
+        'FINANCIAMIENTO_FECHA_INICIO' => $texto($fields['field_75'] ?? null),
+        'FINANCIAMIENTO_PRECIO_LISTA' => svImporteVentaTexto($i['precioLista']),
+        'FINANCIAMIENTO_BONIFICACION' => $dinero($fields['field_77'] ?? null),
+        'FINANCIAMIENTO_MONTO_FINANCIAR' => $dinero($fields['field_78'] ?? null),
+        'FINANCIAMIENTO_INTERES' => $texto($fields['field_79'] ?? null),
+        'FINANCIAMIENTO_PERIODO_PAGOS' => $texto($fields['field_80'] ?? null),
+        'FINANCIAMIENTO_PAGOS_ANUALES' => $texto($fields['field_81'] ?? null),
+        'FINANCIAMIENTO_TOTAL_PAGAR' => $dinero($fields['field_82'] ?? null),
+    ];
+    $detalle = [];
+    foreach ($valores as $etiqueta => $valor) $detalle[] = ['etiqueta' => $etiqueta, 'valor' => $valor];
+    return $detalle;
+}
+
 /** @return array<int,array{etiqueta:string,valor:string}> */
 function voboDetalleComun(array $fields, array $labels): array
 {
@@ -527,7 +569,22 @@ function voboDetalleComun(array $fields, array $labels): array
     ], true);
 
     $detalle = [];
+    $importes = svImportesVenta($fields);
+    $financiado = $importes['credito'];
+    $camposFinancieros = array_fill_keys(array_map(static fn(int $n): string => 'field_' . $n, range(70, 82)), true);
+    $financiamientoMostrado = false;
     foreach ($fields as $name => $value) {
+        if ($financiado && isset($camposFinancieros[$name])) {
+            if (!$financiamientoMostrado) {
+                array_push($detalle, ...voboDetalleFinanciamiento($fields, $importes));
+                $financiamientoMostrado = true;
+            }
+            continue; // No mostrar field_70 como total: contiene el precio sin intereses.
+        }
+        if ($financiado && $name === 'field_63') {
+            $detalle[] = ['etiqueta' => 'PRECIO_TOTAL_SIN_INTERESES', 'valor' => svImporteVentaTexto($importes['precioVenta'])];
+            continue;
+        }
         if (!is_string($name) || isset($excluir[$name])) continue;
         if (str_starts_with($name, '@') || str_starts_with($name, '_') || str_starts_with($name, 'ContentType')) continue;
         if (str_starts_with($name, 'ProcaP_')) continue;
@@ -539,6 +596,7 @@ function voboDetalleComun(array $fields, array $labels): array
         if ($etiqueta === '') continue;
         $detalle[] = ['etiqueta' => $etiqueta, 'valor' => $texto];
     }
+    if ($financiado && !$financiamientoMostrado) array_push($detalle, ...voboDetalleFinanciamiento($fields, $importes));
     return $detalle;
 }
 

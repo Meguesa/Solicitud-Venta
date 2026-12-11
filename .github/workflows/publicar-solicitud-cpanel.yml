@@ -23,6 +23,7 @@ on:
           - interfaz
           - correccion
           - seguimiento_correcciones
+          - vobo_importes
           - sesion
           - completo
           - qa_integral

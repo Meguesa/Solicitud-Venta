@@ -23,6 +23,7 @@ if (!in_array($etapa, ['comercial', 'cobranza'], true)) {
 if ($etapa === 'cobranza') svSolicitudRequireCobranzaVobo();
 else svSolicitudRequireVobo();
 
+header('Cache-Control: no-store, max-age=0');
 $user = svSolicitudUsuario();
 if (session_status() !== PHP_SESSION_ACTIVE) {
     http_response_code(401);
@@ -156,7 +157,7 @@ $approveLabel = $isCobranza ? 'Aprobar Cobranza' : 'Aprobar Vo.Bo. Comercial';
       };
     })();
   </script>
-  <script src="./vobo.js?v=20261210-correcciones-1"></script>
+  <script src="./vobo.js?v=20261211-importes-1"></script>
   <script src="./vobo-expediente.js?v=20260903-expediente-1"></script>
 </body>
 </html>
