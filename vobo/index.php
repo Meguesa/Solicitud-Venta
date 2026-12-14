@@ -128,6 +128,14 @@ $approveLabel = $isCobranza ? 'Aprobar Cobranza' : 'Aprobar Vo.Bo. Comercial';
         <button type="button" id="sgMas" class="secondary-button" hidden>Mostrar más</button>
       </details>
       <?php endif; ?>
+      <details class="detail-block" id="historialConsulta">
+        <summary><strong>Historial de correcciones por folio</strong></summary>
+        <p class="muted">Consulta de evidencia, incluso si la solicitud ya se aprobó. No cambia el estado.</p>
+        <label for="historialFolio">Folio de solicitud</label>
+        <input id="historialFolio" type="search" placeholder="SV-2026-000001" maxlength="32">
+        <button id="historialBuscar" class="secondary-button" type="button">Consultar historial</button>
+        <div id="historialResultado" aria-live="polite"></div>
+      </details>
       <section class="detail-block" aria-label="Seguimiento de correcciones"><h3>Solicitudes en corrección</h3><p id="correccionesCount" class="muted">Consultando seguimiento...</p><div id="correccionesList" class="requests-list"></div></section>
     </section>
 
@@ -139,6 +147,7 @@ $approveLabel = $isCobranza ? 'Aprobar Cobranza' : 'Aprobar Vo.Bo. Comercial';
       <div id="summaryGrid" class="summary-grid"></div>
       <section class="detail-block"><h3>Componentes de la venta</h3><div id="componentsList" class="components-list"></div></section>
       <section class="detail-block"><h3>Documentación y firmas</h3><div id="documentsList" class="documents-grid"></div></section>
+      <section class="detail-block"><h3>Historial de correcciones</h3><p class="muted">Versiones anteriores resguardadas y diferencias contra la versión actual.</p><button id="historialDetalleBtn" type="button" class="secondary-button">Ver versiones anteriores</button><div id="historialDetalleResultado" aria-live="polite"></div></section>
       <section class="detail-block"><h3>Información capturada</h3><p class="muted">Se muestran únicamente los campos capturados en la solicitud, con los mismos nombres utilizados por el vendedor.</p><div id="detailFields" class="detail-grid"></div></section>
 
       <?php if (!$isCobranza): ?>
@@ -176,7 +185,7 @@ $approveLabel = $isCobranza ? 'Aprobar Cobranza' : 'Aprobar Vo.Bo. Comercial';
       };
     })();
   </script>
-  <script src="./vobo.js?v=20261214-seguimiento-qa-1"></script>
+  <script src="./vobo.js?v=20261214-historial-qa-2"></script>
   <script src="./vobo-expediente.js?v=20260903-expediente-1"></script>
 </body>
 </html>

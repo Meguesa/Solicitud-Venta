@@ -40,11 +40,12 @@ function svCurlJson(string $url,string $method,array $headers,?string $body=null
         }
         return $item;
     };
-    if ($path==='/v1.0/sites/site-fixture/drives' && $method==='GET') return ['value'=>[['id'=>'drive-fixture','name'=>'Expedientes_Ventas']]];
+    if ($path==='/v1.0/sites/site-fixture/drives' && $method==='GET') return ['value'=>[['id'=>'drive-fixture','name'=>'Expedientes_Ventas'],['id'=>'drive-history','name'=>'Historial_Correcciones_Ventas']]];
     if ($path==='/v1.0/sites/site-fixture/lists/list-fixture/columns' && $method==='GET') {
         $names=['Title','field_1','field_102','field_103','VoBo_Estatus','VoBo_Por','VoBo_Fecha','VoBo_Motivo_Correccion','Cobranza_Estatus','Cobranza_Por','Cobranza_Fecha','Cobranza_Motivo_Correccion','Documento_ID_Titular','Documento_ID_Sustituto','Documento_Comprobante_Domicilio','Documento_Comprobante_Pago'];
         return ['value'=>array_map(static fn($name)=>['name'=>$name,'displayName'=>$name,'readOnly'=>false],$names)];
     }
+    if(str_starts_with($path,'/v1.0/drives/drive-history/'))return qaHistGraph($path,$method,$body,$s);
     $base='/v1.0/sites/site-fixture/lists/list-fixture/items';
     if ($path===$base && $method==='GET') return ['value'=>array_values(array_map(static fn($item)=>$select($item+['eTag'=>'fixture-revision-'.$item['id']]),$s['items']))];
     if (preg_match('~^'.preg_quote($base,'~').'/([0-9]+)(/fields)?$~',$path,$m)) {
@@ -52,6 +53,8 @@ function svCurlJson(string $url,string $method,array $headers,?string $body=null
         if ($method==='GET') return $select($s['items'][$id]+['eTag'=>'fixture-revision-'.$id]);
         if ($method==='PATCH' && ($m[2]??'')==='/fields') {
             $patch=json_decode((string)$body,true,512,JSON_THROW_ON_ERROR);
+            foreach($headers as $h)if(str_starts_with($h,'If-Match: ')&&substr($h,10)!==($s['items'][$id]['eTag']??'fixture-revision-'.$id))throw new RuntimeException('HTTP 412');
+            $s['items'][$id]['eTag']='fixture-revision-'.$id.'-'.bin2hex(random_bytes(4));
             $s['items'][$id]['fields']=array_replace($s['items'][$id]['fields'],$patch);
             fixtureWrite($s); return $s['items'][$id]['fields'];
         }
@@ -59,7 +62,7 @@ function svCurlJson(string $url,string $method,array $headers,?string $body=null
     if (preg_match('~^/v1\.0/drives/drive-fixture/root:/(SV-[0-9]+-[0-9]+)$~',$path) && $method==='GET') return ['id'=>'folder-fixture'];
     if ($path==='/v1.0/drives/drive-fixture/root/children' && $method==='POST') return ['id'=>'folder-fixture'];
     if (preg_match('~^/v1\.0/drives/drive-fixture/root:/(SV-[0-9]+-[0-9]+):/children$~',$path,$m) && $method==='GET') {
-        $files=[]; foreach(($s['files'][$m[1]]??[]) as $name=>$b64) $files[]=['id'=>$m[1].'--'.$name,'name'=>$name,'size'=>strlen(base64_decode($b64)),'file'=>new stdClass()];
+        $files=[]; foreach(($s['files'][$m[1]]??[]) as $name=>$b64) $files[]=['id'=>$m[1].'--'.$name,'name'=>$name,'size'=>strlen(base64_decode($b64)),'eTag'=>hash('sha256',$b64),'file'=>[]];
         return ['value'=>$files];
     }
     if (preg_match('~^/v1\.0/drives/drive-fixture/root:/(SV-[0-9]+-[0-9]+)/([A-Za-z0-9_.-]+):/content$~',$path,$m)) {
@@ -91,4 +94,47 @@ function qaArchivosCurlRaw(string $url,string $method,array $headers,?string $bo
     }
     $response=svCurlJson($url,$method,$headers,$body);
     return [$method==='POST'?201:200,json_encode($response,JSON_THROW_ON_ERROR|JSON_UNESCAPED_UNICODE)];
+}
+
+
+function qaHistGraph(string $path,string $method,?string $body,array $s): array {
+    if(!empty($s['historyFail']))throw new RuntimeException('HTTP 503');
+    $history=$s['history']??[];
+    $prefix='/v1.0/drives/drive-history';
+    if($path===$prefix.'/root/children'||preg_match('~^'.preg_quote($prefix,'~').'/items/(.+)/children$~',$path,$match)){
+        if($method!=='POST')throw new RuntimeException('Invalid fixture method');
+        $value=json_decode((string)$body,true,512,JSON_THROW_ON_ERROR);
+        $parent=$match[1]??'root';$name=$value['name'];$key=$parent==='root'?$name:$parent.'/'.$name;
+        if(isset($history[$key]))throw new RuntimeException('HTTP 409');
+        $history[$key]=['id'=>$key,'name'=>$name,'folder'=>[]];
+        $s['history']=$history;fixtureWrite($s);return $history[$key];
+    }
+    if(preg_match('~^'.preg_quote($prefix,'~').'/root:/(.+):(/content|/children)?$~',$path,$match)){
+        $key=$match[1];$suffix=$match[2]??'';
+        if($suffix==='/children'&&$method==='GET'){
+            if(!isset($history[$key]))throw new RuntimeException('HTTP 404');
+            $children=[];foreach($history as $k=>$r)if(dirname($k)===$key)$children[]=$r;
+            return ['value'=>$children];
+        }
+        if($suffix==='/content'&&$method==='PUT'){
+            if(isset($history[$key]))throw new RuntimeException('HTTP 409');
+            $history[$key]=['id'=>$key,'name'=>basename($key),'size'=>strlen((string)$body),'file'=>[],
+                'parentReference'=>['id'=>dirname($key),'driveId'=>'drive-history'],'bytes'=>base64_encode((string)$body)];
+            $s['history']=$history;fixtureWrite($s);return $history[$key];
+        }
+        if(!isset($history[$key]))throw new RuntimeException('HTTP 404');
+        if($suffix==='/content'&&$method==='GET')return json_decode(base64_decode($history[$key]['bytes']),true,512,JSON_THROW_ON_ERROR);
+        if($suffix===''&&$method==='GET')return $history[$key];
+    }
+    throw new RuntimeException('Graph history fixture sin respuesta: '.$method.' '.$path);
+}
+function qaHistBytes(string $token,string $drive,string $id,int $max): string {
+    $s=fixtureRead();
+    if($drive==='drive-fixture'){
+        [$folio,$name]=explode('--',$id,2);$b64=$s['files'][$folio][$name]??null;
+    }elseif($drive==='drive-history')$b64=$s['history'][$id]['bytes']??null;
+    else throw new RuntimeException('External drive denied');
+    if(!is_string($b64))throw new RuntimeException('HTTP 404');
+    $bytes=base64_decode($b64,true);if($bytes===false||strlen($bytes)>$max)throw new RuntimeException('Size limit');
+    return $bytes;
 }

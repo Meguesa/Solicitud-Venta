@@ -98,6 +98,9 @@ async function main(){
  fs.cpSync('_deploy_qa',doc,{recursive:true});
  // Solo modificar una copia temporal, fuera del directorio publicable.
  fs.copyFileSync('tests/qa/graph_simulado.php',path.join(api,'_common.php'));
+ const hist=path.join(api,'historial-correcciones.php');let histCode=fs.readFileSync(hist,'utf8');
+ const histSig='function svHistBytes(string $token,string $drive,string $id,int $max): string {';
+ assert(histCode.includes(histSig));histCode=histCode.replace(histSig,histSig+' return qaHistBytes($token,$drive,$id,$max);');fs.writeFileSync(hist,histCode);
  fs.copyFileSync('tests/qa/notificaciones_correccion_simuladas.php',path.join(api,'notificaciones-flujo.php'));
  const pl=path.join(api,'pdf-final-lib.php');let pdf=fs.readFileSync(pl,'utf8');
  pdf=pdf.replace(/function svPdfCurlRaw\(string \$url, array \$headers\): array\s*\{/, 'function svPdfCurlRaw(string $url, array $headers): array { return qaPdfCurlRaw($url, $headers);');
@@ -531,6 +534,33 @@ async function main(){
    await no('vobo.php?etapa=comercial',{accion:'aprobar',folio},'INVALID_STATUS','comercial');
  });
 
+ await runCase('Historial: dos devoluciones, documentos originales, permisos, fallo de almacenamiento',async()=>{
+   fixture('SERVICIO','PREVISION','CREDITO',{multi:true});
+   let s=read();for(const item of Object.values(s.items))item.fields.field_1='PENDIENTE VOBO';
+   s.files[folio]={'COMPROBANTE_PAGO_QA.pdf':Buffer.from('comprobante ORIGINAL').toString('base64'),'_FIRMA_REMOTA.json':Buffer.from('{"token":"no archivar"}').toString('base64')};save(s);
+   const antes=read();s.historyFail=true;save(s);
+   await no('vobo.php?etapa=comercial',{accion:'correccion',folio,motivo:'Comprobante original inválido'},'HISTORY_SAVE_FAILED','comercial');checkState('PENDIENTE VOBO');
+   s=read();delete s.historyFail;save(s);
+   const primera=await ok('vobo.php?etapa=comercial',{accion:'correccion',folio,motivo:'Comprobante original inválido'},'comercial');
+   assert.equal(primera.historialConfirmado,true);checkState('CORRECCION');
+   s=read();for(const item of Object.values(s.items)){item.fields.field_1='PENDIENTE COBRANZA';item.fields.field_64=30000;}
+   s.files[folio]['COMPROBANTE_PAGO_QA.pdf']=Buffer.from('comprobante CORREGIDO').toString('base64');save(s);
+   const segunda=await ok('vobo.php?etapa=cobranza',{accion:'correccion',folio,motivo:'Revisar segundo comprobante'},'cobranza');
+   assert.equal(segunda.historialConfirmado,true);assert.notEqual(primera.historialRevision,segunda.historialRevision);
+   s=read();for(const item of Object.values(s.items))item.fields.field_1='APROBADA';save(s);
+   const h=await ok('vobo.php?etapa=cobranza',{accion:'historial',folio},'cobranza');
+   assert.equal(h.historial.length,2);assert(h.historial.every(x=>x.confirmada&&x.documentos.length===1));
+   const v1=h.historial.find(x=>x.revision===primera.historialRevision);
+   assert.equal(v1.componentes.length,2);
+   assert(v1.componentes[0].campos.some(x=>x.campo==='field_64'&&x.antes===20000&&x.actual===30000&&x.cambio));
+   const href=base+'/api/solicitud-venta-qa/historial-archivo.php?folio='+folio+'&revision='+primera.historialRevision+'&numero=1';
+   const response=await fetch(href,{headers:{'X-QA-Actor':'cobranza'}});assert.equal(response.status,200);assert.equal(await response.text(),'comprobante ORIGINAL');
+   assert.equal((await fetch(href,{headers:{'X-QA-Actor':'vendedor'}})).status,403);
+   assert.equal((await fetch(href.replace(folio,'SV-2026-999999'),{headers:{'X-QA-Actor':'cobranza'}})).status,404);
+   await no('vobo.php?etapa=cobranza',{accion:'historial',folio},'COBRANZA_FORBIDDEN','vendedor');
+   const actual=read();assert.equal(actual.files[folio]['COMPROBANTE_PAGO_QA.pdf'],Buffer.from('comprobante CORREGIDO').toString('base64'));
+   assert.equal(actual.items['73'].fields.field_1,'APROBADA');
+ });
  await runCase('Reapertura completa de Cobranza, no destruir datos y archivos',async()=>{
    fixture('SERVICIO','PREVISION','CREDITO');
    const s=read(),f=s.items['73'].fields;

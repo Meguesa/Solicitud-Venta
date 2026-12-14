@@ -19,3 +19,7 @@ En revision, mostrar cronologia y boton Ver version anterior; comparar campos de
 3. Probar rechazo de acceso de vendedor y usuario sin sesion, acceso cruzado de folio y path traversal.
 4. Simular falla de resguardo, doble clic concurrente, expediente de varios componentes, corrida ausente, y limites de archivos.
 5. Probar con datos ficticios en QA; no publicar en main hasta aprobar seguridad y operacion.
+
+
+## Implementación en rama QA
+Se agrega resguardo previo de campos por componente, copias de archivos visibles (no JSON internos de sesión), SHA-256 verificado, manifiesto y marcador de devolución confirmada; consulta de solo lectura, comparación y descarga autorizada. Si no se confirma el resguardo, no se inicia el cambio de estado. Los límites iniciales son 50 documentos, 12 MiB por archivo y 64 MiB por devolución. El archivo preliminar se conserva si existe; si no, se indica que no se resguardó un PDF original. La biblioteca se resuelve dentro del sitio configurado: QA debe contar con biblioteca propia; nunca reutilizar producción. No se certifica retención regulatoria, inmutabilidad ante administradores ni acceso real de QA hasta hacer las pruebas. Las versiones incompletas sin manifiesto no se presentan como historial. La confirmación de estatus queda separada para evitar confundir un respaldo con una devolución efectuada.

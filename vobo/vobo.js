@@ -172,7 +172,57 @@
   document.getElementById('btnReintentarNotificacion')?.addEventListener('click', reintentarNotificacionComercial);
 
   iniciarSeguimientoGerencial();
+  iniciarHistorial();
   cargarBandeja();
+
+  function iniciarHistorial() {
+    const input=document.getElementById('historialFolio');
+    document.getElementById('historialBuscar')?.addEventListener('click',()=>consultarHistorial(String(input?.value||'').trim().toUpperCase(),document.getElementById('historialResultado')));
+    document.getElementById('historialDetalleBtn')?.addEventListener('click',()=>consultarHistorial(obtenerFolioActual(),document.getElementById('historialDetalleResultado')));
+  }
+  async function consultarHistorial(folio,contenedor) {
+    if(!contenedor)return;
+    const consulta=String(Number(contenedor.dataset.consulta||0)+1);contenedor.dataset.consulta=consulta;
+    contenedor.textContent='';
+    if(!/^SV-\d{4}-\d{6,}$/.test(folio)){contenedor.textContent='Captura un folio válido.';return;}
+    contenedor.textContent='Consultando evidencia de '+folio+'…';
+    try {
+      const data=await llamarApi({accion:'historial',folio});
+      if(contenedor.dataset.consulta!==consulta)return;
+      contenedor.textContent='';
+      if(!(data.historial||[]).length){contenedor.textContent='No hay versiones resguardadas por esta funcionalidad. Las correcciones anteriores a su implementación pueden no tener evidencia histórica.';return;}
+      const aviso=document.createElement('p');aviso.className='muted';aviso.textContent='Comparación contra los datos actuales de '+folio+'. No se modifica la solicitud.';contenedor.appendChild(aviso);
+      const texto=(v,existe)=>!existe?'No existía':v===null?'Sin valor':v===''?'Vacío':typeof v==='boolean'?(v?'Sí':'No'):String(v);
+      for(const h of data.historial){
+        const version=document.createElement('details');version.className='component-item';
+        const summary=document.createElement('summary');
+        summary.textContent=(h.etapa==='cobranza'?'Cobranza':'Comercial')+' · '+new Date(h.fecha).toLocaleString('es-MX',{timeZone:'America/Monterrey'})+' · '+(h.confirmada?'Devolución confirmada':'Respaldo sin confirmación de devolución');
+        version.appendChild(summary);
+        for(const [label,value] of [['Revisor',h.revisor],['Motivo de corrección',h.motivo],['PDF original',h.pdfOriginalResguardado?'Resguardado':'No se encontró un PDF preliminar guardado; consultar los campos y documentos conservados.']]){
+          const p=document.createElement('p');const b=document.createElement('strong');b.textContent=label+': ';p.append(b,document.createTextNode(String(value||'—')));version.appendChild(p);
+        }
+        for(const c of h.componentes||[]){
+          const t=document.createElement('h4');t.textContent='Componente '+c.numero;version.appendChild(t);
+          const solo=document.createElement('input');solo.type='checkbox';solo.checked=true;
+          const label=document.createElement('label');label.append(solo,document.createTextNode(' Mostrar únicamente campos modificados'));version.appendChild(label);
+          const wrap=document.createElement('div');wrap.className='seguimiento-tabla-wrap';const table=document.createElement('table');table.className='seguimiento-tabla';
+          const head=document.createElement('thead'),tr=document.createElement('tr');
+          ['Campo','Versión anterior','Versión actual'].forEach(v=>{const th=document.createElement('th');th.textContent=v;tr.appendChild(th);});head.appendChild(tr);table.appendChild(head);
+          const tbody=document.createElement('tbody');table.appendChild(tbody);wrap.appendChild(table);version.appendChild(wrap);
+          function render(){tbody.textContent='';for(const campo of c.campos||[]){if(solo.checked&&!campo.cambio)continue;const row=document.createElement('tr');[campo.etiqueta,texto(campo.antes,campo.existeAntes),texto(campo.actual,campo.existeActual)].forEach(v=>{const td=document.createElement('td');td.textContent=v;row.appendChild(td);});tbody.appendChild(row);}if(!tbody.children.length){const row=document.createElement('tr');const td=document.createElement('td');td.colSpan=3;td.textContent='Sin diferencias en los campos comparados.';row.appendChild(td);tbody.appendChild(row);}}
+          solo.addEventListener('change',render);render();
+        }
+        const title=document.createElement('h4');title.textContent='Documentos de esta versión';version.appendChild(title);
+        if(!(h.documentos||[]).length){const p=document.createElement('p');p.textContent='No había archivos visibles para resguardar.';version.appendChild(p);}
+        for(const d of h.documentos||[]){
+          const p=document.createElement('p');const a=document.createElement('a');
+          a.href='/api/solicitud-venta/historial-archivo.php?folio='+encodeURIComponent(folio)+'&revision='+encodeURIComponent(h.revision)+'&numero='+encodeURIComponent(d.numero);
+          a.textContent=d.nombre+' · Descargar copia original';p.appendChild(a);version.appendChild(p);
+        }
+        contenedor.appendChild(version);
+      }
+    } catch(e){if(contenedor.dataset.consulta===consulta)contenedor.textContent='Historial no disponible: '+e.message;}
+  }
 
   function iniciarSeguimientoGerencial() {
     const panel = document.getElementById('seguimientoGerencial');
@@ -296,6 +346,8 @@
   }
 
   function renderDetalle(data) {
+    const historialContenedor=document.getElementById('historialDetalleResultado');
+    if(historialContenedor){historialContenedor.dataset.consulta=String(Number(historialContenedor.dataset.consulta||0)+1);historialContenedor.textContent='';}
     const resumen = data.resumen || {};
     document.getElementById('detailFolio').textContent = data.folio || 'Solicitud';
     document.getElementById('detailClient').textContent = resumen.cliente || '';

@@ -11,6 +11,7 @@ require_once __DIR__ . '/_common.php';
 require_once __DIR__ . '/notificaciones-flujo.php';
 require_once __DIR__ . '/correcciones-seguimiento.php';
 require_once __DIR__ . '/importes-venta.php';
+require_once __DIR__ . '/historial-correcciones.php';
 
 function voboError(int $status, string $code, string $message): void
 {
@@ -45,7 +46,7 @@ $raw = file_get_contents('php://input');
 $payload = json_decode(is_string($raw) ? $raw : '', true);
 if (!is_array($payload)) $payload = [];
 $accion = strtolower(trim((string) ($payload['accion'] ?? 'listar')));
-if (!in_array($accion, ['listar', 'detalle', 'aprobar', 'correccion', 'notificacion_estado', 'notificacion_reintentar', 'seguimiento'], true)) {
+if (!in_array($accion, ['listar', 'detalle', 'aprobar', 'correccion', 'notificacion_estado', 'notificacion_reintentar', 'seguimiento', 'historial'], true)) {
     voboError(400, 'INVALID_ACTION', 'La accion solicitada no es valida.');
 }
 
@@ -210,6 +211,19 @@ foreach ($grupo as $item) {
         $principalFields = $fields;
         break;
     }
+}
+
+// El historial es una consulta, no un permiso para autorizar fuera de etapa.
+if ($accion === 'historial') {
+    try {
+        $columnasHist = voboObtenerColumnas($graphToken,$config['siteId'],$config['listId']);
+        $historial = svHistListar($graphToken,$config,$folio,$grupo,voboMapaEtiquetas($columnasHist));
+        echo json_encode(['ok'=>true,'folio'=>$folio,'historial'=>$historial],JSON_UNESCAPED_UNICODE|JSON_UNESCAPED_SLASHES|JSON_THROW_ON_ERROR);
+    } catch(Throwable $e) {
+        error_log('SV historial: consulta no disponible');
+        voboError(502,'HISTORY_READ_FAILED','No fue posible consultar el historial. No significa que no existan correcciones.');
+    }
+    exit;
 }
 
 $estatusPrincipal = strtoupper(trim((string) ($principalFields['field_1'] ?? '')));
@@ -486,6 +500,15 @@ function voboProcesarDecision(string $accion, string $etapa, string $folio, arra
         $voboEstado = $accion === 'aprobar' ? 'APROBADO' : 'CORRECCION';
     }
 
+    $historialGuardado = null;
+    if ($accion === 'correccion') {
+        try {
+            $historialGuardado = svHistGuardar($graphToken,$config,$folio,$etapa,$motivo,$revisor,$fecha,$grupo,voboMapaEtiquetas($columnas));
+        } catch (Throwable $error) {
+            error_log('SV historial: no se confirmó el respaldo anterior a la devolución');
+            voboError(502,'HISTORY_SAVE_FAILED','No se pudo verificar el respaldo histórico. La solicitud no fue devuelta. Actualiza la bandeja y vuelve a intentar.');
+        }
+    }
     try {
         foreach ($grupo as $item) {
             $itemId = trim((string) ($item['id'] ?? ''));
@@ -522,13 +545,20 @@ function voboProcesarDecision(string $accion, string $etapa, string $folio, arra
                 if (in_array('Cobranza_Fecha', $columnNames, true)) $fieldsPatch['Cobranza_Fecha'] = $fecha;
             }
 
-            voboActualizarCampos($graphToken, $config['siteId'], $config['listId'], $itemId, $fieldsPatch);
+            $revisionItem=(string)($item['eTag']??$item['@odata.etag']??'');
+            if($revisionItem==='')throw new RuntimeException('Componente sin versión.');
+            voboActualizarCampos($graphToken, $config['siteId'], $config['listId'], $itemId, $fieldsPatch, $revisionItem);
         }
     } catch (Throwable $error) {
         error_log('Solicitud Venta VoBo decision ' . $etapa . ' ' . $folio . ': ' . $error->getMessage());
         voboError(502, 'VOBO_UPDATE_FAILED', 'No fue posible actualizar todos los componentes de la solicitud. No repitas la accion hasta revisar el estatus en SharePoint.');
     }
 
+    $historialConfirmado = false;
+    if ($historialGuardado !== null) {
+        try { svHistConfirmar($graphToken,$historialGuardado,$fecha); $historialConfirmado=true; }
+        catch(Throwable $e){ error_log('SV historial: respaldo verificado, marcador de devolución no confirmado'); }
+    }
     $avisoCorreccion = null;
     if ($accion === 'correccion') {
         $principal = [];
@@ -560,13 +590,16 @@ function voboProcesarDecision(string $accion, string $etapa, string $folio, arra
         'fecha' => $fecha,
         'motivo' => $accion === 'correccion' ? $motivo : '',
         'notificacionCorreccion' => $avisoCorreccion,
+        'historialRevision' => $historialGuardado['revision'] ?? null,
+        'historialConfirmado' => $historialConfirmado,
+        'historialAdvertencia' => $historialGuardado !== null && !$historialConfirmado ? 'La devolución fue registrada, pero falta confirmar el marcador del historial. No repetir la devolución; contactar a Sistemas.' : '',
         'message' => $message,
     ], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
     exit;
 }
 
 /** @param array<string,mixed> $fields */
-function voboActualizarCampos(string $token, string $siteId, string $listId, string $itemId, array $fields): void
+function voboActualizarCampos(string $token, string $siteId, string $listId, string $itemId, array $fields, string $revision): void
 {
     $url = 'https://graph.microsoft.com/v1.0/sites/' . rawurlencode($siteId)
         . '/lists/' . rawurlencode($listId)
@@ -575,7 +608,7 @@ function voboActualizarCampos(string $token, string $siteId, string $listId, str
     svCurlJson(
         $url,
         'PATCH',
-        ['Authorization: Bearer ' . $token, 'Accept: application/json', 'Content-Type: application/json'],
+        ['Authorization: Bearer ' . $token, 'Accept: application/json', 'Content-Type: application/json', 'If-Match: '.$revision],
         json_encode($fields, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES)
     );
 }
