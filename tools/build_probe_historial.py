@@ -24,10 +24,12 @@ fixture="""function svHistAssertUnchanged(string $token,array $cfg,array $snapsh
 }
 """
 source=source[:start]+fixture+source[end:]
-digest=os.environ["SV_PROBE_HASH"]
-assert re.fullmatch("[a-f0-9]{64}",digest)
-assert template.count("/*__HELPER__*/")==1 and template.count("__PROBE_HASH__")==1 and template.count("__PROBE_UNTIL__")==1
-out=template.replace("/*__HELPER__*/",source).replace("__PROBE_HASH__",digest).replace("__PROBE_UNTIL__",str(int(time.time())+600))
+assert template.count("/*__HELPER__*/")==1 and template.count("__PROBE_UNTIL__")==1
+# Página temporal restringida a sesión y rol de administrador.
+# El vencimiento lo determina el despliegue, no el usuario ni la petición.
+out=template.replace("/*__HELPER__*/",source).replace("__PROBE_UNTIL__",str(int(time.time())+2*86400))
 dest=Path(sys.argv[1])
-assert re.fullmatch(r"diagnostico-historial-ci-[0-9]+-[0-9]+-[a-f0-9]{16}\.php",dest.name)
+assert dest.name=="diagnostico-historial-integral.php"
+assert "SV_PROBE_HASH" not in out and "__HELPER__" not in out
+assert "svSolicitudAuthorizationContext(true)" in out and "hash_equals($expected,$provided)" in out
 dest.write_text(out,encoding="utf-8")

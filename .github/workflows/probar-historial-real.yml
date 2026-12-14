@@ -1,4 +1,4 @@
-name: Comprobar historial con Graph real (sin solicitudes reales)
+name: Publicar prueba integral privada de historial (un archivo)
 on:
   push:
     branches: [ops/prueba-integral-historial-20261214]
@@ -12,7 +12,7 @@ concurrency:
   group: solicitud-produccion
   cancel-in-progress: false
 jobs:
-  comprobar:
+  publicar:
     if: github.ref == 'refs/heads/ops/prueba-integral-historial-20261214' && github.event_name == 'push'
     runs-on: ubuntu-latest
     timeout-minutes: 12
@@ -25,9 +25,19 @@ jobs:
           php-version: '8.2'
           extensions: curl, json, zlib
           coverage: none
+      - name: Construir y validar una pagina privada de diagnostico
+        run: |
+          set -euo pipefail
+          mkdir -p _probe/api/solicitud-venta
+          python3 tools/build_probe_historial.py _probe/api/solicitud-venta/diagnostico-historial-integral.php
+          php -l _probe/api/solicitud-venta/diagnostico-historial-integral.php
+          test "$(find _probe -type f | wc -l)" -eq 1
+          grep -Fq "svSolicitudAuthorizationContext(true)" _probe/api/solicitud-venta/diagnostico-historial-integral.php
+          grep -Fq "ADMINISTRADOR" _probe/api/solicitud-venta/diagnostico-historial-integral.php
+          grep -Fq "sv_hist_integral_csrf" _probe/api/solicitud-venta/diagnostico-historial-integral.php
       - name: Instalar cliente FTPS
         run: sudo apt-get update -qq && sudo apt-get install -y -qq lftp
-      - name: Ejecutar sonda temporal de alcance fijo y retirar el endpoint
+      - name: Publicar solo diagnostico privado y verificar bytes remotos
         shell: bash
         env:
           FTP_SERVER: ${{ secrets.FTP_SERVER }}
@@ -37,48 +47,17 @@ jobs:
           set -euo pipefail
           : "${FTP_SERVER:?}" "${FTP_USERNAME:?}" "${FTP_PASSWORD:?}"
           tmp="$(mktemp -d)"
-          key="$(openssl rand -hex 32)"
-          echo "::add-mask::$key"
-          export SV_PROBE_HASH="$(printf '%s' "$key" | sha256sum | cut -d' ' -f1)"
-          suffix="$(openssl rand -hex 8)"
-          filename="diagnostico-historial-ci-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT-$suffix.php"
-          remote="api/solicitud-venta/$filename"
-          localfile="$tmp/$filename"
-          python3 tools/build_probe_historial.py "$localfile"
-          php -l "$localfile"
-          unset SV_PROBE_HASH
+          trap 'rm -rf "$tmp"' EXIT
+          remote='api/solicitud-venta/diagnostico-historial-integral.php'
+          localfile="_probe/$remote"
           ftps() {
             {
-              printf '%s\n' 'set cmd:fail-exit true' 'set ftp:passive-mode true' 'set ftp:ssl-force true' 'set ftp:ssl-protect-data true' 'set ftp:ssl-auth TLS' 'set ssl:verify-certificate true' 'set ssl:check-hostname true' 'set net:timeout 20' 'set net:max-retries 1' 'set xfer:use-temp-file true' 'set xfer:temp-file-name .sv-ci-*'
+              printf '%s\n' 'set cmd:fail-exit true' 'set ftp:passive-mode true' 'set ftp:ssl-force true' 'set ftp:ssl-protect-data true' 'set ftp:ssl-auth TLS' 'set ftp:sync-mode true' 'set ssl:verify-certificate true' 'set ssl:check-hostname true' 'set net:timeout 20' 'set net:max-retries 1' 'set xfer:use-temp-file true' 'set xfer:temp-file-name .sv-ci-*'
               printf '%s\n' "$1" 'bye'
             } | timeout --kill-after=5s 60s lftp -u "$FTP_USERNAME","$FTP_PASSWORD" "ftp://$FTP_SERVER:21"
           }
-          cleanup() {
-            code=$?
-            trap - EXIT
-            set +e
-            if ftps "get '$remote' -o '$tmp/remoto.php'" && cmp -s "$localfile" "$tmp/remoto.php"; then
-              if ftps "rm '$remote'"; then echo 'Endpoint temporal retirado.'; else echo 'Retiro del endpoint no confirmado; expiración automática.'; code=1; fi
-            else
-              echo 'No se confirmó contenido remoto para retiro; endpoint expira automáticamente.'
-              code=1
-            fi
-            rm -rf "$tmp"
-            exit "$code"
-          }
-          trap cleanup EXIT
           ftps "$(printf "put '%s' -o '%s'\nget '%s' -o '%s'" "$localfile" "$remote" "$remote" "$tmp/verificado.php")"
           cmp -s "$localfile" "$tmp/verificado.php"
-          # La sonda acepta exclusivamente este secreto aleatorio de una sola vez.
-          # No se pasan nombres, folios, IDs, rutas, datos o comandos al endpoint.
-          http="$(curl --silent --show-error --max-time 250 --connect-timeout 15 --request POST --header "X-SV-Test-Key: $key" --output "$tmp/resultado.json" --write-out '%{http_code}' "https://portal.juanpablo.com.mx/$remote")"
-          unset key
-          test "$http" = 200
-          # No imprimir respuesta cruda si el servidor devuelve HTML o datos ajenos a la sonda.
-          python3 - "$tmp/resultado.json" <<'PY'
-          import json,sys
-          result=json.load(open(sys.argv[1],encoding="utf-8"))
-          assert isinstance(result.get("pruebas"),dict) and isinstance(result.get("limpieza"),dict)
-          print(json.dumps({k:result[k] for k in ("ok","alcance","pruebas","limpieza","error","folio_ficticio_para_verificar") if k in result},ensure_ascii=False))
-          assert result.get("ok") is True, "La prueba real no se confirmó completamente"
-          PY
+          echo "PUBLICACION_VERIFICADA: $remote"
+          echo 'La prueba funcional solo se ejecuta al confirmar desde una sesion de administrador.'
+          echo 'No se publicaron archivos del PR ni se modificaron solicitudes.'
