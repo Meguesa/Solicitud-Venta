@@ -22,8 +22,10 @@ $cases = [
 ];
 foreach ($cases as [$name,$roles,$commercial,$collection]) {
     $ctx=['resolved'=>true,'roles'=>$roles];
+    $tracking=in_array('GERENCIA_COMERCIAL',$roles,true)||in_array('ADMINISTRADOR',$roles,true);
     foreach (['comercial'=>[$commercial,svSolicitudCanVobo($ctx)],
-              'cobranza'=>[$collection,svSolicitudCanCobranzaVobo($ctx)]] as $stage=>$pair) {
+              'cobranza'=>[$collection,svSolicitudCanCobranzaVobo($ctx)],
+              'seguimiento'=>[$tracking,svSolicitudCanSeguimientoGerencial($ctx)]] as $stage=>$pair) {
         [$expected,$actual]=$pair;
         if ($actual === $expected) {
             ++$passed; echo "PASS | $name | $stage\n";
@@ -35,7 +37,7 @@ foreach ($cases as [$name,$roles,$commercial,$collection]) {
     }
 }
 $ctx=['resolved'=>false,'roles'=>['ADMINISTRADOR','COBRANZA','GERENCIA_COMERCIAL']];
-foreach (['comercial'=>svSolicitudCanVobo($ctx),'cobranza'=>svSolicitudCanCobranzaVobo($ctx)] as $stage=>$actual) {
+foreach (['comercial'=>svSolicitudCanVobo($ctx),'cobranza'=>svSolicitudCanCobranzaVobo($ctx),'seguimiento'=>svSolicitudCanSeguimientoGerencial($ctx)] as $stage=>$actual) {
     if ($actual===false) {$passed++;echo "PASS | contexto no resuelto | $stage\n";}
     else {$failed++; $issues[]="Autorizacion concedida con contexto no resuelto: $stage";}
 }

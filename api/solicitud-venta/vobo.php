@@ -45,8 +45,12 @@ $raw = file_get_contents('php://input');
 $payload = json_decode(is_string($raw) ? $raw : '', true);
 if (!is_array($payload)) $payload = [];
 $accion = strtolower(trim((string) ($payload['accion'] ?? 'listar')));
-if (!in_array($accion, ['listar', 'detalle', 'aprobar', 'correccion', 'notificacion_estado', 'notificacion_reintentar'], true)) {
+if (!in_array($accion, ['listar', 'detalle', 'aprobar', 'correccion', 'notificacion_estado', 'notificacion_reintentar', 'seguimiento'], true)) {
     voboError(400, 'INVALID_ACTION', 'La accion solicitada no es valida.');
+}
+
+if ($accion === 'seguimiento' && ($etapa !== 'comercial' || !svSolicitudCanSeguimientoGerencial())) {
+    voboError(403, 'TRACKING_FORBIDDEN', 'El seguimiento global es exclusivo de Gerencia Comercial y Administración.');
 }
 
 $config = svConfig();
@@ -56,6 +60,70 @@ try {
 } catch (Throwable $error) {
     error_log('Solicitud Venta VoBo lectura ' . $etapa . ': ' . $error->getMessage());
     voboError(502, 'VOBO_READ_FAILED', 'No fue posible consultar las solicitudes pendientes de Vo.Bo.');
+}
+
+if ($accion === 'seguimiento') {
+    $seguimiento = [];
+    $gruposSeguimiento = [];
+    foreach ($items as $item) {
+        $f = is_array($item['fields'] ?? null) ? $item['fields'] : [];
+        $folioSeguimiento = strtoupper(trim((string)($f['Solicitud_Grupo'] ?? '')));
+        if ($folioSeguimiento === '') {
+            $folioSeguimiento = strtoupper(trim((string)($f['Title'] ?? '')));
+        }
+        if (!preg_match('/^SV-\d{4}-\d{6,}$/D', $folioSeguimiento)) continue;
+        $gruposSeguimiento[$folioSeguimiento][] = $item;
+    }
+    foreach ($gruposSeguimiento as $folioSeguimiento => $rows) {
+        $principales = [];
+        $estados = [];
+        $numeros = [];
+        $sucursales = [];
+        $ultimo = '';
+        foreach ($rows as $item) {
+            $f = $item['fields'];
+            $numero = (int)($f['Componente_Numero'] ?? (count($rows) === 1 ? 1 : 0));
+            $numeros[] = $numero;
+            $estados[] = strtoupper(trim((string)($f['field_1'] ?? '')));
+            if (voboBool($f['Es_Principal'] ?? false) || $numero === 1) $principales[] = $f;
+            $sucursal = trim((string)($f['field_49'] ?? ''));
+            if ($sucursal !== '') $sucursales[$sucursal] = true;
+            $mod = (string)($item['lastModifiedDateTime'] ?? '');
+            if ($mod !== '' && ($ultimo === '' || strcmp($mod, $ultimo) > 0)) $ultimo = $mod;
+        }
+        $f = $principales[0] ?? $rows[0]['fields'];
+        $estado = strtoupper(trim((string)($f['field_1'] ?? '')));
+        $total = max(1, (int)($f['Componente_Total'] ?? 1));
+        $orden = $numeros; sort($orden, SORT_NUMERIC);
+        $inconsistente = count($principales) !== 1 || count(array_unique($estados)) !== 1
+            || $orden !== range(1, $total);
+        if ($inconsistente) $categoria = 'REVISAR CONSISTENCIA';
+        elseif (svCorreccionActiva($f)) $categoria = 'EN CORRECCION';
+        else $categoria = match($estado) {
+            'BORRADOR' => 'EN CAPTURA',
+            'PENDIENTE FIRMA' => 'PENDIENTE FIRMA',
+            'PENDIENTE VOBO' => 'VOBO COMERCIAL',
+            'PENDIENTE COBRANZA' => 'VOBO COBRANZA',
+            'APROBADA' => 'APROBADA',
+            'CANCELADA' => 'CANCELADA',
+            default => 'ESTATUS NO CLASIFICADO',
+        };
+        $seguimiento[] = [
+            'folio' => $folioSeguimiento,
+            'fecha' => (string)($f['field_2'] ?? ''),
+            'vendedor' => trim((string)($f['Vendedor_Nombre'] ?? '')),
+            'sucursales' => implode(' / ', array_keys($sucursales)),
+            'tipoVenta' => trim((string)($f['field_48'] ?? '')),
+            'componentes' => $total,
+            'estatus' => $estado,
+            'etapa' => $categoria,
+            'origenCorreccion' => !$inconsistente && svCorreccionActiva($f) ? svCorreccionOrigen($f) : '',
+            'ultimaModificacion' => $ultimo,
+        ];
+    }
+    usort($seguimiento, static fn(array $a,array $b):int => strcmp($b['ultimaModificacion'], $a['ultimaModificacion']) ?: strcmp($b['folio'], $a['folio']));
+    echo json_encode(['ok'=>true,'solicitudes'=>$seguimiento,'total'=>count($seguimiento)], JSON_UNESCAPED_UNICODE|JSON_UNESCAPED_SLASHES);
+    exit;
 }
 
 if ($accion === 'listar') {
@@ -327,6 +395,7 @@ function voboObtenerItems(string $token, string $siteId, string $listId): array
         $url = trim((string) ($data['@odata.nextLink'] ?? ''));
         $paginas++;
     }
+    if ($url !== '' && $paginas >= 50) throw new RuntimeException('Lectura incompleta de solicitudes; se alcanzó el límite de páginas.');
     return $items;
 }
 

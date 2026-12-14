@@ -112,12 +112,30 @@ async function main(){
  assert(curlHeader.test(uploadCode),'No se localizó el transporte real de archivos.php');
  uploadCode=uploadCode.replace(curlHeader,m=>m+' return qaArchivosCurlRaw($url,$method,$headers,$body);');
  assert(uploadCode.includes('return qaArchivosCurlRaw('));fs.writeFileSync(fileEndpoint,uploadCode);
- fs.writeFileSync(path.join(api,'autorizacion.php'),"<?php require_once __DIR__.'/_common.php'; function svSolicitudRequireAuthentication(): void {} function svSolicitudUsuario(): array {$a=$_SERVER['HTTP_X_QA_ACTOR']??'vendedor'; return ['id'=>'oid-'.$a,'email'=>$a.'@example.invalid','name'=>'Usuario ficticio '.$a];} function svQaAllowedEmail(string $email): bool {return str_ends_with($email,'@example.invalid');} function svSolicitudEstaAutenticado(): bool {return ($_SERVER['HTTP_X_QA_ACTOR']??'vendedor')!=='sin-sesion';} function svSolicitudCanVobo(): bool {return ($_SERVER['HTTP_X_QA_ACTOR']??'vendedor')==='comercial';} function svSolicitudCanCobranzaVobo(): bool {return ($_SERVER['HTTP_X_QA_ACTOR']??'vendedor')==='cobranza';} function svSolicitudVoboRole(): string {return 'COMERCIAL';}");
+ fs.writeFileSync(path.join(api,'autorizacion.php'),"<?php require_once __DIR__.'/_common.php'; function svSolicitudRequireAuthentication(): void {} function svSolicitudUsuario(): array {$a=$_SERVER['HTTP_X_QA_ACTOR']??'vendedor'; return ['id'=>'oid-'.$a,'email'=>$a.'@example.invalid','name'=>'Usuario ficticio '.$a];} function svQaAllowedEmail(string $email): bool {return str_ends_with($email,'@example.invalid');} function svSolicitudEstaAutenticado(): bool {return ($_SERVER['HTTP_X_QA_ACTOR']??'vendedor')!=='sin-sesion';} function svSolicitudCanVobo(): bool {return in_array(($_SERVER['HTTP_X_QA_ACTOR']??'vendedor'),['comercial','gerencia'],true);} function svSolicitudCanSeguimientoGerencial(): bool {return ($_SERVER['HTTP_X_QA_ACTOR']??'vendedor')==='gerencia';} function svSolicitudCanCobranzaVobo(): bool {return ($_SERVER['HTTP_X_QA_ACTOR']??'vendedor')==='cobranza';} function svSolicitudVoboRole(): string {return 'COMERCIAL';}");
  fixture('SERVICIO','PREVISION','CREDITO');
  server=spawn('php',['-S','127.0.0.1:18742','-t',doc],{env:{...process.env,QA_FIXTURE_JSON:db},stdio:['ignore','ignore','pipe']});
  server.stderr.on('data',x=>{phpLogs=(phpLogs+x).slice(-18000)});
  for(let i=0;i<50;i++){try{await fetch(base+'/firma-qa/index.html');break}catch{await wait(100)}}
  browser=await chromium.launch({headless:true});
+ // Seguimiento: no concede permisos de decision y conserva folios aun al cambiar de etapa.
+ await runCase('Gerencia: seguimiento de todos los estados, sin permisos de escritura adicionales',async()=>{
+   const casos=[['BORRADOR','EN CAPTURA'],['PENDIENTE FIRMA','PENDIENTE FIRMA'],['PENDIENTE VOBO','VOBO COMERCIAL'],['PENDIENTE COBRANZA','VOBO COBRANZA'],['CORRECCION','EN CORRECCION'],['APROBADA','APROBADA'],['CANCELADA','CANCELADA']];
+   for(const [estado,etapa] of casos){
+     fixture('SERVICIO','PREVISION','CONTADO');
+     const s=read();Object.assign(s.items['73'].fields,{field_1:estado,field_49:'CHURUBUSCO'});save(s);
+     const antes=read(),r=await ok('vobo.php?etapa=comercial',{accion:'seguimiento'},'gerencia');
+     assert.equal(r.solicitudes.length,1);assert.equal(r.solicitudes[0].etapa,etapa);assert.equal(r.solicitudes[0].folio,folio);
+     assert(!Object.hasOwn(r.solicitudes[0],'cliente'));assert.deepEqual(read(),antes);
+     if(estado==='PENDIENTE COBRANZA'){const a=await post('vobo.php?etapa=comercial',{accion:'aprobar',folio},'gerencia');assert.equal(a.ok,false);}
+   }
+   for(const actor of ['comercial','cobranza','vendedor','sin-sesion']){
+     const r=await post('vobo.php?etapa=comercial',{accion:'seguimiento'},actor);assert.equal(r.ok,false);
+   }
+   fixture('LOTE','PREVISION','CONTADO',{multi:true});
+   const s=read();s.items['74'].fields.field_1='APROBADA';save(s);
+   const r=await ok('vobo.php?etapa=comercial',{accion:'seguimiento'},'gerencia');assert.equal(r.solicitudes[0].etapa,'REVISAR CONSISTENCIA');
+ });
  // Regresion VoBo: la lectura usa los mismos importes que el PDF, sin editar expedientes.
  await runCase('VoBo Comercial y Cobranza: precio de lista y total real con intereses',async()=>{
    for(const etapa of ['comercial','cobranza']){

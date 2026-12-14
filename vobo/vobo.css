@@ -33,3 +33,6 @@
 }
 .vobo-main .back-button,.vobo-main .intro-actions .secondary-link{min-height:44px;display:inline-flex;align-items:center;justify-content:center;white-space:normal}
 .vobo-main .back-button:focus-visible,.vobo-main .intro-actions .secondary-link:focus-visible{outline:3px solid #225b8a;outline-offset:2px}
+
+/* Seguimiento gerencial: vista de solo consulta. */
+.seguimiento-gerencial summary{cursor:pointer;padding:8px 0;color:var(--jp-brown)}.seguimiento-gerencial p{margin:8px 0}.seguimiento-filtros{display:grid;grid-template-columns:repeat(auto-fit,minmax(155px,1fr));gap:10px;align-items:end;margin:14px 0}.seguimiento-filtros label{display:flex;flex-direction:column;gap:4px;font-size:12px;font-weight:700}.seguimiento-filtros input,.seguimiento-filtros select{width:100%;min-width:0;padding:9px;border:1px solid #d8cfc7;border-radius:8px;background:#fff;font:inherit;color:inherit}.seguimiento-tabla-wrap{overflow-x:auto;margin:12px 0}.seguimiento-tabla{width:100%;border-collapse:collapse;font-size:13px;text-align:left}.seguimiento-tabla th,.seguimiento-tabla td{border-bottom:1px solid #eee6df;padding:10px;vertical-align:top}.seguimiento-tabla th{white-space:nowrap;background:#faf8f6}.seguimiento-tabla td:first-child{white-space:nowrap}

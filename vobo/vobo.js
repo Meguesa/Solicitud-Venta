@@ -171,7 +171,59 @@
   btnConfirmCorrection?.addEventListener('click', enviarCorreccion);
   document.getElementById('btnReintentarNotificacion')?.addEventListener('click', reintentarNotificacionComercial);
 
+  iniciarSeguimientoGerencial();
   cargarBandeja();
+
+  function iniciarSeguimientoGerencial() {
+    const panel = document.getElementById('seguimientoGerencial');
+    if (!panel) return;
+    let datos = [], limite = 100, cargado = false, cargando = false;
+    const el = id => document.getElementById(id);
+    const estados = ['EN CAPTURA','PENDIENTE FIRMA','VOBO COMERCIAL','VOBO COBRANZA','EN CORRECCION','APROBADA','CANCELADA','REVISAR CONSISTENCIA','ESTATUS NO CLASIFICADO'];
+    const nombres = {'EN CAPTURA':'En captura','PENDIENTE FIRMA':'Pendiente de firma','VOBO COMERCIAL':'Vo.Bo. Comercial','VOBO COBRANZA':'Vo.Bo. Cobranza','EN CORRECCION':'En corrección','APROBADA':'Aprobada','CANCELADA':'Cancelada','REVISAR CONSISTENCIA':'Revisar consistencia','ESTATUS NO CLASIFICADO':'Estatus no clasificado'};
+    const tramite = r => !['APROBADA','CANCELADA'].includes(r.etapa);
+    estados.forEach(e=>el('sgEtapa').add(new Option(nombres[e],e)));
+    function opciones(id,valores) {
+      const select=el(id), previo=select.value;
+      while(select.options.length>1)select.remove(1);
+      [...new Set(valores.filter(Boolean))].sort((a,b)=>a.localeCompare(b,'es')).forEach(v=>select.add(new Option(v,v)));
+      select.value=Array.from(select.options).some(o=>o.value===previo)?previo:'';
+    }
+    function render() {
+      const filtro=el('sgEtapa').value, busca=el('sgBuscar').value.trim().toLowerCase();
+      const asesor=el('sgAsesor').value, suc=el('sgSucursal').value, desde=el('sgDesde').value, hasta=el('sgHasta').value;
+      const base=datos.filter(r=>{
+        const fecha=String(r.fecha||'').slice(0,10);
+        return (!busca || (r.folio+' '+r.vendedor).toLowerCase().includes(busca))
+          && (!asesor || r.vendedor===asesor)
+          && (!suc || String(r.sucursales||'').split(' / ').includes(suc))
+          && (!desde || (fecha && fecha>=desde)) && (!hasta || (fecha && fecha<=hasta));
+      });
+      const filas=base.filter(r=>filtro==='TODAS'||(filtro==='TRAMITE'?tramite(r):r.etapa===filtro));
+      const resumen=el('sgResumen'); resumen.textContent='';
+      [['En trámite',base.filter(tramite).length],['En corrección',base.filter(r=>r.etapa==='EN CORRECCION').length],['Aprobadas',base.filter(r=>r.etapa==='APROBADA').length],['Revisar datos',base.filter(r=>['REVISAR CONSISTENCIA','ESTATUS NO CLASIFICADO'].includes(r.etapa)).length]].forEach(([k,v])=>resumen.appendChild(summaryItem(k,String(v))));
+      const tbody=el('sgFilas'); tbody.textContent='';
+      filas.slice(0,limite).forEach(r=>{
+        const tr=document.createElement('tr');
+        [r.folio+' · '+(formatearFecha(r.fecha)||'—'),r.vendedor||'—',r.sucursales||'—',(nombres[r.etapa]||r.etapa)+(r.origenCorreccion?' · '+r.origenCorreccion:''),r.ultimaModificacion?new Date(r.ultimaModificacion).toLocaleString('es-MX',{timeZone:'America/Monterrey'}):'No disponible'].forEach(v=>{const td=document.createElement('td');td.textContent=v;tr.appendChild(td);});
+        tbody.appendChild(tr);
+      });
+      el('sgEstado').textContent=filas.length+' solicitud(es) · '+Math.min(limite,filas.length)+' visibles';
+      el('sgMas').hidden=filas.length<=limite;
+    }
+    async function cargar() {
+      if(cargando)return;cargando=true;el('sgRecargar').disabled=true;el('sgEstado').textContent='Consultando SharePoint…';
+      try {
+        const r=await llamarApi({accion:'seguimiento'});datos=Array.isArray(r.solicitudes)?r.solicitudes:[];cargado=true;limite=100;
+        opciones('sgAsesor',datos.map(x=>x.vendedor));opciones('sgSucursal',datos.flatMap(x=>String(x.sucursales||'').split(' / ')));render();
+      }catch(e){datos=[];cargado=false;el('sgFilas').textContent='';el('sgResumen').textContent='';el('sgMas').hidden=true;el('sgEstado').textContent='No se pudo consultar el seguimiento: '+e.message;}
+      finally{cargando=false;el('sgRecargar').disabled=false;}
+    }
+    panel.addEventListener('toggle',()=>{if(panel.open&&!cargado)cargar();});
+    el('sgRecargar').addEventListener('click',cargar);
+    el('sgMas').addEventListener('click',()=>{limite+=100;render();});
+    ['sgBuscar','sgEtapa','sgAsesor','sgSucursal','sgDesde','sgHasta'].forEach(id=>el(id).addEventListener(id==='sgBuscar'?'input':'change',()=>{limite=100;if(cargado)render();}));
+  }
 
   async function cargarBandeja() {
     mostrarMensaje('Consultando solicitudes pendientes...');

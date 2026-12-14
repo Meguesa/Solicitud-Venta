@@ -207,6 +207,14 @@ function svSolicitudCanAnyVobo(?array $context = null): bool
     return svSolicitudCanVobo($context) || svSolicitudCanCobranzaVobo($context);
 }
 
+/** Consulta global de estatus, sin conceder autorizaciones de otras etapas. */
+function svSolicitudCanSeguimientoGerencial(?array $context = null): bool
+{
+    $context = $context ?? svSolicitudAuthorizationContext();
+    return (bool)($context['resolved'] ?? false)
+        && (svSolicitudTieneRol('GERENCIA_COMERCIAL', $context) || svSolicitudTieneRol('ADMINISTRADOR', $context));
+}
+
 function svSolicitudRequireVobo(): void
 {
     svSolicitudRequireAuthentication();
