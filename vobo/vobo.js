@@ -171,7 +171,109 @@
   btnConfirmCorrection?.addEventListener('click', enviarCorreccion);
   document.getElementById('btnReintentarNotificacion')?.addEventListener('click', reintentarNotificacionComercial);
 
+  iniciarSeguimientoGerencial();
+  iniciarHistorial();
   cargarBandeja();
+
+  function iniciarHistorial() {
+    const input=document.getElementById('historialFolio');
+    document.getElementById('historialBuscar')?.addEventListener('click',()=>consultarHistorial(String(input?.value||'').trim().toUpperCase(),document.getElementById('historialResultado')));
+    document.getElementById('historialDetalleBtn')?.addEventListener('click',()=>consultarHistorial(obtenerFolioActual(),document.getElementById('historialDetalleResultado')));
+  }
+  async function consultarHistorial(folio,contenedor) {
+    if(!contenedor)return;
+    const consulta=String(Number(contenedor.dataset.consulta||0)+1);contenedor.dataset.consulta=consulta;
+    contenedor.textContent='';
+    if(!/^SV-\d{4}-\d{6,}$/.test(folio)){contenedor.textContent='Captura un folio válido.';return;}
+    contenedor.textContent='Consultando evidencia de '+folio+'…';
+    try {
+      const data=await llamarApi({accion:'historial',folio});
+      if(contenedor.dataset.consulta!==consulta)return;
+      contenedor.textContent='';
+      if(!(data.historial||[]).length){contenedor.textContent='No hay versiones resguardadas por esta funcionalidad. Las correcciones anteriores a su implementación pueden no tener evidencia histórica.';return;}
+      const aviso=document.createElement('p');aviso.className='muted';aviso.textContent='Comparación contra los datos actuales de '+folio+'. No se modifica la solicitud.';contenedor.appendChild(aviso);
+      const texto=(v,existe)=>!existe?'No existía':v===null?'Sin valor':v===''?'Vacío':typeof v==='boolean'?(v?'Sí':'No'):String(v);
+      for(const h of data.historial){
+        const version=document.createElement('details');version.className='component-item';
+        const summary=document.createElement('summary');
+        summary.textContent=(h.etapa==='cobranza'?'Cobranza':'Comercial')+' · '+new Date(h.fecha).toLocaleString('es-MX',{timeZone:'America/Monterrey'})+' · '+(h.confirmada?'Devolución confirmada':'Respaldo sin confirmación de devolución');
+        version.appendChild(summary);
+        for(const [label,value] of [['Revisor',h.revisor],['Motivo de corrección',h.motivo],['PDF original',h.pdfOriginalResguardado?'Resguardado':'No se encontró un PDF preliminar guardado; consultar los campos y documentos conservados.']]){
+          const p=document.createElement('p');const b=document.createElement('strong');b.textContent=label+': ';p.append(b,document.createTextNode(String(value||'—')));version.appendChild(p);
+        }
+        for(const c of h.componentes||[]){
+          const t=document.createElement('h4');t.textContent='Componente '+c.numero;version.appendChild(t);
+          const solo=document.createElement('input');solo.type='checkbox';solo.checked=true;
+          const label=document.createElement('label');label.append(solo,document.createTextNode(' Mostrar únicamente campos modificados'));version.appendChild(label);
+          const wrap=document.createElement('div');wrap.className='seguimiento-tabla-wrap';const table=document.createElement('table');table.className='seguimiento-tabla';
+          const head=document.createElement('thead'),tr=document.createElement('tr');
+          ['Campo','Versión anterior','Versión actual'].forEach(v=>{const th=document.createElement('th');th.textContent=v;tr.appendChild(th);});head.appendChild(tr);table.appendChild(head);
+          const tbody=document.createElement('tbody');table.appendChild(tbody);wrap.appendChild(table);version.appendChild(wrap);
+          function render(){tbody.textContent='';for(const campo of c.campos||[]){if(solo.checked&&!campo.cambio)continue;const row=document.createElement('tr');[campo.etiqueta,texto(campo.antes,campo.existeAntes),texto(campo.actual,campo.existeActual)].forEach(v=>{const td=document.createElement('td');td.textContent=v;row.appendChild(td);});tbody.appendChild(row);}if(!tbody.children.length){const row=document.createElement('tr');const td=document.createElement('td');td.colSpan=3;td.textContent='Sin diferencias en los campos comparados.';row.appendChild(td);tbody.appendChild(row);}}
+          solo.addEventListener('change',render);render();
+        }
+        const title=document.createElement('h4');title.textContent='Documentos de esta versión';version.appendChild(title);
+        if(!(h.documentos||[]).length){const p=document.createElement('p');p.textContent='No había archivos visibles para resguardar.';version.appendChild(p);}
+        for(const d of h.documentos||[]){
+          const p=document.createElement('p');const a=document.createElement('a');
+          a.href='/api/solicitud-venta/historial-archivo.php?folio='+encodeURIComponent(folio)+'&revision='+encodeURIComponent(h.revision)+'&numero='+encodeURIComponent(d.numero);
+          a.textContent=d.nombre+' · Descargar copia original';p.appendChild(a);version.appendChild(p);
+        }
+        contenedor.appendChild(version);
+      }
+    } catch(e){if(contenedor.dataset.consulta===consulta)contenedor.textContent='Historial no disponible: '+e.message;}
+  }
+
+  function iniciarSeguimientoGerencial() {
+    const panel = document.getElementById('seguimientoGerencial');
+    if (!panel) return;
+    let datos = [], limite = 100, cargado = false, cargando = false;
+    const el = id => document.getElementById(id);
+    const estados = ['EN CAPTURA','PENDIENTE FIRMA','VOBO COMERCIAL','VOBO COBRANZA','EN CORRECCION','APROBADA','CANCELADA','REVISAR CONSISTENCIA','ESTATUS NO CLASIFICADO'];
+    const nombres = {'EN CAPTURA':'En captura','PENDIENTE FIRMA':'Pendiente de firma','VOBO COMERCIAL':'Vo.Bo. Comercial','VOBO COBRANZA':'Vo.Bo. Cobranza','EN CORRECCION':'En corrección','APROBADA':'Aprobada','CANCELADA':'Cancelada','REVISAR CONSISTENCIA':'Revisar consistencia','ESTATUS NO CLASIFICADO':'Estatus no clasificado'};
+    const tramite = r => !['APROBADA','CANCELADA'].includes(r.etapa);
+    estados.forEach(e=>el('sgEtapa').add(new Option(nombres[e],e)));
+    function opciones(id,valores) {
+      const select=el(id), previo=select.value;
+      while(select.options.length>1)select.remove(1);
+      [...new Set(valores.filter(Boolean))].sort((a,b)=>a.localeCompare(b,'es')).forEach(v=>select.add(new Option(v,v)));
+      select.value=Array.from(select.options).some(o=>o.value===previo)?previo:'';
+    }
+    function render() {
+      const filtro=el('sgEtapa').value, busca=el('sgBuscar').value.trim().toLowerCase();
+      const asesor=el('sgAsesor').value, suc=el('sgSucursal').value, desde=el('sgDesde').value, hasta=el('sgHasta').value;
+      const base=datos.filter(r=>{
+        const fecha=String(r.fecha||'').slice(0,10);
+        return (!busca || (r.folio+' '+r.vendedor).toLowerCase().includes(busca))
+          && (!asesor || r.vendedor===asesor)
+          && (!suc || String(r.sucursales||'').split(' / ').includes(suc))
+          && (!desde || (fecha && fecha>=desde)) && (!hasta || (fecha && fecha<=hasta));
+      });
+      const filas=base.filter(r=>filtro==='TODAS'||(filtro==='TRAMITE'?tramite(r):r.etapa===filtro));
+      const resumen=el('sgResumen'); resumen.textContent='';
+      [['En trámite',base.filter(tramite).length],['En corrección',base.filter(r=>r.etapa==='EN CORRECCION').length],['Aprobadas',base.filter(r=>r.etapa==='APROBADA').length],['Revisar datos',base.filter(r=>['REVISAR CONSISTENCIA','ESTATUS NO CLASIFICADO'].includes(r.etapa)).length]].forEach(([k,v])=>resumen.appendChild(summaryItem(k,String(v))));
+      const tbody=el('sgFilas'); tbody.textContent='';
+      filas.slice(0,limite).forEach(r=>{
+        const tr=document.createElement('tr');
+        [r.folio+' · '+(formatearFecha(r.fecha)||'—'),r.vendedor||'—',r.sucursales||'—',(nombres[r.etapa]||r.etapa)+(r.origenCorreccion?' · '+r.origenCorreccion:''),r.ultimaModificacion?new Date(r.ultimaModificacion).toLocaleString('es-MX',{timeZone:'America/Monterrey'}):'No disponible'].forEach(v=>{const td=document.createElement('td');td.textContent=v;tr.appendChild(td);});
+        tbody.appendChild(tr);
+      });
+      el('sgEstado').textContent=filas.length+' solicitud(es) · '+Math.min(limite,filas.length)+' visibles';
+      el('sgMas').hidden=filas.length<=limite;
+    }
+    async function cargar() {
+      if(cargando)return;cargando=true;el('sgRecargar').disabled=true;el('sgEstado').textContent='Consultando SharePoint…';
+      try {
+        const r=await llamarApi({accion:'seguimiento'});datos=Array.isArray(r.solicitudes)?r.solicitudes:[];cargado=true;limite=100;
+        opciones('sgAsesor',datos.map(x=>x.vendedor));opciones('sgSucursal',datos.flatMap(x=>String(x.sucursales||'').split(' / ')));render();
+      }catch(e){datos=[];cargado=false;el('sgFilas').textContent='';el('sgResumen').textContent='';el('sgMas').hidden=true;el('sgEstado').textContent='No se pudo consultar el seguimiento: '+e.message;}
+      finally{cargando=false;el('sgRecargar').disabled=false;}
+    }
+    panel.addEventListener('toggle',()=>{if(panel.open&&!cargado)cargar();});
+    el('sgRecargar').addEventListener('click',cargar);
+    el('sgMas').addEventListener('click',()=>{limite+=100;render();});
+    ['sgBuscar','sgEtapa','sgAsesor','sgSucursal','sgDesde','sgHasta'].forEach(id=>el(id).addEventListener(id==='sgBuscar'?'input':'change',()=>{limite=100;if(cargado)render();}));
+  }
 
   async function cargarBandeja() {
     mostrarMensaje('Consultando solicitudes pendientes...');
@@ -244,6 +346,8 @@
   }
 
   function renderDetalle(data) {
+    const historialContenedor=document.getElementById('historialDetalleResultado');
+    if(historialContenedor){historialContenedor.dataset.consulta=String(Number(historialContenedor.dataset.consulta||0)+1);historialContenedor.textContent='';}
     const resumen = data.resumen || {};
     document.getElementById('detailFolio').textContent = data.folio || 'Solicitud';
     document.getElementById('detailClient').textContent = resumen.cliente || '';
@@ -499,6 +603,7 @@
       } else {
         mostrarMensaje((data.message || 'Corrección registrada.') + ' No hay confirmación del correo (' + (n.estado || 'SIN_CONFIRMACION') + '). La corrección está guardada; avisa al vendedor desde Mis solicitudes. No repitas el rechazo.', 'error');
       }
+      if (data.historialAdvertencia) mostrarMensaje(String(data.historialAdvertencia) + ' ' + (data.message || 'Corrección registrada.'), 'error');
       ocultarCorreccion();
       mostrarBandeja();
       try {

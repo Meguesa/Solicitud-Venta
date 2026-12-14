@@ -98,6 +98,9 @@ async function main(){
  fs.cpSync('_deploy_qa',doc,{recursive:true});
  // Solo modificar una copia temporal, fuera del directorio publicable.
  fs.copyFileSync('tests/qa/graph_simulado.php',path.join(api,'_common.php'));
+ const hist=path.join(api,'historial-correcciones.php');let histCode=fs.readFileSync(hist,'utf8');
+ const histSig='function svHistBytes(string $token,string $drive,string $id,int $max): string {';
+ assert(histCode.includes(histSig));histCode=histCode.replace(histSig,histSig+' return qaHistBytes($token,$drive,$id,$max);');fs.writeFileSync(hist,histCode);
  fs.copyFileSync('tests/qa/notificaciones_correccion_simuladas.php',path.join(api,'notificaciones-flujo.php'));
  const pl=path.join(api,'pdf-final-lib.php');let pdf=fs.readFileSync(pl,'utf8');
  pdf=pdf.replace(/function svPdfCurlRaw\(string \$url, array \$headers\): array\s*\{/, 'function svPdfCurlRaw(string $url, array $headers): array { return qaPdfCurlRaw($url, $headers);');
@@ -112,12 +115,30 @@ async function main(){
  assert(curlHeader.test(uploadCode),'No se localizó el transporte real de archivos.php');
  uploadCode=uploadCode.replace(curlHeader,m=>m+' return qaArchivosCurlRaw($url,$method,$headers,$body);');
  assert(uploadCode.includes('return qaArchivosCurlRaw('));fs.writeFileSync(fileEndpoint,uploadCode);
- fs.writeFileSync(path.join(api,'autorizacion.php'),"<?php require_once __DIR__.'/_common.php'; function svSolicitudRequireAuthentication(): void {} function svSolicitudUsuario(): array {$a=$_SERVER['HTTP_X_QA_ACTOR']??'vendedor'; return ['id'=>'oid-'.$a,'email'=>$a.'@example.invalid','name'=>'Usuario ficticio '.$a];} function svQaAllowedEmail(string $email): bool {return str_ends_with($email,'@example.invalid');} function svSolicitudEstaAutenticado(): bool {return ($_SERVER['HTTP_X_QA_ACTOR']??'vendedor')!=='sin-sesion';} function svSolicitudCanVobo(): bool {return ($_SERVER['HTTP_X_QA_ACTOR']??'vendedor')==='comercial';} function svSolicitudCanCobranzaVobo(): bool {return ($_SERVER['HTTP_X_QA_ACTOR']??'vendedor')==='cobranza';} function svSolicitudVoboRole(): string {return 'COMERCIAL';}");
+ fs.writeFileSync(path.join(api,'autorizacion.php'),"<?php require_once __DIR__.'/_common.php'; function svSolicitudRequireAuthentication(): void {} function svSolicitudUsuario(): array {$a=$_SERVER['HTTP_X_QA_ACTOR']??'vendedor'; return ['id'=>'oid-'.$a,'email'=>$a.'@example.invalid','name'=>'Usuario ficticio '.$a];} function svQaAllowedEmail(string $email): bool {return str_ends_with($email,'@example.invalid');} function svSolicitudEstaAutenticado(): bool {return ($_SERVER['HTTP_X_QA_ACTOR']??'vendedor')!=='sin-sesion';} function svSolicitudCanVobo(): bool {return in_array(($_SERVER['HTTP_X_QA_ACTOR']??'vendedor'),['comercial','gerencia'],true);} function svSolicitudCanSeguimientoGerencial(): bool {return ($_SERVER['HTTP_X_QA_ACTOR']??'vendedor')==='gerencia';} function svSolicitudCanCobranzaVobo(): bool {return ($_SERVER['HTTP_X_QA_ACTOR']??'vendedor')==='cobranza';} function svSolicitudVoboRole(): string {return 'COMERCIAL';}");
  fixture('SERVICIO','PREVISION','CREDITO');
  server=spawn('php',['-S','127.0.0.1:18742','-t',doc],{env:{...process.env,QA_FIXTURE_JSON:db},stdio:['ignore','ignore','pipe']});
  server.stderr.on('data',x=>{phpLogs=(phpLogs+x).slice(-18000)});
  for(let i=0;i<50;i++){try{await fetch(base+'/firma-qa/index.html');break}catch{await wait(100)}}
  browser=await chromium.launch({headless:true});
+ // Seguimiento: no concede permisos de decision y conserva folios aun al cambiar de etapa.
+ await runCase('Gerencia: seguimiento de todos los estados, sin permisos de escritura adicionales',async()=>{
+   const casos=[['BORRADOR','EN CAPTURA'],['PENDIENTE FIRMA','PENDIENTE FIRMA'],['PENDIENTE VOBO','VOBO COMERCIAL'],['PENDIENTE COBRANZA','VOBO COBRANZA'],['CORRECCION','EN CORRECCION'],['APROBADA','APROBADA'],['CANCELADA','CANCELADA']];
+   for(const [estado,etapa] of casos){
+     fixture('SERVICIO','PREVISION','CONTADO');
+     const s=read();Object.assign(s.items['73'].fields,{field_1:estado,field_49:'CHURUBUSCO'});save(s);
+     const antes=read(),r=await ok('vobo.php?etapa=comercial',{accion:'seguimiento'},'gerencia');
+     assert.equal(r.solicitudes.length,1);assert.equal(r.solicitudes[0].etapa,etapa);assert.equal(r.solicitudes[0].folio,folio);
+     assert(!Object.hasOwn(r.solicitudes[0],'cliente'));assert.deepEqual(read(),antes);
+     if(estado==='PENDIENTE COBRANZA'){const a=await post('vobo.php?etapa=comercial',{accion:'aprobar',folio},'gerencia');assert.equal(a.ok,false);}
+   }
+   for(const actor of ['comercial','cobranza','vendedor','sin-sesion']){
+     const r=await post('vobo.php?etapa=comercial',{accion:'seguimiento'},actor);assert.equal(r.ok,false);
+   }
+   fixture('LOTE','PREVISION','CONTADO',{multi:true});
+   const s=read();s.items['74'].fields.field_1='APROBADA';save(s);
+   const r=await ok('vobo.php?etapa=comercial',{accion:'seguimiento'},'gerencia');assert.equal(r.solicitudes[0].etapa,'REVISAR CONSISTENCIA');
+ });
  // Regresion VoBo: la lectura usa los mismos importes que el PDF, sin editar expedientes.
  await runCase('VoBo Comercial y Cobranza: precio de lista y total real con intereses',async()=>{
    for(const etapa of ['comercial','cobranza']){
@@ -513,6 +534,33 @@ async function main(){
    await no('vobo.php?etapa=comercial',{accion:'aprobar',folio},'INVALID_STATUS','comercial');
  });
 
+ await runCase('Historial: dos devoluciones, documentos originales, permisos, fallo de almacenamiento',async()=>{
+   fixture('SERVICIO','PREVISION','CREDITO',{multi:true});
+   let s=read();for(const item of Object.values(s.items))item.fields.field_1='PENDIENTE VOBO';
+   s.files[folio]={'COMPROBANTE_PAGO_QA.pdf':Buffer.from('comprobante ORIGINAL').toString('base64'),'_FIRMA_REMOTA.json':Buffer.from('{"token":"no archivar"}').toString('base64')};save(s);
+   const antes=read();s.historyFail=true;save(s);
+   await no('vobo.php?etapa=comercial',{accion:'correccion',folio,motivo:'Comprobante original inválido'},'HISTORY_SAVE_FAILED','comercial');checkState('PENDIENTE VOBO');
+   s=read();delete s.historyFail;save(s);
+   const primera=await ok('vobo.php?etapa=comercial',{accion:'correccion',folio,motivo:'Comprobante original inválido'},'comercial');
+   assert.equal(primera.historialConfirmado,true);checkState('CORRECCION');
+   s=read();for(const item of Object.values(s.items)){item.fields.field_1='PENDIENTE COBRANZA';item.fields.field_64=30000;}
+   s.files[folio]['COMPROBANTE_PAGO_QA.pdf']=Buffer.from('comprobante CORREGIDO').toString('base64');save(s);
+   const segunda=await ok('vobo.php?etapa=cobranza',{accion:'correccion',folio,motivo:'Revisar segundo comprobante'},'cobranza');
+   assert.equal(segunda.historialConfirmado,true);assert.notEqual(primera.historialRevision,segunda.historialRevision);
+   s=read();for(const item of Object.values(s.items))item.fields.field_1='APROBADA';save(s);
+   const h=await ok('vobo.php?etapa=cobranza',{accion:'historial',folio},'cobranza');
+   assert.equal(h.historial.length,2);assert(h.historial.every(x=>x.confirmada&&x.documentos.length===1));
+   const v1=h.historial.find(x=>x.revision===primera.historialRevision);
+   assert.equal(v1.componentes.length,2);
+   assert(v1.componentes[0].campos.some(x=>x.campo==='field_64'&&x.antes===20000&&x.actual===30000&&x.cambio));
+   const href=base+'/api/solicitud-venta-qa/historial-archivo.php?folio='+folio+'&revision='+primera.historialRevision+'&numero=1';
+   const response=await fetch(href,{headers:{'X-QA-Actor':'cobranza'}});assert.equal(response.status,200);assert.equal(await response.text(),'comprobante ORIGINAL');
+   assert.equal((await fetch(href,{headers:{'X-QA-Actor':'vendedor'}})).status,403);
+   assert.equal((await fetch(href.replace(folio,'SV-2026-999999'),{headers:{'X-QA-Actor':'cobranza'}})).status,404);
+   await no('vobo.php?etapa=cobranza',{accion:'historial',folio},'COBRANZA_FORBIDDEN','vendedor');
+   const actual=read();assert.equal(actual.files[folio]['COMPROBANTE_PAGO_QA.pdf'],Buffer.from('comprobante CORREGIDO').toString('base64'));
+   assert.equal(actual.items['73'].fields.field_1,'APROBADA');
+ });
  await runCase('Reapertura completa de Cobranza, no destruir datos y archivos',async()=>{
    fixture('SERVICIO','PREVISION','CREDITO');
    const s=read(),f=s.items['73'].fields;
@@ -580,7 +628,19 @@ async function main(){
    for(const id of ['73','74'])assert.deepEqual(after.items[id].fields,{...before.items[id].fields,field_1:'CANCELADA'});
    await no('validar.php',{folio},'DRAFT_NOT_EDITABLE');
    await no('reabrir-correccion.php',{folio,itemId:'73'},'CORRECTION_NOT_EDITABLE');
-   assert.equal((await cancel(body)).ok,true);assert.deepEqual(read(),after);
+   // SharePoint cambia el ETag al cancelar. Un reintento con la versión
+   // anterior debe respetar el control de concurrencia, sin modificar nada.
+   assert.notEqual(after.items['73'].eTag,body.revision);
+   assert.notEqual(after.items['74'].eTag,'fixture-revision-74');
+   const stale=await cancel(body);
+   assert.equal(stale.status,409,JSON.stringify(stale));
+   assert.equal(stale.error,'DRAFT_CONFLICT',JSON.stringify(stale));
+   assert.deepEqual(read(),after);
+   // Con la versión vigente, repetir la cancelación es idempotente:
+   // los dos componentes permanecen CANCELADA y no se toca el expediente.
+   const retry=await cancel({...body,revision:after.items['73'].eTag});
+   assert.equal(retry.ok,true,JSON.stringify(retry));
+   assert.deepEqual(read(),after);
  });
 
  console.log('RESUMEN_SIMULACION_INTEGRAL '+JSON.stringify({aprobadas:count,fallidas:failures.length,fallos:failures,alcance:'Navegador local, carga multipart, endpoints PHP de firma y dos Vo.Bo., Graph simulado; no prueba SSO real ni entrega de correo'}));

@@ -12,6 +12,7 @@ case "$DEPLOY_SCOPE" in
   modalidad_pago) DEPLOY_SCOPE=modalidad_pago ;;
   urna_cremacion) DEPLOY_SCOPE=urna_cremacion ;;
   referencias_contrato) DEPLOY_SCOPE=referencias_contrato ;;
+  historial_seguimiento) DEPLOY_SCOPE=historial_seguimiento ;;
   sesion|session) DEPLOY_SCOPE=session ;;
   completo|full) DEPLOY_SCOPE=full ;;
   *) echo "Alcance invalido: $DEPLOY_SCOPE" >&2; exit 2 ;;
@@ -73,6 +74,16 @@ case "$DEPLOY_SCOPE" in
     add_tree solicitud-venta/ayuda
     add_file solicitud-venta/index.php
     add_file solicitud-venta/inicio/index.php
+    add_file solicitud-venta/vobo/index.php
+    ;;
+  historial_seguimiento)
+    # Solo evidencia histórica y consulta gerencial. Dependencias primero, UI al final.
+    add_file api/solicitud-venta/historial-correcciones.php
+    add_file api/solicitud-venta/autorizacion.php
+    add_file api/solicitud-venta/historial-archivo.php
+    add_file api/solicitud-venta/vobo.php
+    add_file solicitud-venta/vobo/vobo.css
+    add_file solicitud-venta/vobo/vobo.js
     add_file solicitud-venta/vobo/index.php
     ;;
   referencias_contrato)

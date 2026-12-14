@@ -56,7 +56,7 @@ $approveLabel = $isCobranza ? 'Aprobar Cobranza' : 'Aprobar Vo.Bo. Comercial';
   <meta name="theme-color" content="#ffffff">
   <title><?= htmlspecialchars($pageTitle, ENT_QUOTES, 'UTF-8') ?> | Jardines de Juan Pablo</title>
   <link rel="stylesheet" href="/assets/css/account-menu.css">
-  <link rel="stylesheet" href="./vobo.css?v=20261207-jdjp-ui-v3">
+  <link rel="stylesheet" href="./vobo.css?v=20261214-historial-1">
   <link rel="stylesheet" href="./vobo-expediente.css?v=20260903-expediente-1">
 <style id="svHelpLinkStyle">
 .sv-help-link{box-sizing:border-box;display:inline-flex;align-items:center;justify-content:center;gap:6px;flex:none;min-height:44px;padding:0 11px;color:#19496f;background:#fff;border:1px solid #c9dbea;border-radius:10px;font:700 13px/1.2 "Segoe UI",Arial,sans-serif;text-decoration:none;white-space:nowrap}
@@ -109,6 +109,33 @@ $approveLabel = $isCobranza ? 'Aprobar Cobranza' : 'Aprobar Vo.Bo. Comercial';
       <div class="panel-heading"><div><h2>Bandeja</h2><p id="listCount">Consultando solicitudes...</p></div></div>
       <div id="requestsList" class="requests-list"></div>
       <div id="emptyState" class="empty-state" hidden>No hay solicitudes pendientes en esta etapa.</div>
+      <?php if (!$isCobranza && svSolicitudCanSeguimientoGerencial()): ?>
+      <details id="seguimientoGerencial" class="detail-block seguimiento-gerencial">
+        <summary><strong>Seguimiento de solicitudes</strong> — consulta gerencial</summary>
+        <p class="muted">Una fila por folio. La última modificación no necesariamente coincide con el inicio de la etapa. Esta vista no autoriza ni modifica solicitudes.</p>
+        <div class="seguimiento-filtros">
+          <label>Buscar folio o asesor<input id="sgBuscar" type="search" placeholder="Folio, asesor"></label>
+          <label>Etapa<select id="sgEtapa"><option value="TRAMITE">En trámite (todas)</option><option value="TODAS">Todas, incluidas aprobadas y canceladas</option></select></label>
+          <label>Asesor<select id="sgAsesor"><option value="">Todos</option></select></label>
+          <label>Sucursal<select id="sgSucursal"><option value="">Todas</option></select></label>
+          <label>Fecha desde<input id="sgDesde" type="date"></label>
+          <label>Fecha hasta<input id="sgHasta" type="date"></label>
+          <button type="button" id="sgRecargar" class="secondary-button">Actualizar seguimiento</button>
+        </div>
+        <div id="sgResumen" class="summary-grid" aria-live="polite"></div>
+        <p id="sgEstado" class="muted" role="status"></p>
+        <div class="seguimiento-tabla-wrap"><table class="seguimiento-tabla"><thead><tr><th>Folio / fecha</th><th>Asesor</th><th>Sucursal</th><th>Etapa actual</th><th>Última modificación</th></tr></thead><tbody id="sgFilas"></tbody></table></div>
+        <button type="button" id="sgMas" class="secondary-button" hidden>Mostrar más</button>
+      </details>
+      <?php endif; ?>
+      <details class="detail-block" id="historialConsulta">
+        <summary><strong>Historial de correcciones por folio</strong></summary>
+        <p class="muted">Consulta de evidencia, incluso si la solicitud ya se aprobó. No cambia el estado.</p>
+        <label for="historialFolio">Folio de solicitud</label>
+        <input id="historialFolio" type="search" placeholder="SV-2026-000001" maxlength="32">
+        <button id="historialBuscar" class="secondary-button" type="button">Consultar historial</button>
+        <div id="historialResultado" aria-live="polite"></div>
+      </details>
       <section class="detail-block" aria-label="Seguimiento de correcciones"><h3>Solicitudes en corrección</h3><p id="correccionesCount" class="muted">Consultando seguimiento...</p><div id="correccionesList" class="requests-list"></div></section>
     </section>
 
@@ -120,6 +147,7 @@ $approveLabel = $isCobranza ? 'Aprobar Cobranza' : 'Aprobar Vo.Bo. Comercial';
       <div id="summaryGrid" class="summary-grid"></div>
       <section class="detail-block"><h3>Componentes de la venta</h3><div id="componentsList" class="components-list"></div></section>
       <section class="detail-block"><h3>Documentación y firmas</h3><div id="documentsList" class="documents-grid"></div></section>
+      <section class="detail-block"><h3>Historial de correcciones</h3><p class="muted">Versiones anteriores resguardadas y diferencias contra la versión actual.</p><button id="historialDetalleBtn" type="button" class="secondary-button">Ver versiones anteriores</button><div id="historialDetalleResultado" aria-live="polite"></div></section>
       <section class="detail-block"><h3>Información capturada</h3><p class="muted">Se muestran únicamente los campos capturados en la solicitud, con los mismos nombres utilizados por el vendedor.</p><div id="detailFields" class="detail-grid"></div></section>
 
       <?php if (!$isCobranza): ?>
@@ -157,7 +185,7 @@ $approveLabel = $isCobranza ? 'Aprobar Cobranza' : 'Aprobar Vo.Bo. Comercial';
       };
     })();
   </script>
-  <script src="./vobo.js?v=20261211-modalidad-1"></script>
+  <script src="./vobo.js?v=20261214-historial-1"></script>
   <script src="./vobo-expediente.js?v=20260903-expediente-1"></script>
 </body>
 </html>

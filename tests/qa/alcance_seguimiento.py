@@ -65,3 +65,13 @@ referencias=subprocess.run(['bash',str(root/'tools/deploy_solicitud_ftps.sh')],c
     capture_output=True,text=True,check=True)
 assert [line[5:] for line in referencias.stdout.splitlines() if line.startswith('PLAN ')]==expected_referencias,referencias.stdout
 print('PASS alcance referencias: cuatro archivos, sin FTP.')
+
+# Certificar la lista exacta y el orden de publicación del nuevo alcance.
+expected_historial=["api/solicitud-venta/historial-correcciones.php","api/solicitud-venta/autorizacion.php","api/solicitud-venta/historial-archivo.php","api/solicitud-venta/vobo.php","solicitud-venta/vobo/vobo.css","solicitud-venta/vobo/vobo.js","solicitud-venta/vobo/index.php"]
+historial=subprocess.run(['bash',str(root/'tools/deploy_solicitud_ftps.sh')],cwd=bundle,
+    env={**os.environ,'SOLICITUD_DEPLOY_SCOPE':'historial_seguimiento','SOLICITUD_DEPLOY_DRY_RUN':'1'},
+    capture_output=True,text=True,check=True)
+assert [line[5:] for line in historial.stdout.splitlines() if line.startswith('PLAN ')]==expected_historial,historial.stdout
+assert all((bundle/f).is_file() for f in expected_historial)
+assert 'historial_seguimiento' in (root/'.github/workflows/publicar-solicitud-cpanel.yml').read_text()
+print('PASS alcance historial y seguimiento: exactamente siete archivos, dependencias primero, interfaz al final, sin FTP.')
