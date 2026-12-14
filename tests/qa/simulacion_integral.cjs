@@ -628,7 +628,19 @@ async function main(){
    for(const id of ['73','74'])assert.deepEqual(after.items[id].fields,{...before.items[id].fields,field_1:'CANCELADA'});
    await no('validar.php',{folio},'DRAFT_NOT_EDITABLE');
    await no('reabrir-correccion.php',{folio,itemId:'73'},'CORRECTION_NOT_EDITABLE');
-   assert.equal((await cancel(body)).ok,true);assert.deepEqual(read(),after);
+   // SharePoint cambia el ETag al cancelar. Un reintento con la versión
+   // anterior debe respetar el control de concurrencia, sin modificar nada.
+   assert.notEqual(after.items['73'].eTag,body.revision);
+   assert.notEqual(after.items['74'].eTag,'fixture-revision-74');
+   const stale=await cancel(body);
+   assert.equal(stale.status,409,JSON.stringify(stale));
+   assert.equal(stale.error,'DRAFT_CONFLICT',JSON.stringify(stale));
+   assert.deepEqual(read(),after);
+   // Con la versión vigente, repetir la cancelación es idempotente:
+   // los dos componentes permanecen CANCELADA y no se toca el expediente.
+   const retry=await cancel({...body,revision:after.items['73'].eTag});
+   assert.equal(retry.ok,true,JSON.stringify(retry));
+   assert.deepEqual(read(),after);
  });
 
  console.log('RESUMEN_SIMULACION_INTEGRAL '+JSON.stringify({aprobadas:count,fallidas:failures.length,fallos:failures,alcance:'Navegador local, carga multipart, endpoints PHP de firma y dos Vo.Bo., Graph simulado; no prueba SSO real ni entrega de correo'}));
