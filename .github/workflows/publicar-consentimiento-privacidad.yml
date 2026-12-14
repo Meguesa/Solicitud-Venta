@@ -75,6 +75,17 @@ jobs:
             done <<< "$cambios"
             if [[ "$permitido" == 1 && -n "$cambios" ]]; then alcance=urna_cremacion; fi
           fi
+          if [[ "$GITHUB_EVENT_NAME" == push && "$HEAD_MESSAGE" == *'[contrato-ch-prevision]'* ]] && git cat-file -e "${BEFORE}^{commit}" 2>/dev/null; then
+            cambios="$(git diff --name-only "$BEFORE" "$GITHUB_SHA")"
+            permitido=1
+            while IFS= read -r archivo; do
+              case "$archivo" in
+                api/solicitud-venta/contratos-procap.php|tests/qa/sobreimpresion_contratos.php|tests/qa/validar_sobreimpresion.py|tools/deploy_solicitud_ftps.sh|tests/qa/alcance_seguimiento.py|.github/workflows/publicar-solicitud-cpanel.yml|.github/workflows/publicar-consentimiento-privacidad.yml) ;;
+                *) permitido=0 ;;
+              esac
+            done <<< "$cambios"
+            if [[ "$permitido" == 1 && -n "$cambios" ]]; then alcance=contrato_ch_prevision; fi
+          fi
           gh workflow run publicar-solicitud-cpanel.yml \
             --repo "${GITHUB_REPOSITORY}" \
             --ref main \

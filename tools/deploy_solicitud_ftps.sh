@@ -11,6 +11,7 @@ case "$DEPLOY_SCOPE" in
   vobo_importes) DEPLOY_SCOPE=vobo_importes ;;
   modalidad_pago) DEPLOY_SCOPE=modalidad_pago ;;
   urna_cremacion) DEPLOY_SCOPE=urna_cremacion ;;
+  contrato_ch_prevision) DEPLOY_SCOPE=contrato_ch_prevision ;;
   sesion|session) DEPLOY_SCOPE=session ;;
   completo|full) DEPLOY_SCOPE=full ;;
   *) echo "Alcance invalido: $DEPLOY_SCOPE" >&2; exit 2 ;;
@@ -73,6 +74,10 @@ case "$DEPLOY_SCOPE" in
     add_file solicitud-venta/index.php
     add_file solicitud-venta/inicio/index.php
     add_file solicitud-venta/vobo/index.php
+    ;;
+  contrato_ch_prevision)
+    # Solo el generador; el mapa original y las demas dependencias no cambian.
+    add_file api/solicitud-venta/contratos-procap.php
     ;;
   urna_cremacion)
     # Solo la regla de captura y la normalizacion al guardar una urna.

@@ -7,6 +7,25 @@ if(!is_dir($dir)&&!mkdir($dir,0700,true))throw new RuntimeException('output dir'
 $maps=svContratoMapas();
 $counts=['AF_PREVISION'=>32,'AF_UI'=>33,'CH_PREVISION'=>27,'CH_UI'=>33,'LOTE'=>36,'TOTAL_SERVICE'=>31];
 check(count($maps)===6&&array_sum(array_map(static fn($m)=>count($m['campos']),$maps))===192,'mapa V3 192 campos exactos (SHA-256)');
+// Certificar el cambio de coordenadas contra el mapa original con hash validado.
+$raw=file_get_contents(__DIR__.'/../../api/solicitud-venta/contratos-plantillas-v3.txt');
+$original=[];$plantilla='';
+foreach(explode("\n",trim($raw)) as $line){
+    if(str_contains($line,'|')){[$plantilla,$pages]=explode('|',$line);$original[$plantilla]=['paginas'=>(int)$pages,'campos'=>[]];continue;}
+    [$pg,$key,$x0,$y0,$x1,$y1,$size,$align,$flags]=explode(',',$line);
+    $original[$plantilla]['campos'][]=[(int)$pg,$key,(float)$x0,(float)$y0,(float)$x1,(float)$y1,(float)$size,(int)$align,(int)$flags];
+}
+$esperados=['cliente_no'=>20.0,'solicitud_no'=>20.0,'proveedor'=>18.5,'cliente_nombre'=>18.5,'proveedor_declaracion'=>15.5,'nacionalidad'=>12.0,'correo'=>12.5,'telefono'=>12.5,'rfc'=>12.5,'calle'=>12.5,'numero'=>12.5,'colonia'=>12.5,'cp'=>12.5,'municipio'=>12.5,'estado'=>12.5,'subtotal'=>5.5,'iva'=>5.5,'intereses'=>5.5,'total'=>5.5,'letra'=>6.5,'ciudad_firma'=>-4.5,'estado_firma'=>-4.5,'dia_firma'=>-4.5,'mes_firma'=>-4.5,'ano_firma'=>-4.5];
+foreach($original as $tpl=>$spec){
+    check($maps[$tpl]['paginas']===$spec['paginas'],'paginas conservadas '.$tpl);
+    foreach($spec['campos'] as $i=>$campo){
+        $nuevo=$maps[$tpl]['campos'][$i];
+        $dy=$tpl==='CH_PREVISION'?($esperados[$campo[1]]??0.0):0.0;
+        $campo[3]=round($campo[3]+$dy,3);$campo[5]=round($campo[5]+$dy,3);
+        if($campo!==$nuevo)throw new RuntimeException('Cambio de coordenada no autorizado '.$tpl.' '.$campo[1]);
+    }
+}
+check(svContratoFechaPropuesta(new DateTimeImmutable('2026-12-15T02:30:00Z'))===['dia_firma'=>'14','mes_firma'=>'DICIEMBRE','ano_firma'=>'2026'],'fecha propuesta zona Monterrey');
 function fixture(string $tipo,string $suc,string $op,int $i=1,int $n=1,int $monto=60000):array{
     global $folio;
     return ['id'=>(string)$i,'fields'=>['Title'=>$folio,'Solicitud_Grupo'=>$folio,'field_1'=>'APROBADA','VoBo_Estatus'=>'APROBADO','Cobranza_Estatus'=>'APROBADO','Componente_Numero'=>$i,'Componente_Total'=>$n,'Tipo_Componente'=>$tipo,'field_49'=>$suc,'field_47'=>$op,'field_62'=>'CONTADO','field_63'=>$monto,'Monto_Componente'=>$monto,'field_8'=>'ÁLVARO QA','field_9'=>'MUÑOZ PÉREZ','Cliente_Apellido_Paterno'=>'MUÑOZ','Cliente_Apellido_Materno'=>'PÉREZ','Cliente_Nacionalidad'=>'MEXICANA','field_10'=>'1985-06-15','field_11'=>41,'field_15'=>'CALLE FICTICIA','field_16'=>'25','field_17'=>'CENTRO','field_18'=>'MONTERREY','field_19'=>'NUEVO LEÓN','field_20'=>'64000','field_21'=>'8100000000','field_22'=>'prueba@example.invalid','field_6'=>'TEST850615AA1','field_41'=>'SUSTITUTO FICTICIO','field_52'=>'CREMACION','field_53'=>'ATAUD MADERA BASICO','field_55'=>'12 HORAS','field_89'=>'FINADO FICTICIO','field_90'=>'QA','Propiedad_Subtipo'=>'LOTE JARDIN','field_57'=>'ORO','field_58'=>'A','field_59'=>'10']];
@@ -22,6 +41,11 @@ foreach([['SERVICIO','CHURUBUSCO','PREVISION','CH_PREVISION'],['SERVICIO','CHURU
     check(substr_count($a['contenidoLocal'],'/FT /Tx')===$counts[$template]&&substr_count($a['contenidoLocal'],'/MediaBox [0 0 612 1008]')===$maps[$template]['paginas'],'formulario Legal '.$template);
     file_put_contents($dir.'/'.$template.'.pdf',$a['contenidoLocal']);
     $expected[$template]=['pages'=>$maps[$template]['paginas'],'fields'=>$maps[$template]['campos']];
+    if($template==='CH_PREVISION'){
+        $expected[$template]['fechaPropuesta']=svContratoFechaPropuesta();
+        check(str_contains($a['contenidoLocal'],'/PrintScaling /None'),'CH sin escalado automatico');
+        check(str_contains(implode(' ',$r['avisos']),'Confirmar y completar lugar y fecha reales'),'fecha sugerida con advertencia');
+    }
 }
 file_put_contents($dir.'/expected.json',json_encode($expected,JSON_THROW_ON_ERROR));
 $a=fixture('SERVICIO','CHURUBUSCO','PREVISION',1,2,60000);$b=fixture('LOTE','PANTEON','PREVISION',2,2,40000);

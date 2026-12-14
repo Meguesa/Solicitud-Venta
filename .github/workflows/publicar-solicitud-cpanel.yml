@@ -26,6 +26,7 @@ on:
           - vobo_importes
           - modalidad_pago
           - urna_cremacion
+          - contrato_ch_prevision
           - sesion
           - completo
           - qa_integral
