@@ -11,6 +11,7 @@ case "$DEPLOY_SCOPE" in
   vobo_importes) DEPLOY_SCOPE=vobo_importes ;;
   modalidad_pago) DEPLOY_SCOPE=modalidad_pago ;;
   urna_cremacion) DEPLOY_SCOPE=urna_cremacion ;;
+  referencias_contrato) DEPLOY_SCOPE=referencias_contrato ;;
   sesion|session) DEPLOY_SCOPE=session ;;
   completo|full) DEPLOY_SCOPE=full ;;
   *) echo "Alcance invalido: $DEPLOY_SCOPE" >&2; exit 2 ;;
@@ -73,6 +74,13 @@ case "$DEPLOY_SCOPE" in
     add_file solicitud-venta/index.php
     add_file solicitud-venta/inicio/index.php
     add_file solicitud-venta/vobo/index.php
+    ;;
+  referencias_contrato)
+    # Clave de lujo y referencia aprobada en sobreimpresion. Sin calibracion de papel.
+    add_file api/solicitud-venta/componentes.php
+    add_file api/solicitud-venta/servicios.php
+    add_file api/solicitud-venta/contratos-procap.php
+    add_file solicitud-venta/config.js
     ;;
   urna_cremacion)
     # Solo la regla de captura y la normalizacion al guardar una urna.

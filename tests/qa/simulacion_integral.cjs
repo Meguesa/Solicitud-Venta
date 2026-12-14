@@ -367,6 +367,9 @@ async function main(){
  }
  await component.locator('.component-service-duracion').selectOption('12 HORAS');
  await component.locator('.component-service-numero').fill('9001');
+ await component.locator('.component-service-ataud').selectOption('ATAUD MADERA DE LUJO');
+ assert.equal(await component.locator('.component-service-clave').inputValue(),'VI-ATMADLX-9001','Clave correcta de ataud de lujo');
+ assert.equal(await page.evaluate(()=>window.solicitudVentaComponentesObtener()[0].servicioClave),'VI-ATMADLX-9001');
  await component.locator('.component-base').fill('60000');
  await page.locator('#wizardNext').click();
  assert.match(await page.locator('#wizardStepLabel').textContent(),/^Paso 2 de /);
@@ -418,6 +421,16 @@ async function main(){
        assert.equal(fields.field_52,tipo);
        if(tipo==='VELACION E INHUMACION (CON OPCION A CREMACION)')assert.equal(fields.field_4,'VI-ATMADBA-9001','La clave de ProcaP no cambia');
      }
+   }
+ });
+ await runCase('Ataud de lujo: clave ATMADLX en ambos endpoints, prevision y UI',async()=>{
+   for(const operacion of ['PREVISION','USO INMEDIATO']){
+     fixture('SERVICIO',operacion,'CONTADO');
+     const componente={tipoSolicitud:'SERVICIO',tipoOperacion:operacion,servicioTipo:'VELACION E INHUMACION (CON OPCION A CREMACION)',servicioAtaud:'ATAUD MADERA DE LUJO',servicioUrna:'URNA MARMOL',servicioDuracion:'24 HORAS',servicioNumero:'9001',precioBaseComponente:100000,montoComponente:100000,sucursal:'CHURUBUSCO'};
+     const synced=await ok('componentes.php',{folio,itemId:'73',componentes:[componente],distribucionTipo:'AUTOMATICA'});
+     assert.equal(read().items['73'].fields.field_4,'VI-ATMADLX-9001');
+     await ok('servicios.php',{folio,componentes:[componente],registros:synced.registros});
+     assert.equal(read().items['73'].fields.field_4,'VI-ATMADLX-9001');
    }
  });
  // 3 tipos x 2 operaciones x 2 pagos: endpoint real de inicio y pantalla real de firma.

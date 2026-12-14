@@ -57,3 +57,11 @@ urna=subprocess.run(['bash',str(root/'tools/deploy_solicitud_ftps.sh')],cwd=bund
     capture_output=True,text=True,check=True)
 assert [line[5:] for line in urna.stdout.splitlines() if line.startswith('PLAN ')]==expected_urna,urna.stdout
 print('PASS alcance urna: dos archivos, sin FTP.')
+
+
+expected_referencias=["api/solicitud-venta/componentes.php","api/solicitud-venta/servicios.php","api/solicitud-venta/contratos-procap.php","solicitud-venta/config.js"]
+referencias=subprocess.run(['bash',str(root/'tools/deploy_solicitud_ftps.sh')],cwd=bundle,
+    env={**os.environ,'SOLICITUD_DEPLOY_SCOPE':'referencias_contrato','SOLICITUD_DEPLOY_DRY_RUN':'1'},
+    capture_output=True,text=True,check=True)
+assert [line[5:] for line in referencias.stdout.splitlines() if line.startswith('PLAN ')]==expected_referencias,referencias.stdout
+print('PASS alcance referencias: cuatro archivos, sin FTP.')

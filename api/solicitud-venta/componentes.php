@@ -257,7 +257,7 @@ function claveServicio(string $servicioTipo, string $ataud, string $numero, stri
     $ataudes = [
         'ATAUD MADERA BASICO' => 'ATMADBA',
         'ATAUD MADERA EXCLUSIVO' => 'ATMADEX',
-        'ATAUD MADERA DE LUJO' => 'ATMADLU',
+        'ATAUD MADERA DE LUJO' => 'ATMADLX',
         'ATAUD METALICO BASICO' => 'ATMETBA',
         'ATAUD METALICO EXCLUSIVO' => 'ATMETEX',
         'OTRO' => 'ATOTRO',

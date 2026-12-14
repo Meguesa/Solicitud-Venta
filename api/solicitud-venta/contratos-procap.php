@@ -150,9 +150,15 @@ function svContratoValores(string $folio,array $p): array {
     // Conservar exactamente el desglose de la corrida validada. Si no se
     // reconoce el PDF o no existe reparto aprobado, no inventar importes.
     $d=$p['desglose']??null;
-    // No convertir folio del portal en número de cliente/contrato ProcaP,
-    // no sustituir fecha de firma por fecha de aprobación, no inventar IVA.
+    // En los cuatro formatos de servicio, No. Contratante corresponde a
+    // CLAVE / REFERENCIA del componente aprobado (field_4). No usar el folio,
+    // ni la referencia del principal para un componente adicional.
+    // Lote y Total Service consolidado conservan sus reglas anteriores.
+    $refServicio=in_array($p['plantilla'],['CH_PREVISION','CH_UI','AF_PREVISION','AF_UI'],true)
+        ? svContratoTexto($c,'field_4') : '';
+    // No sustituir fecha de firma por fecha de aprobación, ni inventar IVA.
     return array_merge([
+        'cliente_no'=>$refServicio,
         'solicitud_no'=>$folio,'proveedor'=>$proveedor,'proveedor_declaracion'=>$proveedor,
         'cliente_nombre'=>$nombre,'nombres'=>$nombres,'paterno'=>$paterno,'materno'=>$materno,
         'nacionalidad'=>$t('Cliente_Nacionalidad'),'correo'=>$t('field_22'),
@@ -264,7 +270,12 @@ function svContratoPrepararCorreo(string $folio,array $grupo,?string $corridaPdf
         $n=$p['numero'];$plantilla=$p['plantilla'];
         if($plantilla==='SIN_FORMATO'){$avisos[]='Componente '.$n.': sin formato contractual confirmado (revisar tipo y sucursal).';continue;}
         try{
-            $r=svContratoRenderMapa($plantilla,svContratoValores($folio,$p));
+            $valores=svContratoValores($folio,$p);
+            // No alterar silenciosamente una clave ya aprobada. Las nuevas
+            // capturas usan ATMADLX; una referencia histórica requiere revisión.
+            if(preg_match('/(?:^|-)ATMADLU(?:-|$)/i',$valores['cliente_no']??''))
+                $avisos[]='Componente '.$n.': referencia histórica ATMADLU; verificar contra ProcaP y corregir a ATMADLX si corresponde antes de imprimir.';
+            $r=svContratoRenderMapa($plantilla,$valores);
             $name='SOBREIMPRESION_'.$folio.'_'.str_pad((string)$n,2,'0',STR_PAD_LEFT).'_'.$plantilla.'.pdf';
             $adjuntos[]=['id'=>'','name'=>$name,'contentType'=>'application/pdf','size'=>strlen($r['pdf']),'contenidoLocal'=>$r['pdf']];
             if($r['pendientes'])$avisos[]='Componente '.$n.' ('.$plantilla.'): campos editables pendientes de revisar o completar: '.implode(', ',str_replace('_',' ',$r['pendientes'])).'.';
