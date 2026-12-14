@@ -265,8 +265,10 @@ function configurarDatosServicioPorComponente() {
       };
 
       const actualizarUrna = () => {
-        const esInhumacion = String(servicioTipo.value || "").toUpperCase().includes("INHUMACION");
-        if (esInhumacion) {
+        const servicio = String(servicioTipo.value || "").trim().toUpperCase();
+        // La opcion a cremacion admite urna; solo la inhumacion sin esa opcion la bloquea.
+        const esInhumacionExclusiva = ["VELACION E INHUMACION", "INHUMACION DIRECTA"].includes(servicio);
+        if (esInhumacionExclusiva) {
           urna.value = "NO APLICA";
           urna.disabled = true;
         } else {

@@ -64,6 +64,17 @@ jobs:
             done <<< "$cambios"
             if [[ "$permitido" == 1 && -n "$cambios" ]]; then alcance=modalidad_pago; fi
           fi
+          if [[ "$GITHUB_EVENT_NAME" == push && "$HEAD_MESSAGE" == *'[urna-cremacion]'* ]] && git cat-file -e "${BEFORE}^{commit}" 2>/dev/null; then
+            cambios="$(git diff --name-only "$BEFORE" "$GITHUB_SHA")"
+            permitido=1
+            while IFS= read -r archivo; do
+              case "$archivo" in
+                src/js/config.js|api/solicitud-venta/componentes.php|tests/qa/simulacion_integral.cjs|tools/deploy_solicitud_ftps.sh|tests/qa/alcance_seguimiento.py|.github/workflows/publicar-solicitud-cpanel.yml|.github/workflows/publicar-consentimiento-privacidad.yml) ;;
+                *) permitido=0 ;;
+              esac
+            done <<< "$cambios"
+            if [[ "$permitido" == 1 && -n "$cambios" ]]; then alcance=urna_cremacion; fi
+          fi
           gh workflow run publicar-solicitud-cpanel.yml \
             --repo "${GITHUB_REPOSITORY}" \
             --ref main \

@@ -295,7 +295,8 @@ function ataudNormalizado(string $servicioTipo, string $ataud): string
 
 function urnaNormalizada(string $servicioTipo, string $urna): string
 {
-    if (str_contains(strtoupper(trim($servicioTipo)), 'INHUMACION')) return 'NO APLICA';
+    // Con opcion a cremacion se conserva la urna elegida por el asesor.
+    if (in_array(strtoupper(trim($servicioTipo)), ['VELACION E INHUMACION', 'INHUMACION DIRECTA'], true)) return 'NO APLICA';
     return trim($urna);
 }
 

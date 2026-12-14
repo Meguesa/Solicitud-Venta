@@ -25,6 +25,7 @@ on:
           - seguimiento_correcciones
           - vobo_importes
           - modalidad_pago
+          - urna_cremacion
           - sesion
           - completo
           - qa_integral

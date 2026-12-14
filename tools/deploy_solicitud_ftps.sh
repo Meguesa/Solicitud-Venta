@@ -10,6 +10,7 @@ case "$DEPLOY_SCOPE" in
   seguimiento_correcciones) DEPLOY_SCOPE=correction_tracking ;;
   vobo_importes) DEPLOY_SCOPE=vobo_importes ;;
   modalidad_pago) DEPLOY_SCOPE=modalidad_pago ;;
+  urna_cremacion) DEPLOY_SCOPE=urna_cremacion ;;
   sesion|session) DEPLOY_SCOPE=session ;;
   completo|full) DEPLOY_SCOPE=full ;;
   *) echo "Alcance invalido: $DEPLOY_SCOPE" >&2; exit 2 ;;
@@ -72,6 +73,11 @@ case "$DEPLOY_SCOPE" in
     add_file solicitud-venta/index.php
     add_file solicitud-venta/inicio/index.php
     add_file solicitud-venta/vobo/index.php
+    ;;
+  urna_cremacion)
+    # Solo la regla de captura y la normalizacion al guardar una urna.
+    add_file api/solicitud-venta/componentes.php
+    add_file solicitud-venta/config.js
     ;;
   modalidad_pago)
     # Solo presentacion de modalidad y recursos de revision; dependencia primero.

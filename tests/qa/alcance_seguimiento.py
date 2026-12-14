@@ -49,3 +49,11 @@ modalidad=subprocess.run(['bash',str(root/'tools/deploy_solicitud_ftps.sh')],cwd
     capture_output=True,text=True,check=True)
 assert [line[5:] for line in modalidad.stdout.splitlines() if line.startswith('PLAN ')]==expected_modalidad,modalidad.stdout
 print('PASS alcance modalidad: nueve archivos, sin FTP.')
+
+
+expected_urna=['api/solicitud-venta/componentes.php','solicitud-venta/config.js']
+urna=subprocess.run(['bash',str(root/'tools/deploy_solicitud_ftps.sh')],cwd=bundle,
+    env={**os.environ,'SOLICITUD_DEPLOY_SCOPE':'urna_cremacion','SOLICITUD_DEPLOY_DRY_RUN':'1'},
+    capture_output=True,text=True,check=True)
+assert [line[5:] for line in urna.stdout.splitlines() if line.startswith('PLAN ')]==expected_urna,urna.stdout
+print('PASS alcance urna: dos archivos, sin FTP.')

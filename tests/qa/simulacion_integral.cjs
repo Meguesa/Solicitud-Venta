@@ -341,9 +341,30 @@ async function main(){
  // Captura válida y navegación real, sin reemplazar el DOM del formulario.
  const component=page.locator('#componentesSection .component-card').first();
  await component.locator('.component-sucursal').selectOption('CHURUBUSCO');
- await component.locator('.component-service-type').selectOption('VELACION Y CREMACION');
+ // La opcion a cremacion debe permitir urna en PREVISION, incluso al cambiar de servicio.
+ const servicioTipo=component.locator('.component-service-type');
+ const urna=component.locator('.component-service-urna');
+ for(const [tipo,bloqueada] of [
+   ['VELACION E INHUMACION',true],
+   ['VELACION E INHUMACION (CON OPCION A CREMACION)',false],
+   ['CREMACION DIRECTA',false],
+   ['VELACION Y CREMACION',false],
+   ['INHUMACION DIRECTA',true],
+   ['VELACION E INHUMACION (CON OPCION A CREMACION)',false]
+ ]){
+   await servicioTipo.selectOption(tipo);
+   assert.equal(await urna.isDisabled(),bloqueada,tipo);
+   if(bloqueada)assert.equal(await urna.inputValue(),'NO APLICA',tipo);
+   else{
+     await urna.selectOption('URNA MARMOL');
+     assert.equal(await urna.inputValue(),'URNA MARMOL',tipo);
+   }
+ }
  await component.locator('.component-service-ataud').selectOption('ATAUD MADERA BASICO');
- await component.locator('.component-service-urna').selectOption('URNA MARMOL');
+ for(const valor of ['URNA INFANTIL','URNA ECOLOGICA','URNA MARMOL']){
+   await urna.selectOption(valor);
+   assert.equal(await page.evaluate(()=>window.solicitudVentaComponentesObtener()[0].servicioUrna),valor);
+ }
  await component.locator('.component-service-duracion').selectOption('12 HORAS');
  await component.locator('.component-service-numero').fill('9001');
  await component.locator('.component-base').fill('60000');
@@ -354,6 +375,7 @@ async function main(){
  await comprobarPaso1();
  assert.equal(await component.locator('.component-service-numero').inputValue(),'9001');
  assert.equal(Number(await component.locator('.component-base').inputValue()),60000);
+ assert.equal(await urna.inputValue(),'URNA MARMOL','La urna elegida se conserva al regresar al paso 1');
  assert.equal(errors.length,0,errors.join('\n'));
  await ctx.close();
  });
@@ -376,6 +398,27 @@ async function main(){
    assert.equal(JSON.stringify(read().items['1']),original,'No tocar el item que coincide con el sufijo del folio');
    const ajeno=await post('componentes.php',{folio,componentes:[componente]},'otro');assert.equal(ajeno.ok,false);
    assert.equal(JSON.stringify(read().items['1']),original);
+ });
+ // Guardado real del componente contra Graph ficticio: nunca convertir la opcion a cremacion a NO APLICA.
+ await runCase('Urna: conservar seleccion con opcion a cremacion y normalizar solo inhumacion exclusiva',async()=>{
+   for(const operacion of ['PREVISION','USO INMEDIATO']){
+     for(const [tipo,urnaEsperada] of [
+       ['VELACION E INHUMACION','NO APLICA'],
+       ['VELACION E INHUMACION (CON OPCION A CREMACION)','URNA ECOLOGICA'],
+       ['VELACION Y CREMACION','URNA ECOLOGICA'],
+       ['CREMACION DIRECTA','URNA ECOLOGICA'],
+       ['INHUMACION DIRECTA','NO APLICA']
+     ]){
+       fixture('SERVICIO',operacion,'CONTADO');
+       const componente={tipoSolicitud:'SERVICIO',tipoOperacion:operacion,servicioTipo:tipo,servicioAtaud:'ATAUD MADERA BASICO',servicioUrna:'URNA ECOLOGICA',servicioDuracion:'12 HORAS',servicioNumero:'9001',precioBaseComponente:100000,montoComponente:100000,sucursal:'CHURUBUSCO'};
+       const synced=await ok('componentes.php',{folio,itemId:'73',componentes:[componente],distribucionTipo:'AUTOMATICA'});
+       await ok('servicios.php',{folio,componentes:[componente],registros:synced.registros});
+       const fields=read().items['73'].fields;
+       assert.equal(fields.field_54,urnaEsperada,operacion+' / '+tipo);
+       assert.equal(fields.field_52,tipo);
+       if(tipo==='VELACION E INHUMACION (CON OPCION A CREMACION)')assert.equal(fields.field_4,'VI-ATMADBA-9001','La clave de ProcaP no cambia');
+     }
+   }
  });
  // 3 tipos x 2 operaciones x 2 pagos: endpoint real de inicio y pantalla real de firma.
  for(const tipo of ['SERVICIO','LOTE','NICHO'])for(const operacion of ['PREVISION','USO INMEDIATO'])for(const pago of ['CONTADO','CREDITO']){
