@@ -24,6 +24,50 @@ function svContratoCentavos(mixed $v): ?int {
 function svContratoMoneda(?int $c): string {
     return $c===null?'':'$'.number_format($c/100,2,'.',',');
 }
+/**
+ * CH_PREVISION: calibracion preliminar basada en la prueba fisica del 14/12/2026.
+ * Desplazamientos en puntos PDF (positivo hacia arriba). Conservar el mapa V3
+ * original, anchos, orden de las cuatro paginas y las otras cinco plantillas.
+ * La prueba fisica a escala real es requisito antes de liberar esta rama.
+ */
+function svContratoAjusteChPrevision(string $campo): float {
+    $ajustes=[
+        'cliente_no'=>20.0,
+        'solicitud_no'=>20.0,
+        'proveedor'=>18.5,
+        'cliente_nombre'=>18.5,
+        'proveedor_declaracion'=>15.5,
+        'nacionalidad'=>12.0,
+        'correo'=>12.5,
+        'telefono'=>12.5,
+        'rfc'=>12.5,
+        'calle'=>12.5,
+        'numero'=>12.5,
+        'colonia'=>12.5,
+        'cp'=>12.5,
+        'municipio'=>12.5,
+        'estado'=>12.5,
+        'subtotal'=>5.5,
+        'iva'=>5.5,
+        'intereses'=>5.5,
+        'total'=>5.5,
+        'letra'=>6.5,
+        'ciudad_firma'=>-4.5,
+        'estado_firma'=>-4.5,
+        'dia_firma'=>-4.5,
+        'mes_firma'=>-4.5,
+        'ano_firma'=>-4.5,
+    ];
+    return $ajustes[$campo]??0.0;
+}
+function svContratoFechaPropuesta(?DateTimeImmutable $fecha=null): array {
+    $zona=new DateTimeZone('America/Monterrey');
+    $local=($fecha??new DateTimeImmutable('now',$zona))->setTimezone($zona);
+    $meses=['ENERO','FEBRERO','MARZO','ABRIL','MAYO','JUNIO','JULIO','AGOSTO','SEPTIEMBRE','OCTUBRE','NOVIEMBRE','DICIEMBRE'];
+    // Fecha sugerida de generacion para que se confirme/edite antes de firmar.
+    // No constituye evidencia de firma ni fecha de aprobacion.
+    return ['dia_firma'=>$local->format('d'),'mes_firma'=>$meses[(int)$local->format('n')-1],'ano_firma'=>$local->format('Y')];
+}
 function svContratoMapas(): array {
     static $maps=null;
     if($maps!==null)return $maps;
@@ -40,7 +84,8 @@ function svContratoMapas(): array {
         $row=explode(',',$line);
         if($name===''||count($row)!==9)throw new RuntimeException('Mapa V3 incorrecto.');
         [$page,$key,$x0,$y0,$x1,$y1,$size,$align,$flags]=$row;
-        $data[$name]['campos'][]=[(int)$page,$key,(float)$x0,(float)$y0,(float)$x1,(float)$y1,(float)$size,(int)$align,(int)$flags];
+        $dy=$name==='CH_PREVISION'?svContratoAjusteChPrevision($key):0.0;
+        $data[$name]['campos'][]=[(int)$page,$key,(float)$x0,round((float)$y0+$dy,3),(float)$x1,round((float)$y1+$dy,3),(float)$size,(int)$align,(int)$flags];
     }
     return $maps=$data;
 }
@@ -152,6 +197,8 @@ function svContratoValores(string $folio,array $p): array {
     $d=$p['desglose']??null;
     // No convertir folio del portal en número de cliente/contrato ProcaP,
     // no sustituir fecha de firma por fecha de aprobación, no inventar IVA.
+    // Para CH_PREVISION se prellena la fecha propuesta, editable y por confirmar.
+    $fechaPropuesta=$p['plantilla']==='CH_PREVISION'?svContratoFechaPropuesta():[];
     return array_merge([
         'solicitud_no'=>$folio,'proveedor'=>$proveedor,'proveedor_declaracion'=>$proveedor,
         'cliente_nombre'=>$nombre,'nombres'=>$nombres,'paterno'=>$paterno,'materno'=>$materno,
@@ -165,7 +212,7 @@ function svContratoValores(string $folio,array $p): array {
         'subtotal'=>svContratoMoneda($d['subtotal']??$base),'iva'=>svContratoMoneda($p['credito']?($d['iva']??null):$iva),
         'intereses'=>svContratoMoneda($p['credito']?($d['intereses']??null):0),'total'=>svContratoMoneda($p['total']),
         'letra'=>svContratoLetra($p['total']),'nombre_proveedor_firma'=>$proveedor,'nombre_cliente_firma'=>$nombre,
-    ],$nac);
+    ],$nac,$fechaPropuesta);
 }
 function svContratoPdfNum(float $n): string {return rtrim(rtrim(sprintf('%.3F',$n),'0'),'.')?:'0';}
 function svContratoPdfUnicode(string $s): string {
@@ -240,7 +287,8 @@ function svContratoRenderMapa(string $plantilla,array $valores): array {
     foreach($pageIds as $pg=>$id)$set($id,'<< /Type /Page /Parent '.$pages.' 0 R /MediaBox [0 0 612 1008] /Resources << /Font << /Helv '.$font.' 0 R >> >> /Contents '.$blank.' 0 R /Annots ['.implode(' ',$pageWidgets[$pg]).'] >>');
     $set($pages,'<< /Type /Pages /Count '.count($pageIds).' /Kids ['.implode(' ',array_map(static fn($id)=>$id.' 0 R',$pageIds)).'] >>');
     $set($acro,'<< /Fields ['.implode(' ',$fieldIds).'] /NeedAppearances false /DA (/Helv 8 Tf 0 g) /DR << /Font << /Helv '.$font.' 0 R >> >> >>');
-    $set($catalog,'<< /Type /Catalog /Pages '.$pages.' 0 R /AcroForm '.$acro.' 0 R >>');
+    $preferencias=$plantilla==='CH_PREVISION'?' /ViewerPreferences << /PrintScaling /None >>':'';
+    $set($catalog,'<< /Type /Catalog /Pages '.$pages.' 0 R /AcroForm '.$acro.' 0 R'.$preferencias.' >>');
     $pdf="%PDF-1.4\n";$offset=[0];
     foreach($objects as $index=>$o){$offset[]=strlen($pdf);$pdf.=($index+1)." 0 obj\n".$o."\nendobj\n";}
     $xref=strlen($pdf);$pdf.="xref\n0 ".count($offset)."\n0000000000 65535 f \n";
@@ -267,6 +315,7 @@ function svContratoPrepararCorreo(string $folio,array $grupo,?string $corridaPdf
             $r=svContratoRenderMapa($plantilla,svContratoValores($folio,$p));
             $name='SOBREIMPRESION_'.$folio.'_'.str_pad((string)$n,2,'0',STR_PAD_LEFT).'_'.$plantilla.'.pdf';
             $adjuntos[]=['id'=>'','name'=>$name,'contentType'=>'application/pdf','size'=>strlen($r['pdf']),'contenidoLocal'=>$r['pdf']];
+            if($plantilla==='CH_PREVISION')$avisos[]='Componente '.$n.': fecha de firma propuesta a partir de la fecha de generación (editable). Confirmar y completar lugar y fecha reales antes de firmar. Imprimir en Legal 100%, sin ajustar, y verificar alineación.';
             if($r['pendientes'])$avisos[]='Componente '.$n.' ('.$plantilla.'): campos editables pendientes de revisar o completar: '.implode(', ',str_replace('_',' ',$r['pendientes'])).'.';
             if($p['credito']&&in_array($plantilla,['CH_UI','AF_UI'],true)&&($p['desglose']['intereses']??0)>0)$avisos[]='Componente '.$n.': el formato UI no tiene un campo separado de intereses; revisar el contrato antes de imprimir.';
             if($p['credito']&&$p['total']===null)$avisos[]='Componente '.$n.': total con intereses no desglosado; completar únicamente con importes autorizados.';

@@ -29,6 +29,11 @@ for name, spec in expected.items():
     if 'intereses' in values: assert values['intereses']=='$0.00'
     assert values['nombre_proveedor_firma']=='Ing. Gabriel Guerra Meyer'
     assert 'MUÑOZ' in values['nombre_cliente_firma']
+    if name=='CH_PREVISION':
+        for campo,valor in spec['fechaPropuesta'].items(): assert values[campo]==valor,(name,campo)
+        assert values['ciudad_firma']==values['estado_firma']==''
+        assert r.trailer['/Root']['/ViewerPreferences']['/PrintScaling']=='/None'
+        assert len(r.pages)==4 and not r.pages[1].get('/Annots') and not r.pages[3].get('/Annots')
     text=subprocess.check_output(['pdftotext','-layout',str(pdf),'-'],text=True)
     assert '60,000.00' in text and 'Guerra Meyer' in text and 'MUÑOZ' in text,(name,text)
     subprocess.run(['pdftoppm','-f','1','-l',str(spec['pages']),'-r','100','-png',str(pdf),str(root/name)],check=True)
