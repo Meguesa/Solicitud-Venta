@@ -56,7 +56,7 @@ $approveLabel = $isCobranza ? 'Aprobar Cobranza' : 'Aprobar Vo.Bo. Comercial';
   <meta name="theme-color" content="#ffffff">
   <title><?= htmlspecialchars($pageTitle, ENT_QUOTES, 'UTF-8') ?> | Jardines de Juan Pablo</title>
   <link rel="stylesheet" href="/assets/css/account-menu.css">
-  <link rel="stylesheet" href="./vobo.css?v=20261214-seguimiento-qa-1">
+  <link rel="stylesheet" href="./vobo.css?v=20261214-historial-1">
   <link rel="stylesheet" href="./vobo-expediente.css?v=20260903-expediente-1">
 <style id="svHelpLinkStyle">
 .sv-help-link{box-sizing:border-box;display:inline-flex;align-items:center;justify-content:center;gap:6px;flex:none;min-height:44px;padding:0 11px;color:#19496f;background:#fff;border:1px solid #c9dbea;border-radius:10px;font:700 13px/1.2 "Segoe UI",Arial,sans-serif;text-decoration:none;white-space:nowrap}
@@ -185,7 +185,7 @@ $approveLabel = $isCobranza ? 'Aprobar Cobranza' : 'Aprobar Vo.Bo. Comercial';
       };
     })();
   </script>
-  <script src="./vobo.js?v=20261214-historial-qa-2"></script>
+  <script src="./vobo.js?v=20261214-historial-1"></script>
   <script src="./vobo-expediente.js?v=20260903-expediente-1"></script>
 </body>
 </html>

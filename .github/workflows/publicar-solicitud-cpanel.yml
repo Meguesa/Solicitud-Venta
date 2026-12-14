@@ -27,6 +27,7 @@ on:
           - modalidad_pago
           - urna_cremacion
           - referencias_contrato
+          - historial_seguimiento
           - sesion
           - completo
           - qa_integral

@@ -603,6 +603,7 @@
       } else {
         mostrarMensaje((data.message || 'Corrección registrada.') + ' No hay confirmación del correo (' + (n.estado || 'SIN_CONFIRMACION') + '). La corrección está guardada; avisa al vendedor desde Mis solicitudes. No repitas el rechazo.', 'error');
       }
+      if (data.historialAdvertencia) mostrarMensaje(String(data.historialAdvertencia) + ' ' + (data.message || 'Corrección registrada.'), 'error');
       ocultarCorreccion();
       mostrarBandeja();
       try {
