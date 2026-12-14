@@ -1,0 +1,44 @@
+name: Diagnostico temporal de historial (un archivo)
+on:
+  push:
+    branches: [ops/diagnostico-historial-20261214]
+    paths:
+      - 'api/solicitud-venta/diagnostico-historial.php'
+      - '.github/workflows/publicar-diagnostico-historial.yml'
+      - 'tools/deploy_solicitud_ftps.sh'
+permissions:
+  contents: read
+concurrency:
+  group: solicitud-produccion
+  cancel-in-progress: false
+jobs:
+  publicar:
+    if: github.ref == 'refs/heads/ops/diagnostico-historial-20261214' && github.event_name == 'push'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.2'
+          extensions: curl, json
+          coverage: none
+      - name: Validar sintaxis y destino unico
+        run: |
+          set -euo pipefail
+          php -l api/solicitud-venta/diagnostico-historial.php
+          bash -n tools/deploy_solicitud_ftps.sh
+          plan="$(SOLICITUD_DEPLOY_SCOPE=diagnostico_historial SOLICITUD_DEPLOY_DRY_RUN=1 bash tools/deploy_solicitud_ftps.sh | grep '^PLAN ')"
+          test "$plan" = 'PLAN api/solicitud-venta/diagnostico-historial.php'
+      - name: Instalar FTPS
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq lftp
+      - name: Publicar exclusivamente el diagnostico temporal
+        env:
+          FTP_SERVER: ${{ secrets.FTP_SERVER }}
+          FTP_USERNAME: ${{ secrets.FTP_USERNAME }}
+          FTP_PASSWORD: ${{ secrets.FTP_PASSWORD }}
+          SOLICITUD_DEPLOY_SCOPE: diagnostico_historial
+          SOLICITUD_DEPLOY_DRY_RUN: '0'
+        run: bash tools/deploy_solicitud_ftps.sh

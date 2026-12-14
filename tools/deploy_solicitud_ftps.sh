@@ -12,6 +12,7 @@ case "$DEPLOY_SCOPE" in
   modalidad_pago) DEPLOY_SCOPE=modalidad_pago ;;
   urna_cremacion) DEPLOY_SCOPE=urna_cremacion ;;
   referencias_contrato) DEPLOY_SCOPE=referencias_contrato ;;
+  diagnostico_historial) DEPLOY_SCOPE=diagnostico_historial ;;
   sesion|session) DEPLOY_SCOPE=session ;;
   completo|full) DEPLOY_SCOPE=full ;;
   *) echo "Alcance invalido: $DEPLOY_SCOPE" >&2; exit 2 ;;
@@ -74,6 +75,9 @@ case "$DEPLOY_SCOPE" in
     add_file solicitud-venta/index.php
     add_file solicitud-venta/inicio/index.php
     add_file solicitud-venta/vobo/index.php
+    ;;
+  diagnostico_historial)
+    add_file api/solicitud-venta/diagnostico-historial.php
     ;;
   referencias_contrato)
     # Clave de lujo y referencia aprobada en sobreimpresion. Sin calibracion de papel.
