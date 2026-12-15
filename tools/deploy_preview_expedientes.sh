@@ -4,7 +4,7 @@ root='solicitud-venta-qa/preview-expedientes-aprobados-20261215'
 cd _preview
 files=(lib/.htaccess lib/contratos-plantillas-v3.txt lib/importes-venta.php lib/contratos-corrida.php lib/contratos-procap.php lib/historial-correcciones.php lib/consulta-aprobadas.php lib/fondos.json inicio.css fondo.php)
 # Entry point is published last, after all its dependencies.
-files+=(expedientes-aprobados.php)
+files+=(lib/captura-contractual-lib.php captura-contractual-qa.php expedientes-aprobados.php)
 for f in "${files[@]}"; do
   [[ "$f" =~ ^[a-zA-Z0-9_./-]+$ && "$f" != *..* && "$f" != /* ]]
   test -s "$root/$f" && test ! -L "$root/$f"

@@ -4,6 +4,9 @@ on:
     branches: [ops/preview-expedientes-aprobados-20261215]
     paths:
       - 'tools/build_preview_expedientes.py'
+      - 'ops/captura-contractual-lib.php'
+      - 'ops/captura-contractual-qa.php'
+      - 'tests/qa/captura_contractual_qa.php'
       - 'tools/deploy_preview_expedientes.sh'
       - '.github/workflows/preview-expedientes-aprobados.yml'
 permissions:
@@ -36,6 +39,7 @@ jobs:
           grep -Fq 'class="sv-hoja-datos"' "$d/expedientes-aprobados.php"
           grep -Fq 'Imprimir solo información' "$d/expedientes-aprobados.php"
           php tests/qa/sobreimpresion_contratos.php /tmp/contratos-qa
+          php tests/qa/captura_contractual_qa.php "$d"
           bash -n tools/deploy_preview_expedientes.sh
           PREVIEW_DRY_RUN=1 bash tools/deploy_preview_expedientes.sh
       - name: Instalar cliente FTPS
