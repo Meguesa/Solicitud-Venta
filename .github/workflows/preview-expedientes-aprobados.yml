@@ -1,0 +1,71 @@
+name: Publicar vista previa privada de expedientes aprobados
+on:
+  push:
+    branches: [ops/preview-expedientes-aprobados-20261215]
+    paths:
+      - 'tools/build_preview_expedientes.py'
+      - '.github/workflows/preview-expedientes-aprobados.yml'
+permissions:
+  contents: read
+concurrency:
+  group: preview-expedientes-aprobados
+  cancel-in-progress: false
+jobs:
+  preview:
+    if: github.ref == 'refs/heads/ops/preview-expedientes-aprobados-20261215' && github.event_name == 'push'
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.2'
+          extensions: curl, json, mbstring, iconv
+          coverage: none
+      - name: Construir candidato QA de solo lectura
+        run: |
+          set -euo pipefail
+          python3 tools/build_preview_expedientes.py
+          find _preview -type f -name '*.php' -print0 | xargs -0 -n1 php -l
+          test "$(find _preview -type f | wc -l)" -eq 9
+          grep -Fxq 'Require all denied' _preview/solicitud-venta-qa/preview-expedientes-aprobados-20261215/lib/.htaccess
+          grep -Fq 'VISTA PREVIA QA' _preview/solicitud-venta-qa/preview-expedientes-aprobados-20261215/expedientes-aprobados.php
+      - name: Instalar cliente FTPS
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq lftp
+      - name: Publicar y verificar solo archivos de la vista previa
+        shell: bash
+        env:
+          FTP_SERVER: ${{ secrets.FTP_SERVER }}
+          FTP_USERNAME: ${{ secrets.FTP_USERNAME }}
+          FTP_PASSWORD: ${{ secrets.FTP_PASSWORD }}
+        run: |
+          set -euo pipefail
+          : "${FTP_SERVER:?}" "${FTP_USERNAME:?}" "${FTP_PASSWORD:?}"
+          tmp="$(mktemp -d)"
+          trap 'rm -rf "$tmp"' EXIT
+          root='solicitud-venta-qa/preview-expedientes-aprobados-20261215'
+          cd _preview
+          ftps() {
+            {
+              printf '%s\n' 'set cmd:fail-exit true' 'set ftp:passive-mode true' 'set ftp:ssl-force true' 'set ftp:ssl-protect-data true' 'set ftp:ssl-auth TLS' 'set ftp:sync-mode true' 'set ssl:verify-certificate true' 'set ssl:check-hostname true' 'set net:timeout 20' 'set net:max-retries 1' 'set xfer:use-temp-file true' 'set xfer:temp-file-name .sv-preview-*'
+              printf '%s\n' "$1" 'bye'
+            } | timeout --kill-after=5s 90s lftp -u "$FTP_USERNAME","$FTP_PASSWORD" "ftp://$FTP_SERVER:21"
+          }
+          batch="$(printf "cls -d '%s' > /dev/null || mkdir -pf '%s'\ncls -d '%s' > /dev/null\ncls -d '%s/lib' > /dev/null || mkdir -pf '%s/lib'\ncls -d '%s/lib' > /dev/null" "$root" "$root" "$root" "$root" "$root" "$root")"
+          files=(lib/.htaccess lib/contratos-plantillas-v3.txt lib/importes-venta.php lib/contratos-corrida.php lib/contratos-procap.php lib/historial-correcciones.php lib/consulta-aprobadas.php inicio.css expedientes-aprobados.php)
+          i=0
+          for f in "${files[@]}"; do
+            test -s "$root/$f"
+            i=$((i+1))
+            batch+=$'\n'"$(printf "put '%s' -o '%s'\nget '%s' -o '%s'" "$root/$f" "$root/$f" "$root/$f" "$tmp/$i")"
+          done
+          ftps "$batch"
+          i=0
+          for f in "${files[@]}"; do
+            i=$((i+1))
+            cmp -s "$root/$f" "$tmp/$i"
+            echo "VERIFICADO QA: $root/$f"
+          done
+          echo 'VISTA_PREVIA_PUBLICADA: 9 archivos QA; ninguna ruta de produccion modificada.'
