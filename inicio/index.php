@@ -87,7 +87,7 @@ $consultaAprobadas = svConsultaAprobadasPermitida($user);
       <?php if ($consultaAprobadas): ?>
       <a class="menu-card menu-card-vobo" href="./expedientes-aprobados.php">
         <span class="menu-icon" aria-hidden="true">✓</span>
-        <div><strong>Expedientes aprobados · imprimir contratos</strong><span>Consultar todas las solicitudes con aprobación final, documentos y sobreimpresiones.</span></div>
+        <div><strong>Expedientes aprobados</strong><span>Consultar las solicitudes con aprobación final y sobreimpresiones según tu permiso.</span></div>
       </a>
       <?php endif; ?>
       <a class="menu-card" href="/solicitud-venta/ayuda/" target="_blank" rel="noopener">
