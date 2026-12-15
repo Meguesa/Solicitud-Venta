@@ -10,6 +10,8 @@ $name = htmlspecialchars((string) ($user['name'] ?? 'Usuario'), ENT_QUOTES, 'UTF
 $email = htmlspecialchars((string) ($user['email'] ?? ''), ENT_QUOTES, 'UTF-8');
 $voboRole = svSolicitudVoboRole();
 $cobranzaVobo = svSolicitudCanCobranzaVobo();
+require_once rtrim((string) ($_SERVER['DOCUMENT_ROOT'] ?? ''), '/') . '/api/solicitud-venta/consulta-aprobadas.php';
+$consultaAprobadas = svConsultaAprobadasPermitida($user);
 ?>
 <!doctype html>
 <html lang="es-MX">
@@ -82,6 +84,12 @@ $cobranzaVobo = svSolicitudCanCobranzaVobo();
         <span class="menu-icon">✓</span>
         <div><strong>Solicitudes aprobadas</strong><span><b id="countAprobadas">0</b> con aprobación final.</span></div>
       </button>
+      <?php if ($consultaAprobadas): ?>
+      <a class="menu-card menu-card-vobo" href="./expedientes-aprobados.php">
+        <span class="menu-icon" aria-hidden="true">✓</span>
+        <div><strong>Expedientes aprobados · imprimir contratos</strong><span>Consultar todas las solicitudes con aprobación final, documentos y sobreimpresiones.</span></div>
+      </a>
+      <?php endif; ?>
       <a class="menu-card" href="/solicitud-venta/ayuda/" target="_blank" rel="noopener">
         <span class="menu-icon" aria-hidden="true">?</span>
         <div><strong>Ayuda y capacitación</strong><span>Videoinstructivos de captura, financiamiento, firmas y Vo.Bo.</span></div>

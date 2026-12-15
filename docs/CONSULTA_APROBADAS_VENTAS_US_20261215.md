@@ -1,0 +1,8 @@
+# Consulta de expedientes aprobados — Ventas US
+- Acceso exclusivamente a ventas.us@juanpablo.com.mx con sesión SSO existente. El nuevo menú no modifica permisos de autorización, vendedores, biblioteca ni notificaciones.
+- Bandeja global separada de Mis solicitudes; muestra únicamente grupos completos en estado final APROBADA y sin Vo.Bo. explícito incompatible. Los expedientes legados sin columnas de auditoría usan el estado final canónico, al igual que el generador de correo vigente.
+- Consulta de documentos PDF e imágenes de Expedientes_Ventas, sin JSON de control ni firmas aisladas. Validar pertenencia al folio, sesión y estado para cada descarga, sin URL pública ni acceso por driveItem externo.
+- Sobreimpresiones regeneradas desde datos aprobados y la corrida guardada, con el mismo generador del correo final. No se recuperan ediciones manuales hechas fuera del portal. No se guarda, reenvía ni modifica el expediente al consultar.
+- Nombres descriptivos de los seis formatos confirmados, sin asignar a nichos un formato no validado.
+- CH Previsión: alternativa de prueba de alineación basada en los desplazamientos preliminares del PR #28. No modifica el mapa oficial, el PDF de correo ni los otros formatos. Imprimir exclusivamente en fotocopia. Se conserva el tamaño PDF Legal; confirmar dimensiones del papel preimpreso y alineación física antes de convertir el ajuste en definitivo. No se modifica la fecha real de firma.
+- Pruebas: sesión incorrecta, aprobaciones incompletas, pertenencia de archivo, exclusión de controles, formatos por componente, nombres en correo, no escritura, prueba calibrada separada. No publicar antes de comprobar workflows.

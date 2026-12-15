@@ -16,13 +16,22 @@ foreach([['SERVICIO','CHURUBUSCO','PREVISION','CH_PREVISION'],['SERVICIO','CHURU
     $r=svContratoPrepararCorreo($folio,[fixture($tipo,$suc,$op)]);
     check(count($r['adjuntos'])===1,'adjunto único '.$template);
     $a=$r['adjuntos'][0];
-    check(str_contains($a['name'],$template)&&$a['size']===strlen($a['contenidoLocal']),'nombre y tamaño '.$template);
+    $nombres=['CH_PREVISION'=>'CHURUBUSCO_PREVISION','CH_UI'=>'CHURUBUSCO_UI','AF_PREVISION'=>'AGUA_FRIA_PREVISION','AF_UI'=>'AGUA_FRIA_UI','LOTE'=>'LOTE','TOTAL_SERVICE'=>'TOTAL_SERVICE'];
+    check($a['name']==='SOBREIMPRESION_'.$folio.'_01_'.$nombres[$template].'.pdf'&&$a['size']===strlen($a['contenidoLocal'])&&$a['plantilla']===$template,'nombre legible y tamaño '.$template);
     check(count($maps[$template]['campos'])===$counts[$template],'campos '.$template);
     check(!str_contains(implode(' ',$r['avisos']),'subtotal')&&!str_contains(implode(' ',$r['avisos']),'iva'),'desglose contado '.$template);
     check(substr_count($a['contenidoLocal'],'/FT /Tx')===$counts[$template]&&substr_count($a['contenidoLocal'],'/MediaBox [0 0 612 1008]')===$maps[$template]['paginas'],'formulario Legal '.$template);
     file_put_contents($dir.'/'.$template.'.pdf',$a['contenidoLocal']);
     $expected[$template]=['pages'=>$maps[$template]['paginas'],'fields'=>$maps[$template]['campos'],'referencia'=>$tipo==='SERVICIO'?'VC-ATMADLX-9001':''];
 }
+// Calibración exclusivamente opt-in: no modificar ninguna plantilla oficial.
+$original=svContratoPrepararCorreo($folio,[fixture('SERVICIO','CHURUBUSCO','PREVISION')]);
+$prueba=svContratoPrepararCorreo($folio,[fixture('SERVICIO','CHURUBUSCO','PREVISION')],null,true);
+check(count($prueba['adjuntos'])===1&&$prueba['adjuntos'][0]['name']==='PRUEBA_ALINEACION_'.$folio.'_01_CHURUBUSCO_PREVISION.pdf','prueba CH identificada sin confundir contrato oficial');
+check($prueba['adjuntos'][0]['contenidoLocal']!==$original['adjuntos'][0]['contenidoLocal']&&str_contains($prueba['adjuntos'][0]['contenidoLocal'],'/PrintScaling /None'),'ajuste preliminar distinto y sin escalado');
+check(svContratoPrepararCorreo($folio,[fixture('SERVICIO','CHURUBUSCO','PREVISION')])===$original,'generación oficial sin cambios después de prueba');
+check(!svContratoPrepararCorreo($folio,[fixture('SERVICIO','CHURUBUSCO','USO INMEDIATO')],null,true)['adjuntos'],'prueba no aplica a CH UI');
+file_put_contents($dir.'/CH_PREVISION_PRUEBA_ALINEACION.pdf',$prueba['adjuntos'][0]['contenidoLocal']);
 file_put_contents($dir.'/expected.json',json_encode($expected,JSON_THROW_ON_ERROR));
 $refA=fixture('SERVICIO','CHURUBUSCO','PREVISION',1,2,60000);
 $refB=fixture('SERVICIO','AGUA FRIA','PREVISION',2,2,40000);
@@ -86,7 +95,7 @@ check($d===['subtotal'=>10000000,'iva'=>1760000,'intereses'=>1000000,'total'=>12
 $v=svContratoValores($folio,svContratoPlan($folio,[$credit],$d)[0]);
 check($v['subtotal']==='$100,000.00'&&$v['iva']==='$17,600.00'&&$v['intereses']==='$10,000.00'&&$v['total']==='$127,600.00','desglose aplicado al contrato');
 $attachment=svContratoPrepararCorreo($folio,[$credit],$corrida);
-check(count($attachment['adjuntos'])===1&&str_contains($attachment['adjuntos'][0]['name'],'CH_PREVISION'),'crédito: adjunto correcto al correo');
+check(count($attachment['adjuntos'])===1&&str_contains($attachment['adjuntos'][0]['name'],'CHURUBUSCO_PREVISION'),'crédito: adjunto correcto al correo');
 file_put_contents($dir.'/CH_PREVISION_CREDITO.pdf',$attachment['adjuntos'][0]['contenidoLocal']);
 $bad=$credit;$bad['fields']['field_82']=104401;
 check(str_contains(implode(' ' ,svContratoPrepararCorreo($folio,[$bad],$corrida)['avisos']),'No se confirmó el desglose'),'corrida discordante no inventa IVA');

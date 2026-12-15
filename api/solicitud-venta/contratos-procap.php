@@ -24,6 +24,37 @@ function svContratoCentavos(mixed $v): ?int {
 function svContratoMoneda(?int $c): string {
     return $c===null?'':'$'.number_format($c/100,2,'.',',');
 }
+/** Nombres legibles, compartidos por correo y consulta de impresión. */
+function svContratoEtiquetaPlantilla(string $plantilla): string {
+    return [
+        'CH_PREVISION'=>'Churubusco Previsión','CH_UI'=>'Churubusco UI',
+        'AF_PREVISION'=>'Agua Fría Previsión','AF_UI'=>'Agua Fría UI',
+        'LOTE'=>'Lote','TOTAL_SERVICE'=>'Total Service',
+    ][$plantilla]??'Sin formato confirmado';
+}
+function svContratoNombreArchivo(string $folio,int $n,string $plantilla,bool $prueba=false): string {
+    $nombre=[
+        'CH_PREVISION'=>'CHURUBUSCO_PREVISION','CH_UI'=>'CHURUBUSCO_UI',
+        'AF_PREVISION'=>'AGUA_FRIA_PREVISION','AF_UI'=>'AGUA_FRIA_UI',
+        'LOTE'=>'LOTE','TOTAL_SERVICE'=>'TOTAL_SERVICE',
+    ][$plantilla]??null;
+    if($nombre===null||$n<1||!preg_match('/^SV-\d{4}-\d{6,}$/D',$folio)||($prueba&&$plantilla!=='CH_PREVISION'))
+        throw new RuntimeException('Nombre de contrato inválido.');
+    return ($prueba?'PRUEBA_ALINEACION_':'SOBREIMPRESION_').$folio.'_'.str_pad((string)$n,2,'0',STR_PAD_LEFT).'_'.$nombre.'.pdf';
+}
+/** Candidato de calibración física PR #28, NO es el formato definitivo.
+ * Solo se aplica cuando se solicita expresamente una prueba CH Previsión.
+ * Mantiene mapa V3, papel PDF Legal, datos y fechas originales.
+ */
+function svContratoAjusteChPrevisionPrueba(string $campo): float {
+    return [
+        'cliente_no'=>20.0,'solicitud_no'=>20.0,'proveedor'=>18.5,'cliente_nombre'=>18.5,
+        'proveedor_declaracion'=>15.5,'nacionalidad'=>12.0,'correo'=>12.5,'telefono'=>12.5,
+        'rfc'=>12.5,'calle'=>12.5,'numero'=>12.5,'colonia'=>12.5,'cp'=>12.5,'municipio'=>12.5,'estado'=>12.5,
+        'subtotal'=>5.5,'iva'=>5.5,'intereses'=>5.5,'total'=>5.5,'letra'=>6.5,
+        'ciudad_firma'=>-4.5,'estado_firma'=>-4.5,'dia_firma'=>-4.5,'mes_firma'=>-4.5,'ano_firma'=>-4.5,
+    ][$campo]??0.0;
+}
 function svContratoMapas(): array {
     static $maps=null;
     if($maps!==null)return $maps;
@@ -219,7 +250,8 @@ function svContratoApariencia(string $value,float $w,float $h,float $font,int $q
     return null;
 }
 /** Produce widgets /Tx editables y apariencias imprimibles sin fondo ni bordes. */
-function svContratoRenderMapa(string $plantilla,array $valores): array {
+function svContratoRenderMapa(string $plantilla,array $valores,bool $pruebaCalibracion=false): array {
+    if($pruebaCalibracion&&$plantilla!=='CH_PREVISION')throw new RuntimeException('Prueba de calibración no disponible para este contrato.');
     $map=svContratoMapas()[$plantilla]??null;
     if(!$map)throw new RuntimeException('Plantilla sin confirmar.');
     $objects=[];$reserve=static function()use(&$objects):int{$objects[]='';return count($objects);};
@@ -230,6 +262,9 @@ function svContratoRenderMapa(string $plantilla,array $valores): array {
     $pageIds=[];$pageWidgets=[];$fieldIds=[];$pending=[];
     for($i=1;$i<=$map['paginas'];$i++){$pageIds[$i]=$reserve();$pageWidgets[$i]=[];}
     foreach($map['campos'] as [$pg,$key,$x0,$y0,$x1,$y1,$size,$align,$flags]){
+        if($pruebaCalibracion){
+            $dy=svContratoAjusteChPrevisionPrueba($key);$y0+=$dy;$y1+=$dy;
+        }
         if(!isset($pageIds[$pg])||$x0<0||$y0<0||$x1>612||$y1>1008||$x1<=$x0||$y1<=$y0)throw new RuntimeException('Coordenada V3 inválida.');
         $v=svContratoTexto($valores,$key);
         $w=$x1-$x0;$h=$y1-$y0;
@@ -246,7 +281,8 @@ function svContratoRenderMapa(string $plantilla,array $valores): array {
     foreach($pageIds as $pg=>$id)$set($id,'<< /Type /Page /Parent '.$pages.' 0 R /MediaBox [0 0 612 1008] /Resources << /Font << /Helv '.$font.' 0 R >> >> /Contents '.$blank.' 0 R /Annots ['.implode(' ',$pageWidgets[$pg]).'] >>');
     $set($pages,'<< /Type /Pages /Count '.count($pageIds).' /Kids ['.implode(' ',array_map(static fn($id)=>$id.' 0 R',$pageIds)).'] >>');
     $set($acro,'<< /Fields ['.implode(' ',$fieldIds).'] /NeedAppearances false /DA (/Helv 8 Tf 0 g) /DR << /Font << /Helv '.$font.' 0 R >> >> >>');
-    $set($catalog,'<< /Type /Catalog /Pages '.$pages.' 0 R /AcroForm '.$acro.' 0 R >>');
+    $preferencias=$pruebaCalibracion?' /ViewerPreferences << /PrintScaling /None >>':'';
+    $set($catalog,'<< /Type /Catalog /Pages '.$pages.' 0 R /AcroForm '.$acro.' 0 R'.$preferencias.' >>');
     $pdf="%PDF-1.4\n";$offset=[0];
     foreach($objects as $index=>$o){$offset[]=strlen($pdf);$pdf.=($index+1)." 0 obj\n".$o."\nendobj\n";}
     $xref=strlen($pdf);$pdf.="xref\n0 ".count($offset)."\n0000000000 65535 f \n";
@@ -254,7 +290,7 @@ function svContratoRenderMapa(string $plantilla,array $valores): array {
     $pdf.="trailer\n<< /Size ".count($offset)." /Root ".$catalog." 0 R >>\nstartxref\n".$xref."\n%%EOF\n";
     return ['pdf'=>$pdf,'pendientes'=>$pending];
 }
-function svContratoPrepararCorreo(string $folio,array $grupo,?string $corridaPdf=null): array {
+function svContratoPrepararCorreo(string $folio,array $grupo,?string $corridaPdf=null,bool $pruebaCalibracion=false): array {
     $adjuntos=[];$avisos=[];$desglose=null;
     try{
         $rows=svContratoGrupoAprobado($folio,$grupo);
@@ -268,6 +304,7 @@ function svContratoPrepararCorreo(string $folio,array $grupo,?string $corridaPdf
     }
     foreach($plan as $p){
         $n=$p['numero'];$plantilla=$p['plantilla'];
+        if($pruebaCalibracion&&$plantilla!=='CH_PREVISION')continue;
         if($plantilla==='SIN_FORMATO'){$avisos[]='Componente '.$n.': sin formato contractual confirmado (revisar tipo y sucursal).';continue;}
         try{
             $valores=svContratoValores($folio,$p);
@@ -275,9 +312,11 @@ function svContratoPrepararCorreo(string $folio,array $grupo,?string $corridaPdf
             // capturas usan ATMADLX; una referencia histórica requiere revisión.
             if(preg_match('/(?:^|-)ATMADLU(?:-|$)/i',$valores['cliente_no']??''))
                 $avisos[]='Componente '.$n.': referencia histórica ATMADLU; verificar contra ProcaP y corregir a ATMADLX si corresponde antes de imprimir.';
-            $r=svContratoRenderMapa($plantilla,$valores);
-            $name='SOBREIMPRESION_'.$folio.'_'.str_pad((string)$n,2,'0',STR_PAD_LEFT).'_'.$plantilla.'.pdf';
-            $adjuntos[]=['id'=>'','name'=>$name,'contentType'=>'application/pdf','size'=>strlen($r['pdf']),'contenidoLocal'=>$r['pdf']];
+            $r=svContratoRenderMapa($plantilla,$valores,$pruebaCalibracion);
+            $name=svContratoNombreArchivo($folio,$n,$plantilla,$pruebaCalibracion);
+            $adjuntos[]=['id'=>'','name'=>$name,'contentType'=>'application/pdf','size'=>strlen($r['pdf']),'contenidoLocal'=>$r['pdf'],
+                'numero'=>$n,'plantilla'=>$plantilla,'tipoContrato'=>svContratoEtiquetaPlantilla($plantilla),'pruebaCalibracion'=>$pruebaCalibracion];
+            if($pruebaCalibracion)$avisos[]='PRUEBA DE ALINEACIÓN: imprimir únicamente sobre fotocopia o papel de prueba. No usar como contrato definitivo hasta verificar físicamente el formato.';
             if($r['pendientes'])$avisos[]='Componente '.$n.' ('.$plantilla.'): campos editables pendientes de revisar o completar: '.implode(', ',str_replace('_',' ',$r['pendientes'])).'.';
             if($p['credito']&&in_array($plantilla,['CH_UI','AF_UI'],true)&&($p['desglose']['intereses']??0)>0)$avisos[]='Componente '.$n.': el formato UI no tiene un campo separado de intereses; revisar el contrato antes de imprimir.';
             if($p['credito']&&$p['total']===null)$avisos[]='Componente '.$n.': total con intereses no desglosado; completar únicamente con importes autorizados.';
