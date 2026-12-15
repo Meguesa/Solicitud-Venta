@@ -30,6 +30,15 @@ jobs:
           php-version: '8.2'
           extensions: curl, json, mbstring, iconv
           coverage: none
+      - name: Instalar herramientas de validación PDF
+        run: |
+          set -euo pipefail
+          if ! command -v pdftotext >/dev/null 2>&1 || ! command -v pdftoppm >/dev/null 2>&1; then
+            sudo apt-get update -qq
+            sudo apt-get install -y -qq poppler-utils
+          fi
+          command -v pdftotext
+          command -v pdftoppm
       - name: Construir y verificar candidato QA integrado
         run: |
           set -euo pipefail
