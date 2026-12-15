@@ -9,7 +9,7 @@ $counts=['AF_PREVISION'=>32,'AF_UI'=>33,'CH_PREVISION'=>27,'CH_UI'=>33,'LOTE'=>3
 check(count($maps)===6&&array_sum(array_map(static fn($m)=>count($m['campos']),$maps))===192,'mapa V3 192 campos exactos (SHA-256)');
 function fixture(string $tipo,string $suc,string $op,int $i=1,int $n=1,int $monto=60000):array{
     global $folio;
-    return ['id'=>(string)$i,'fields'=>['Title'=>$folio,'Solicitud_Grupo'=>$folio,'field_1'=>'APROBADA','VoBo_Estatus'=>'APROBADO','Cobranza_Estatus'=>'APROBADO','Cobranza_Fecha'=>'2026-12-15T02:30:00Z','Componente_Numero'=>$i,'Componente_Total'=>$n,'Tipo_Componente'=>$tipo,'field_49'=>$suc,'field_47'=>$op,'field_62'=>'CONTADO','field_63'=>$monto,'Monto_Componente'=>$monto,'field_8'=>'ÁLVARO QA','field_9'=>'MUÑOZ PÉREZ','Cliente_Apellido_Paterno'=>'MUÑOZ','Cliente_Apellido_Materno'=>'PÉREZ','Cliente_Nacionalidad'=>'MEXICANA','field_10'=>'1985-06-15','field_11'=>41,'field_15'=>'CALLE FICTICIA','field_16'=>'25','field_17'=>'CENTRO','field_18'=>'MONTERREY','field_19'=>'NUEVO LEÓN','field_20'=>'64000','field_21'=>'8100000000','field_22'=>'prueba@example.invalid','field_6'=>'TEST850615AA1','field_41'=>'SUSTITUTO FICTICIO','field_4'=>'VC-ATMADLX-'.(9000+$i),'field_52'=>'CREMACION','field_53'=>'ATAUD MADERA DE LUJO','field_55'=>'12 HORAS','field_89'=>'FINADO FICTICIO','field_90'=>'QA','Propiedad_Subtipo'=>'LOTE JARDIN','field_57'=>'ORO','field_58'=>'A','field_59'=>'10']];
+    return ['id'=>(string)$i,'fields'=>['Title'=>$folio,'Solicitud_Grupo'=>$folio,'field_1'=>'APROBADA','VoBo_Estatus'=>'APROBADO','Cobranza_Estatus'=>'APROBADO','Cobranza_Fecha'=>'2026-12-15T02:30:00Z','Componente_Numero'=>$i,'Componente_Total'=>$n,'Tipo_Componente'=>$tipo,'field_49'=>$suc,'field_47'=>$op,'field_62'=>'CONTADO','field_63'=>$monto,'Monto_Componente'=>$monto,'field_8'=>'ÁLVARO QA','field_9'=>'MUÑOZ PÉREZ','Cliente_Apellido_Paterno'=>'MUÑOZ','Cliente_Apellido_Materno'=>'PÉREZ','Cliente_Nacionalidad'=>'MEXICANA','field_10'=>'1985-06-15','field_11'=>41,'field_15'=>'CALLE FICTICIA','field_16'=>'25','field_17'=>'CENTRO','field_18'=>'MONTERREY','field_19'=>'NUEVO LEÓN','field_20'=>'64000','field_21'=>'8100000000','field_22'=>'prueba@example.invalid','field_6'=>'TEST850615AA1','field_41'=>'SUSTITUTO FICTICIO','field_4'=>$tipo==='LOTE'?'ORO-10-A':'VC-ATMADLX-'.(9000+$i),'field_52'=>'CREMACION','field_53'=>'ATAUD MADERA DE LUJO','field_55'=>'12 HORAS','field_89'=>'FINADO FICTICIO','field_90'=>'QA','Propiedad_Subtipo'=>'LOTE JARDIN','field_57'=>'ORO','field_58'=>'A','field_59'=>'10','field_60'=>$tipo==='LOTE'?'ORO-10-A':'']];
 }
 $expected=[];
 foreach([['SERVICIO','CHURUBUSCO','PREVISION','CH_PREVISION'],['SERVICIO','CHURUBUSCO','USO INMEDIATO','CH_UI'],['SERVICIO','AGUA FRÍA','PREVISION','AF_PREVISION'],['SERVICIO','APODACA','USO INMEDIATO','AF_UI'],['LOTE','PANTEON','PREVISION','LOTE'],['TOTAL SERVICE','PANTEON','PREVISION','TOTAL_SERVICE']] as [$tipo,$suc,$op,$template]){
@@ -34,7 +34,7 @@ foreach([['SERVICIO','CHURUBUSCO','PREVISION','CH_PREVISION'],['SERVICIO','CHURU
     check(svContratoFechaAprobacionFinal(fixture($tipo,$suc,$op)['fields'],$template)===$fechaEsperada,'fecha final de Cobranza en Monterrey '.$template);
     $lineasFecha=[];foreach($preview['vista'] as $pageLines)foreach($pageLines as $line)$lineasFecha[$line['campo']]=$line['texto'];
     foreach($fechaEsperada as $campo=>$valor)check(($lineasFecha[$campo]??'')===$valor,'fecha en visualización con fondo '.$template.' '.$campo);
-    $expected[$template]=['pages'=>$maps[$template]['paginas'],'fields'=>$maps[$template]['campos'],'referencia'=>$tipo==='SERVICIO'?'VC-ATMADLX-9001':'','fechaAprobacion'=>$fechaEsperada];
+    $expected[$template]=['pages'=>$maps[$template]['paginas'],'fields'=>$maps[$template]['campos'],'referencia'=>$tipo==='SERVICIO'?'VC-ATMADLX-9001':($tipo==='LOTE'?'ORO-10-A':''),'fechaAprobacion'=>$fechaEsperada];
 }
 // Calibración exclusivamente opt-in: no modificar ninguna plantilla oficial.
 $original=svContratoPrepararCorreo($folio,[fixture('SERVICIO','CHURUBUSCO','PREVISION')]);
@@ -208,7 +208,8 @@ $controlB=fixture('SERVICIO','AGUA FRIA','PREVISION',2,2,29800);
 $controlA['fields']=array_replace($controlA['fields'],['field_62'=>'CREDITO','field_63'=>137800,
     'field_64'=>0,'field_66'=>48,'field_73'=>48,'field_75'=>'2026-12-09T06:00:00Z','field_76'=>137800,
     'field_78'=>137800,'field_79'=>14.92,'field_80'=>'MENSUAL','field_81'=>0,'field_82'=>183815.59]);
-$controlB['fields']['field_62']='CREDITO';
+$controlA['fields']=array_replace($controlA['fields'],['field_4'=>'ORO-831-Q','field_60'=>'ORO-831-Q','field_57'=>'ORO','field_58'=>'Q','field_59'=>'831']);
+$controlB['fields']['field_62']='CREDITO';$controlB['fields']['field_4']='VI-ATMETBA-4409';
 check(svContratoCorridaIndividual(13780000,0,48,14.92)['total']===18381559,'SV-2026-000071 reproduce monto global');
 check(svContratoCorridaIndividual(10800000,0,48,14.92)['total']===14406464,'SV-2026-000071 corrida individual lote');
 check(svContratoCorridaIndividual(2980000,0,48,14.92)['total']===3975132,'SV-2026-000071 corrida individual servicio');
@@ -221,6 +222,7 @@ $control=svContratoPrepararCorreo($folio,[$controlA,$controlB],null,false,true);
 check(count($control['adjuntos'])===2,'SV-2026-000071 dos adjuntos');
 foreach($control['adjuntos'] as $i=>$a){
     $values=[];foreach($a['vista'] as $lines)foreach($lines as $line)$values[$line['campo']]=$line['texto'];
+    check(($values['cliente_no']??'')===($i===0?'ORO-831-Q':'VI-ATMETBA-4409'),'SV-2026-000071 referencia propia '.$a['plantilla']);
     foreach($controlPlan[$i]['desglose'] as $campo=>$valor)check(($values[$campo]??null)===svContratoMoneda($valor),'SV-2026-000071 vista '.$a['plantilla'].' '.$campo);
     check(($values['letra']??'')===svContratoLetra($controlPlan[$i]['total']),'SV-2026-000071 total con letra '.$a['plantilla']);
     file_put_contents($dir.'/CONTROL_000071_'.$a['plantilla'].'.pdf',$a['contenidoLocal']);
@@ -247,3 +249,28 @@ $threeA['fields']=array_replace($threeA['fields'],['field_62'=>'CREDITO','field_
 $three=svContratoPlan($folio,[$threeC,$threeA,$threeB]);
 check(count($three)===3&&array_sum(array_column($three,'total'))===12214196,'tres componentes concilian enganche y financiamiento');
 echo "PASS CONTROL SV-2026-000071: 144064.35 + 39751.24 = 183815.59; diferencia 0.00\n";
+
+
+// Referencia exacta de Parque, sin rellenar ni reformatear.
+$lote=fixture('LOTE','PARQUE','PREVISION');
+$lote['fields']=array_replace($lote['fields'],['field_4'=>'PLATINO-001-A','field_60'=>'PLATINO-001-A','field_57'=>'PLATINO','field_58'=>'A','field_59'=>'001']);
+check(svContratoValores($folio,svContratoPlan($folio,[$lote])[0])['cliente_no']==='PLATINO-001-A','lote conserva ceros iniciales');
+$legacyLote=$lote;unset($legacyLote['fields']['field_60']);
+check(svContratoValores($folio,svContratoPlan($folio,[$legacyLote])[0])['cliente_no']==='PLATINO-001-A','lote legado referencia field_4 corroborada');
+$soloClave=$lote;unset($soloClave['fields']['field_4']);
+check(svContratoValores($folio,svContratoPlan($folio,[$soloClave])[0])['cliente_no']==='PLATINO-001-A','lote clave de propiedad sin field_4');
+$conflicto=$lote;$conflicto['fields']['field_4']='PLATINO-002-A';
+check(svContratoValores($folio,svContratoPlan($folio,[$conflicto])[0])['cliente_no']==='','lote referencias discordantes no se imprimen');
+check(str_contains(implode(' ',svContratoPrepararCorreo($folio,[$conflicto])['avisos']),'referencia de Parque ausente o discordante'),'lote conflicto advertido');
+$ubicacion=$lote;$ubicacion['fields']['field_58']='B';
+check(svContratoValores($folio,svContratoPlan($folio,[$ubicacion])[0])['cliente_no']==='','lote referencia incompatible con manzana');
+$sinClave=$lote;unset($sinClave['fields']['field_4'],$sinClave['fields']['field_60']);
+check(svContratoValores($folio,svContratoPlan($folio,[$sinClave])[0])['cliente_no']==='','lote sin referencia no inventar');
+$legacyLote['fields']['field_4']='VC-ATMADLX-9001';
+check(svContratoValores($folio,svContratoPlan($folio,[$legacyLote])[0])['cliente_no']==='','lote no admite clave de servicio');
+$multipleA=fixture('SERVICIO','AGUA FRIA','PREVISION',1,2,60000);
+$multipleB=fixture('LOTE','PARQUE','PREVISION',2,2,40000);
+$multipleA['fields']['field_63']=100000;
+$multipleB['fields']=array_replace($multipleB['fields'],['field_4'=>'PLATINO-1745-A2','field_60'=>'PLATINO-1745-A2','field_57'=>'PLATINO','field_58'=>'A2','field_59'=>'1745']);
+$multi=svContratoPlan($folio,[$multipleB,$multipleA]);
+check(svContratoValores($folio,$multi[0])['cliente_no']==='VC-ATMADLX-9001'&&svContratoValores($folio,$multi[1])['cliente_no']==='PLATINO-1745-A2','referencia del lote secundario no confunde componente principal');

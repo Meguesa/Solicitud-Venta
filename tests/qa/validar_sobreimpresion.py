@@ -39,7 +39,7 @@ for name, spec in expected.items():
 print('PASS 6 PDFs, 16 paginas, 192 campos')
 
 # Caso de control: validar valores reales de los cuatro campos, no solo el SVG.
-for template, expected_fields in {'LOTE':{'subtotal':'$93,103.45','iva':'$14,896.55','intereses':'$36,064.35','total':'$144,064.35'},'AF_PREVISION':{'subtotal':'$25,689.66','iva':'$4,110.34','intereses':'$9,951.24','total':'$39,751.24'}}.items():
+for template, expected_fields in {'LOTE':{'cliente_no':'ORO-831-Q','subtotal':'$93,103.45','iva':'$14,896.55','intereses':'$36,064.35','total':'$144,064.35'},'AF_PREVISION':{'cliente_no':'VI-ATMETBA-4409','subtotal':'$25,689.66','iva':'$4,110.34','intereses':'$9,951.24','total':'$39,751.24'}}.items():
     reader=PdfReader(root/('CONTROL_000071_'+template+'.pdf'),strict=True)
     fields=reader.get_fields()
     for key,value in expected_fields.items(): assert str(fields[key].get('/V',''))==value,(template,key,fields[key].get('/V'),value)
