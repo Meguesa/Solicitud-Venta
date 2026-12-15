@@ -136,7 +136,7 @@ function svConsultaAprobadasContenido(string $token,string $drive,array $archivo
     if($mime==='')throw new RuntimeException('Contenido del documento no verificado.');
     return ['bytes'=>$bytes,'mime'=>$mime,'name'=>(string)$archivo['name']];
 }
-function svConsultaAprobadasContratos(string $token,string $drive,string $folio,array $grupo,array $files,bool $prueba=false): array {
+function svConsultaAprobadasContratos(string $token,string $drive,string $folio,array $grupo,array $files,bool $prueba=false,bool $incluirVista=false): array {
     $rows=svConsultaAprobadasValidar($folio,$grupo);
     $corrida=null;$aviso='';
     if(svImportesVenta($rows[1])['credito']){
@@ -146,7 +146,7 @@ function svConsultaAprobadasContratos(string $token,string $drive,string $folio,
             catch(Throwable $e){$aviso='No fue posible leer la corrida autorizada; revisar el PDF y completar solo importes confirmados.';}
         }else $aviso='No se encontró una única corrida financiera autorizada.';
     }
-    $r=svContratoPrepararCorreo($folio,$grupo,$corrida,$prueba);
+    $r=svContratoPrepararCorreo($folio,$grupo,$corrida,$prueba,$incluirVista);
     if($aviso!=='')array_unshift($r['avisos'],$aviso);
     return $r;
 }

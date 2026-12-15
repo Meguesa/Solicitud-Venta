@@ -25,24 +25,17 @@ jobs:
           php-version: '8.2'
           extensions: curl, json, mbstring, iconv
           coverage: none
-      - uses: actions/setup-node@v4
-        with:
-          node-version: '22'
-      - name: Construir y verificar candidato QA
+      - name: Construir y verificar candidato QA integrado
         run: |
           set -euo pipefail
           python3 tools/build_preview_expedientes.py
           find _preview -type f -name '*.php' -print0 | xargs -0 -n1 php -l
           d=_preview/solicitud-venta-qa/preview-expedientes-aprobados-20261215
-          node --check "$d/visor-sobreimpresion.mjs"
           grep -Fxq 'Require all denied' "$d/lib/.htaccess"
           grep -Fq 'VISTA PREVIA QA' "$d/expedientes-aprobados.php"
-          npm pack pdfjs-dist@4.10.38 --ignore-scripts --pack-destination /tmp
-          mkdir -p /tmp/qa-pdfjs "$d/pdfjs/standard_fonts"
-          tar -xzf /tmp/pdfjs-dist-4.10.38.tgz -C /tmp/qa-pdfjs
-          cp /tmp/qa-pdfjs/package/build/pdf.min.mjs /tmp/qa-pdfjs/package/build/pdf.worker.min.mjs "$d/pdfjs/"
-          cp /tmp/qa-pdfjs/package/LICENSE "$d/pdfjs/"
-          cp /tmp/qa-pdfjs/package/standard_fonts/* "$d/pdfjs/standard_fonts/"
+          grep -Fq 'class="sv-hoja-datos"' "$d/expedientes-aprobados.php"
+          grep -Fq 'Imprimir solo información' "$d/expedientes-aprobados.php"
+          php tests/qa/sobreimpresion_contratos.php /tmp/contratos-qa
           bash -n tools/deploy_preview_expedientes.sh
           PREVIEW_DRY_RUN=1 bash tools/deploy_preview_expedientes.sh
       - name: Instalar cliente FTPS

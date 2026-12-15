@@ -22,6 +22,14 @@ foreach([['SERVICIO','CHURUBUSCO','PREVISION','CH_PREVISION'],['SERVICIO','CHURU
     check(!str_contains(implode(' ',$r['avisos']),'subtotal')&&!str_contains(implode(' ',$r['avisos']),'iva'),'desglose contado '.$template);
     check(substr_count($a['contenidoLocal'],'/FT /Tx')===$counts[$template]&&substr_count($a['contenidoLocal'],'/MediaBox [0 0 612 1008]')===$maps[$template]['paginas'],'formulario Legal '.$template);
     file_put_contents($dir.'/'.$template.'.pdf',$a['contenidoLocal']);
+    $preview=svContratoPrepararCorreo($folio,[fixture($tipo,$suc,$op)],null,false,true)['adjuntos'][0];
+    check($preview['contenidoLocal']===$a['contenidoLocal'],'vista integrada no modifica bytes de impresión '.$template);
+    check(count($preview['vista'])===$maps[$template]['paginas'],'vista integrada páginas exactas '.$template);
+    $visible=0;foreach($preview['vista'] as $pg=>$lines)foreach($lines as $line){
+        if(!is_string($line['texto'])||$line['texto']===''||$line['x']<0||$line['x']+$line['width']>612.5||$line['y']<0||$line['y']>1008||$line['size']<4.4)throw new RuntimeException('Vista fuera de coordenadas '.$template);
+        $visible++;
+    }
+    check($visible>0,'vista integrada contiene los datos reales del formulario '.$template);
     $expected[$template]=['pages'=>$maps[$template]['paginas'],'fields'=>$maps[$template]['campos'],'referencia'=>$tipo==='SERVICIO'?'VC-ATMADLX-9001':''];
 }
 // Calibración exclusivamente opt-in: no modificar ninguna plantilla oficial.
@@ -30,6 +38,8 @@ $prueba=svContratoPrepararCorreo($folio,[fixture('SERVICIO','CHURUBUSCO','PREVIS
 check(count($prueba['adjuntos'])===1&&$prueba['adjuntos'][0]['name']==='PRUEBA_ALINEACION_'.$folio.'_01_CHURUBUSCO_PREVISION.pdf','prueba CH identificada sin confundir contrato oficial');
 check($prueba['adjuntos'][0]['contenidoLocal']!==$original['adjuntos'][0]['contenidoLocal']&&str_contains($prueba['adjuntos'][0]['contenidoLocal'],'/PrintScaling /None'),'ajuste preliminar distinto y sin escalado');
 check(svContratoPrepararCorreo($folio,[fixture('SERVICIO','CHURUBUSCO','PREVISION')])===$original,'generación oficial sin cambios después de prueba');
+$previewPrueba=svContratoPrepararCorreo($folio,[fixture('SERVICIO','CHURUBUSCO','PREVISION')],null,true,true)['adjuntos'][0];
+check($previewPrueba['contenidoLocal']===$prueba['adjuntos'][0]['contenidoLocal']&&count($previewPrueba['vista'])===4,'vista calibrada coincide con PDF de prueba independiente');
 check(!svContratoPrepararCorreo($folio,[fixture('SERVICIO','CHURUBUSCO','USO INMEDIATO')],null,true)['adjuntos'],'prueba no aplica a CH UI');
 file_put_contents($dir.'/CH_PREVISION_PRUEBA_ALINEACION.pdf',$prueba['adjuntos'][0]['contenidoLocal']);
 file_put_contents($dir.'/expected.json',json_encode($expected,JSON_THROW_ON_ERROR));

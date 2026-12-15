@@ -240,17 +240,20 @@ function svContratoApariencia(string $value,float $w,float $h,float $font,int $q
         if($height>$h-.5)continue;
         $baseline=($h-$height)/2+$s*.207+max(0,count($lines)-1)*$leading;
         $stream='q 0 0 '.svContratoPdfNum($w).' '.svContratoPdfNum($h)." re W n\n/Tx BMC\nBT /Helv ".svContratoPdfNum($s)." Tf 0 g\n";
+        $vista=[];
         foreach($lines as $i=>$line){
             $tw=svContratoAncho($line,$s);
             $x=$q===1?($w-$tw)/2:($q===2?$w-$tw-1.2:1.2);
-            $stream.='1 0 0 1 '.svContratoPdfNum($x).' '.svContratoPdfNum($baseline-$i*$leading).' Tm <'.strtoupper(bin2hex($line))."> Tj\n";
+            $lineY=$baseline-$i*$leading;
+            $stream.='1 0 0 1 '.svContratoPdfNum($x).' '.svContratoPdfNum($lineY).' Tm <'.strtoupper(bin2hex($line))."> Tj\n";
+            $vista[]=['x'=>(float)svContratoPdfNum($x),'y'=>(float)svContratoPdfNum($lineY),'size'=>(float)svContratoPdfNum($s),'width'=>$tw,'texto'=>iconv('Windows-1252','UTF-8',$line)];
         }
-        return ['size'=>$s,'stream'=>$stream."ET\nEMC\nQ\n"];
+        return ['size'=>$s,'stream'=>$stream."ET\nEMC\nQ\n",'vista'=>$vista];
     }
     return null;
 }
 /** Produce widgets /Tx editables y apariencias imprimibles sin fondo ni bordes. */
-function svContratoRenderMapa(string $plantilla,array $valores,bool $pruebaCalibracion=false): array {
+function svContratoRenderMapa(string $plantilla,array $valores,bool $pruebaCalibracion=false,bool $incluirVista=false): array {
     if($pruebaCalibracion&&$plantilla!=='CH_PREVISION')throw new RuntimeException('Prueba de calibración no disponible para este contrato.');
     $map=svContratoMapas()[$plantilla]??null;
     if(!$map)throw new RuntimeException('Plantilla sin confirmar.');
@@ -259,8 +262,8 @@ function svContratoRenderMapa(string $plantilla,array $valores,bool $pruebaCalib
     $catalog=$reserve();$pages=$reserve();$font=$reserve();$acro=$reserve();$blank=$reserve();
     $set($font,'<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>');
     $set($blank,"<< /Length 0 >>\nstream\nendstream");
-    $pageIds=[];$pageWidgets=[];$fieldIds=[];$pending=[];
-    for($i=1;$i<=$map['paginas'];$i++){$pageIds[$i]=$reserve();$pageWidgets[$i]=[];}
+    $pageIds=[];$pageWidgets=[];$fieldIds=[];$pending=[];$vista=[];
+    for($i=1;$i<=$map['paginas'];$i++){$pageIds[$i]=$reserve();$pageWidgets[$i]=[];$vista[$i]=[];}
     foreach($map['campos'] as [$pg,$key,$x0,$y0,$x1,$y1,$size,$align,$flags]){
         if($pruebaCalibracion){
             $dy=svContratoAjusteChPrevisionPrueba($key);$y0+=$dy;$y1+=$dy;
@@ -271,6 +274,12 @@ function svContratoRenderMapa(string $plantilla,array $valores,bool $pruebaCalib
         $appearance=svContratoApariencia($v,$w,$h,$size,$align,$flags);
         if($appearance===null){$pending[]=$key.' (revisar longitud o caracteres)';$v='';$appearance=svContratoApariencia('', $w,$h,$size,$align,$flags);}
         elseif($v==='')$pending[]=$key;
+        if($incluirVista){
+            foreach(($appearance['vista']??[]) as $line){
+                $vista[$pg][]=['campo'=>$key,'x'=>(float)svContratoPdfNum($x0)+$line['x'],
+                    'y'=>1008-(float)svContratoPdfNum($y0)-$line['y'],'size'=>$line['size'],'width'=>$line['width'],'texto'=>$line['texto']];
+            }
+        }
         $s=$appearance['stream'];$ap=$reserve();$widget=$reserve();$fieldIds[]=$widget.' 0 R';$pageWidgets[$pg][]=$widget.' 0 R';
         $set($ap,'<< /Type /XObject /Subtype /Form /FormType 1 /BBox [0 0 '.svContratoPdfNum($w).' '.svContratoPdfNum($h).'] /Resources << /Font << /Helv '.$font.' 0 R >> >> /Length '.strlen($s)." >>\nstream\n".$s."endstream");
         $rect=implode(' ',array_map('svContratoPdfNum',[$x0,$y0,$x1,$y1]));
@@ -288,9 +297,9 @@ function svContratoRenderMapa(string $plantilla,array $valores,bool $pruebaCalib
     $xref=strlen($pdf);$pdf.="xref\n0 ".count($offset)."\n0000000000 65535 f \n";
     for($i=1;$i<count($offset);$i++)$pdf.=sprintf("%010d 00000 n \n",$offset[$i]);
     $pdf.="trailer\n<< /Size ".count($offset)." /Root ".$catalog." 0 R >>\nstartxref\n".$xref."\n%%EOF\n";
-    return ['pdf'=>$pdf,'pendientes'=>$pending];
+    return ['pdf'=>$pdf,'pendientes'=>$pending]+($incluirVista?['vista'=>$vista]:[]);
 }
-function svContratoPrepararCorreo(string $folio,array $grupo,?string $corridaPdf=null,bool $pruebaCalibracion=false): array {
+function svContratoPrepararCorreo(string $folio,array $grupo,?string $corridaPdf=null,bool $pruebaCalibracion=false,bool $incluirVista=false): array {
     $adjuntos=[];$avisos=[];$desglose=null;
     try{
         $rows=svContratoGrupoAprobado($folio,$grupo);
@@ -312,10 +321,10 @@ function svContratoPrepararCorreo(string $folio,array $grupo,?string $corridaPdf
             // capturas usan ATMADLX; una referencia histórica requiere revisión.
             if(preg_match('/(?:^|-)ATMADLU(?:-|$)/i',$valores['cliente_no']??''))
                 $avisos[]='Componente '.$n.': referencia histórica ATMADLU; verificar contra ProcaP y corregir a ATMADLX si corresponde antes de imprimir.';
-            $r=svContratoRenderMapa($plantilla,$valores,$pruebaCalibracion);
+            $r=svContratoRenderMapa($plantilla,$valores,$pruebaCalibracion,$incluirVista);
             $name=svContratoNombreArchivo($folio,$n,$plantilla,$pruebaCalibracion);
             $adjuntos[]=['id'=>'','name'=>$name,'contentType'=>'application/pdf','size'=>strlen($r['pdf']),'contenidoLocal'=>$r['pdf'],
-                'numero'=>$n,'plantilla'=>$plantilla,'tipoContrato'=>svContratoEtiquetaPlantilla($plantilla),'pruebaCalibracion'=>$pruebaCalibracion];
+                'numero'=>$n,'plantilla'=>$plantilla,'tipoContrato'=>svContratoEtiquetaPlantilla($plantilla),'pruebaCalibracion'=>$pruebaCalibracion]+($incluirVista?['vista'=>$r['vista']]:[]);
             if($pruebaCalibracion)$avisos[]='PRUEBA DE ALINEACIÓN: imprimir únicamente sobre fotocopia o papel de prueba. No usar como contrato definitivo hasta verificar físicamente el formato.';
             if($r['pendientes'])$avisos[]='Componente '.$n.' ('.$plantilla.'): campos editables pendientes de revisar o completar: '.implode(', ',str_replace('_',' ',$r['pendientes'])).'.';
             if($p['credito']&&in_array($plantilla,['CH_UI','AF_UI'],true)&&($p['desglose']['intereses']??0)>0)$avisos[]='Componente '.$n.': el formato UI no tiene un campo separado de intereses; revisar el contrato antes de imprimir.';
