@@ -163,6 +163,84 @@ function svContratoLetra(?int $c): string {
     return svContratoNumeroLetra($n).($n===1?' PESO':' PESOS').' '.str_pad((string)($c%100),2,'0',STR_PAD_LEFT).'/100 M.N.';
 }
 
+/** Recuperar apellidos separados del estado original, que el formulario guarda
+ * aunque la lista de producción aún no tenga columnas independientes.
+ * Solo se enriquece una copia en memoria. El folio, ID del principal y el
+ * nombre completo aprobado deben coincidir; nunca partir apellidos compuestos
+ * por heurística ni sustituir columnas aprobadas.
+ */
+function svContratoCompararNombre(string $s): string {
+    return mb_strtoupper(preg_replace('/\s+/u',' ',trim($s))??trim($s),'UTF-8');
+}
+function svContratoEnriquecerEstado(string $folio,array $grupo,array $saved): array {
+    if(($saved['folio']??'')!==$folio||!is_array($saved['estado']['controles']??null))return $grupo;
+    $rows=svContratoGrupoAprobado($folio,$grupo);
+    $controls=$saved['estado']['controles'];
+    $value=static function(string $key)use($controls):string {
+        $v=$controls[$key]??null;
+        return is_array($v)&&($v['tipo']??'')==='value'?svContratoTexto($v,'valor'):'';
+    };
+    $first=$value('clienteNombres');$p=$value('clienteApellidoPaterno');$m=$value('clienteApellidoMaterno');
+    $same=static fn($a,$b)=>svContratoCompararNombre($a)===svContratoCompararNombre($b);
+    $f=$rows[1];$combined=svContratoTexto($f,'field_9');
+    if($first===''||$combined===''||trim($p.' '.$m)===''||
+       !$same($first,svContratoTexto($f,'field_8'))||!$same(trim($p.' '.$m),$combined))return $grupo;
+    foreach(['Cliente_Apellido_Paterno'=>$p,'Cliente_Apellido_Materno'=>$m] as $key=>$v){
+        $approved=svContratoTexto($f,$key);
+        if($approved!==''&&!$same($approved,$v))return $grupo;
+    }
+    foreach($grupo as &$item){
+        $fields=$item['fields']??[];
+        if((int)($fields['Componente_Numero']??(count($grupo)===1?1:0))!==1)continue;
+        $id=(string)($item['id']??'');
+        if($id===''||$id!==(string)($saved['itemId']??''))break;
+        foreach(['Cliente_Apellido_Paterno'=>$p,'Cliente_Apellido_Materno'=>$m] as $key=>$v){
+            if(svContratoTexto($fields,$key)===''&&$v!=='')$item['fields'][$key]=$v;
+        }
+        break;
+    }
+    unset($item);
+    return $grupo;
+}
+function svContratoGrupoConEstado(string $token,string $drive,string $folio,array $grupo): array {
+    $rows=svContratoGrupoAprobado($folio,$grupo);$f=$rows[1];
+    if(svContratoTexto($f,'Cliente_Apellido_Paterno')!==''&&svContratoTexto($f,'Cliente_Apellido_Materno')!=='')return $grupo;
+    try{
+        $url='https://graph.microsoft.com/v1.0/drives/'.rawurlencode($drive).'/root:/'.rawurlencode($folio).'/_ESTADO_BORRADOR.json:/content';
+        $saved=svCurlJson($url,'GET',['Authorization: Bearer '.$token,'Accept: application/json']);
+        return svContratoEnriquecerEstado($folio,$grupo,$saved);
+    }catch(Throwable $e){
+        // El expediente legado puede no tener estado. No inventar apellidos.
+        error_log('Solicitud Venta: no se pudo corroborar el estado guardado para apellidos.');
+        return $grupo;
+    }
+}
+/** Un teléfono no aplicable no desplaza al celular confirmado. */
+function svContratoTelefono(array $f): string {
+    foreach(['Cliente_Telefono','field_21'] as $key){
+        $v=svContratoTexto($f,$key);
+        if($v!==''&&strlen(preg_replace('/\D/','',$v)??'')>=7)return $v;
+    }
+    return '';
+}
+/** Explicación para los espacios sin fuente: datos de contrato y personas no
+ * equivalentes a datos de solicitud. No se genera un valor legal ficticio.
+ */
+function svContratoPendienteDetalle(string $campo): string {
+    if(str_contains($campo,'(revisar longitud o caracteres)'))return 'El dato existe, pero no cabe o contiene caracteres no compatibles; completar/revisar el campo editable.';
+    return match($campo){
+        'paterno','materno'=>'No se confirmó el apellido separado en la lista o en el estado original del expediente.',
+        'entre_calles'=>'La solicitud actual no captura entrecalles.',
+        'beneficiario_1','beneficiario_2'=>'La solicitud actual no captura beneficiarios designados; no equivale al titular sustituto.',
+        'dia_firma','mes_firma','ano_firma'=>'Fecha efectiva de firma de este contrato aún no registrada; no usar fecha de solicitud, aprobación ni vencimiento.',
+        'ciudad_firma','estado_firma'=>'Lugar efectivo de firma no registrado; no equivale al domicilio del cliente.',
+        'escritura','escritura_fecha','notario','notario_no'=>'Datos del instrumento notarial del representante que deben confirmarse con documentación de la empresa.',
+        'hora_servicio','fecha_servicio'=>'Fecha y hora de realización del servicio no capturadas en la solicitud; duración y fecha de solicitud no son equivalentes.',
+        'deudor_nombre','deudor_parentesco','deudor_nacimiento','deudor_domicilio','nombre_deudor_firma'=>'Deudor solidario no registrado como tal; no sustituir por titular sustituto o referencias.',
+        'cliente_no'=>'No se confirmó un identificador de cliente válido para este formato.',
+        default=>'Dato de origen no disponible o no confirmado; revisar antes de imprimir.',
+    };
+}
 function svContratoValores(string $folio,array $p): array {
     $f=$p['principal'];$c=$p['campos'];$t=static fn($k)=>svContratoTexto($f,$k);
     $nombres=$t('field_8');$paterno=$t('Cliente_Apellido_Paterno');$materno=$t('Cliente_Apellido_Materno');
@@ -193,7 +271,7 @@ function svContratoValores(string $folio,array $p): array {
         'solicitud_no'=>$folio,'proveedor'=>$proveedor,'proveedor_declaracion'=>$proveedor,
         'cliente_nombre'=>$nombre,'nombres'=>$nombres,'paterno'=>$paterno,'materno'=>$materno,
         'nacionalidad'=>$t('Cliente_Nacionalidad'),'correo'=>$t('field_22'),
-        'telefono'=>$t('Cliente_Telefono')?:$t('field_21'),'rfc'=>$t('field_6'),
+        'telefono'=>svContratoTelefono($f),'rfc'=>$t('field_6'),
         'calle'=>$t('field_15'),'numero'=>$t('field_16'),'colonia'=>$t('field_17'),
         'municipio'=>$t('field_18'),'estado'=>$t('field_19'),'cp'=>$t('field_20'),'edad'=>$t('field_11'),
         'descripcion'=>$desc,'sustituto'=>$sustituto,'nombre_sustituto_firma'=>$sustituto,'finado'=>$finado,
@@ -324,7 +402,7 @@ function svContratoPrepararCorreo(string $folio,array $grupo,?string $corridaPdf
             $r=svContratoRenderMapa($plantilla,$valores,$pruebaCalibracion,$incluirVista);
             $name=svContratoNombreArchivo($folio,$n,$plantilla,$pruebaCalibracion);
             $adjuntos[]=['id'=>'','name'=>$name,'contentType'=>'application/pdf','size'=>strlen($r['pdf']),'contenidoLocal'=>$r['pdf'],
-                'numero'=>$n,'plantilla'=>$plantilla,'tipoContrato'=>svContratoEtiquetaPlantilla($plantilla),'pruebaCalibracion'=>$pruebaCalibracion]+($incluirVista?['vista'=>$r['vista']]:[]);
+                'numero'=>$n,'plantilla'=>$plantilla,'tipoContrato'=>svContratoEtiquetaPlantilla($plantilla),'pruebaCalibracion'=>$pruebaCalibracion]+($incluirVista?['vista'=>$r['vista'],'camposPendientes'=>array_map(static fn($campo)=>['campo'=>$campo,'motivo'=>svContratoPendienteDetalle($campo)],$r['pendientes'])]:[]);
             if($pruebaCalibracion)$avisos[]='PRUEBA DE ALINEACIÓN: imprimir únicamente sobre fotocopia o papel de prueba. No usar como contrato definitivo hasta verificar físicamente el formato.';
             if($r['pendientes'])$avisos[]='Componente '.$n.' ('.$plantilla.'): campos editables pendientes de revisar o completar: '.implode(', ',str_replace('_',' ',$r['pendientes'])).'.';
             if($p['credito']&&in_array($plantilla,['CH_UI','AF_UI'],true)&&($p['desglose']['intereses']??0)>0)$avisos[]='Componente '.$n.': el formato UI no tiene un campo separado de intereses; revisar el contrato antes de imprimir.';

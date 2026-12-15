@@ -43,6 +43,40 @@ check($previewPrueba['contenidoLocal']===$prueba['adjuntos'][0]['contenidoLocal'
 check(!svContratoPrepararCorreo($folio,[fixture('SERVICIO','CHURUBUSCO','USO INMEDIATO')],null,true)['adjuntos'],'prueba no aplica a CH UI');
 file_put_contents($dir.'/CH_PREVISION_PRUEBA_ALINEACION.pdf',$prueba['adjuntos'][0]['contenidoLocal']);
 file_put_contents($dir.'/expected.json',json_encode($expected,JSON_THROW_ON_ERROR));
+// Expediente legado: apellidos guardados por separado en el estado original
+// pero únicamente unidos en SharePoint. Datos sintéticos, no de clientes.
+$legado=fixture('SERVICIO','AGUA FRIA','PREVISION');
+$legado['fields']['field_9']='DE LA CRUZ DEL RIO';
+unset($legado['fields']['Cliente_Apellido_Paterno'],$legado['fields']['Cliente_Apellido_Materno']);
+$legado['fields']['Cliente_Telefono']='N/A';
+$estado=['version'=>2,'folio'=>$folio,'itemId'=>$legado['id'],'estado'=>['controles'=>[
+    'clienteNombres'=>['tipo'=>'value','valor'=>'ÁLVARO QA'],
+    'clienteApellidoPaterno'=>['tipo'=>'value','valor'=>'DE LA CRUZ'],
+    'clienteApellidoMaterno'=>['tipo'=>'value','valor'=>'DEL RIO'],
+]]];
+$enriched=svContratoEnriquecerEstado($folio,[$legado],$estado);
+$datos=svContratoValores($folio,svContratoPlan($folio,$enriched)[0]);
+check($datos['paterno']==='DE LA CRUZ'&&$datos['materno']==='DEL RIO','apellidos compuestos exactos de estado original');
+check($datos['telefono']==='8100000000','teléfono N/A no desplaza celular aprobado');
+check($datos['cliente_nombre']==='ÁLVARO QA DE LA CRUZ DEL RIO','nombre completo aprobado no cambia');
+$vistaLegado=svContratoPrepararCorreo($folio,$enriched,null,false,true);
+$view=$vistaLegado['adjuntos'][0];$allLines=array_merge(...array_values($view['vista']));
+foreach(['paterno'=>'DE LA CRUZ','materno'=>'DEL RIO','telefono'=>'8100000000'] as $k=>$v){
+    check(count(array_filter($allLines,static fn($l)=>$l['campo']===$k&&$l['texto']===$v))===1,'campo en vista integrada '.$k);
+    check(!in_array($k,array_column($view['camposPendientes'],'campo'),true),'campo no figura pendiente '.$k);
+}
+foreach(['beneficiario_1','beneficiario_2','entre_calles','dia_firma','mes_firma','ano_firma'] as $k)
+    check(in_array($k,array_column($view['camposPendientes'],'campo'),true),'sin inventar dato no capturado '.$k);
+foreach(['folio'=>'SV-2026-111111','itemId'=>'98765'] as $k=>$v)
+    check(svContratoEnriquecerEstado($folio,[$legado],array_replace($estado,[$k=>$v]))===[$legado],'rechazar estado ajeno '.$k);
+$wrong=$estado;$wrong['estado']['controles']['clienteApellidoMaterno']['valor']='OTRO';
+check(svContratoEnriquecerEstado($folio,[$legado],$wrong)===[$legado],'rechazar apellidos discordantes');
+$wrong=$legado;$wrong['fields']['Cliente_Apellido_Paterno']='OTRO';
+check(svContratoEnriquecerEstado($folio,[$wrong],$estado)===[$wrong],'no sobrescribir apellido explícito aprobado');
+$phone=$legado['fields'];$phone['Cliente_Telefono']='8181234567';
+check(svContratoTelefono($phone)==='8181234567','conservar teléfono fijo válido');
+$phone['field_21']='N/A';$phone['Cliente_Telefono']='NO APLICA';
+check(svContratoTelefono($phone)==='','no imprimir datos de teléfono inexistentes');
 $refA=fixture('SERVICIO','CHURUBUSCO','PREVISION',1,2,60000);
 $refB=fixture('SERVICIO','AGUA FRIA','PREVISION',2,2,40000);
 $refA['fields']['field_63']=100000;

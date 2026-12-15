@@ -29,3 +29,7 @@ fondo=(dest/'fondo.php').read_text()
 fondo=fondo.replace("svSolicitudRequireAuthentication();",f"if(time()>{int(time.time())+7*86400}){{http_response_code(410);exit;}}\nsvSolicitudRequireAuthentication();",1)
 (dest/'fondo.php').write_text(fondo)
 print('Vista QA integrada: fondo JPEG verificado, datos SVG, PDF independiente.')
+
+# Las fuentes del contrato ahora incluyen los apellidos confirmados del estado guardado.
+assert 'svContratoGrupoConEstado' in (lib/'consulta-aprobadas.php').read_text()
+assert 'camposPendientes' in page

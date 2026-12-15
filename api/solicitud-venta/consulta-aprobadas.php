@@ -146,7 +146,8 @@ function svConsultaAprobadasContratos(string $token,string $drive,string $folio,
             catch(Throwable $e){$aviso='No fue posible leer la corrida autorizada; revisar el PDF y completar solo importes confirmados.';}
         }else $aviso='No se encontró una única corrida financiera autorizada.';
     }
-    $r=svContratoPrepararCorreo($folio,$grupo,$corrida,$prueba,$incluirVista);
+    $grupoContrato=svContratoGrupoConEstado($token,$drive,$folio,$grupo);
+    $r=svContratoPrepararCorreo($folio,$grupoContrato,$corrida,$prueba,$incluirVista);
     if($aviso!=='')array_unshift($r['avisos'],$aviso);
     return $r;
 }

@@ -89,7 +89,8 @@ function svcaVistaContrato(array $a,string $folio,string $selected=''): void {
       <summary class="sv-vista-boton"><?= $test?'Visualizar prueba de alineación':'Visualizar con fondo' ?></summary>
       <div class="sv-vista-contenido">
         <div class="sv-vista-barra"><strong><?=svcaEsc($a['tipoContrato'])?><?= $test?' · Calibración de prueba':'' ?></strong><a class="request-pdf-button" href="<?=svcaEsc($print)?>" target="_blank" rel="noopener noreferrer">Imprimir solo información</a></div>
-        <p class="consulta-muted">Los números preimpresos del escaneo son de referencia. Los datos visibles provienen del PDF sin fondo. Los campos vacíos deben revisarse antes de imprimir.</p>
+        <p class="consulta-muted">Los números preimpresos del escaneo son de referencia. La información del contrato y el PDF imprimible provienen de los mismos datos aprobados, incluyendo los apellidos confirmados en el estado original.</p>
+        <?php if(!empty($a['camposPendientes'])):?><div class="consulta-warning"><strong>Campos que aún requieren revisión o captura adicional (<?=count($a['camposPendientes'])?>)</strong><ul><?php foreach($a['camposPendientes'] as $pend):?><li><strong><?=svcaEsc(str_replace('_',' ',$pend['campo']))?>:</strong> <?=svcaEsc($pend['motivo'])?></li><?php endforeach;?></ul><p>Completar únicamente con información verificada en el PDF editable antes de imprimir. Estos espacios no se llenan con datos inventados.</p></div><?php endif;?>
         <?php if($test):?><p class="consulta-warning">Imprimir esta calibración únicamente en fotocopia o papel de prueba hasta confirmar físicamente la alineación.</p><?php endif;?>
         <?php foreach($vista as $pg=>$lines):?>
           <div class="sv-hoja-etiqueta">Página <?= (int)$pg ?> de <?= count($vista) ?></div>
