@@ -4,6 +4,7 @@ on:
     branches: [ops/preview-expedientes-aprobados-20261215]
     paths:
       - 'tools/build_preview_expedientes.py'
+      - 'tools/deploy_preview_expedientes.sh'
       - '.github/workflows/preview-expedientes-aprobados.yml'
 permissions:
   contents: read
@@ -27,73 +28,28 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-      - name: Construir candidato QA de solo lectura
+      - name: Construir y verificar candidato QA
         run: |
           set -euo pipefail
           python3 tools/build_preview_expedientes.py
           find _preview -type f -name '*.php' -print0 | xargs -0 -n1 php -l
-          node --check _preview/solicitud-venta-qa/preview-expedientes-aprobados-20261215/visor-sobreimpresion.mjs
-          npm pack pdfjs-dist@4.10.38 --pack-destination /tmp
-          mkdir -p /tmp/qa-pdfjs
+          d=_preview/solicitud-venta-qa/preview-expedientes-aprobados-20261215
+          node --check "$d/visor-sobreimpresion.mjs"
+          grep -Fxq 'Require all denied' "$d/lib/.htaccess"
+          grep -Fq 'VISTA PREVIA QA' "$d/expedientes-aprobados.php"
+          npm pack pdfjs-dist@4.10.38 --ignore-scripts --pack-destination /tmp
+          mkdir -p /tmp/qa-pdfjs "$d/pdfjs/standard_fonts"
           tar -xzf /tmp/pdfjs-dist-4.10.38.tgz -C /tmp/qa-pdfjs
-          d=_preview/solicitud-venta-qa/preview-expedientes-aprobados-20261215/pdfjs
-          mkdir -p "$d"
-          cp /tmp/qa-pdfjs/package/build/pdf.min.mjs /tmp/qa-pdfjs/package/build/pdf.worker.min.mjs "$d/"
-          cp /tmp/qa-pdfjs/package/LICENSE "$d/"
-          test -s "$d/pdf.min.mjs"
-          test -s "$d/pdf.worker.min.mjs"
-          grep -Fxq 'Require all denied' _preview/solicitud-venta-qa/preview-expedientes-aprobados-20261215/lib/.htaccess
-          grep -Fq 'VISTA PREVIA QA' _preview/solicitud-venta-qa/preview-expedientes-aprobados-20261215/expedientes-aprobados.php
+          cp /tmp/qa-pdfjs/package/build/pdf.min.mjs /tmp/qa-pdfjs/package/build/pdf.worker.min.mjs "$d/pdfjs/"
+          cp /tmp/qa-pdfjs/package/LICENSE "$d/pdfjs/"
+          cp /tmp/qa-pdfjs/package/standard_fonts/* "$d/pdfjs/standard_fonts/"
+          bash -n tools/deploy_preview_expedientes.sh
+          PREVIEW_DRY_RUN=1 bash tools/deploy_preview_expedientes.sh
       - name: Instalar cliente FTPS
         run: sudo apt-get update -qq && sudo apt-get install -y -qq lftp
       - name: Publicar y verificar solo archivos de la vista previa
-        shell: bash
         env:
           FTP_SERVER: ${{ secrets.FTP_SERVER }}
           FTP_USERNAME: ${{ secrets.FTP_USERNAME }}
           FTP_PASSWORD: ${{ secrets.FTP_PASSWORD }}
-        run: |
-          set -euo pipefail
-          : "${FTP_SERVER:?}" "${FTP_USERNAME:?}" "${FTP_PASSWORD:?}"
-          tmp="$(mktemp -d)"
-          trap 'rm -rf "$tmp"' EXIT
-          root='solicitud-venta-qa/preview-expedientes-aprobados-20261215'
-          cd _preview
-          ftps() {
-            {
-              printf '%s\n' 'set cmd:fail-exit true' 'set ftp:passive-mode true' 'set ftp:ssl-force true' 'set ftp:ssl-protect-data true' 'set ftp:ssl-auth TLS' 'set ftp:sync-mode true' 'set ssl:verify-certificate true' 'set ssl:check-hostname true' 'set net:timeout 20' 'set net:max-retries 1' 'set xfer:use-temp-file true' 'set xfer:temp-file-name .sv-preview-*'
-              printf '%s\n' "$1" 'bye'
-            } | timeout --kill-after=5s 90s lftp -u "$FTP_USERNAME","$FTP_PASSWORD" "ftp://$FTP_SERVER:21"
-          }
-          batch="$(printf "cls -d '%s' > /dev/null || mkdir -pf '%s'\ncls -d '%s' > /dev/null\ncls -d '%s/lib' > /dev/null || mkdir -pf '%s/lib'\ncls -d '%s/lib' > /dev/null" "$root" "$root" "$root" "$root" "$root" "$root")"
-          batch+=
-          i=0
-          for f in "${files[@]}"; do
-            test -s "$root/$f"
-            i=$((i+1))
-            batch+=$'\n'"$(printf "put '%s' -o '%s'\nget '%s' -o '%s'" "$root/$f" "$root/$f" "$root/$f" "$tmp/$i")"
-          done
-          ftps "$batch"
-          i=0
-          for f in "${files[@]}"; do
-            i=$((i+1))
-            cmp -s "$root/$f" "$tmp/$i"
-            echo "VERIFICADO QA: $root/$f"
-          done
-          echo 'VISTA_PREVIA_PUBLICADA: 17 archivos QA; ninguna ruta de produccion modificada.'
-\n'"$(printf "cls -d '%s/pdfjs' > /dev/null || mkdir -pf '%s/pdfjs'\ncls -d '%s/pdfjs' > /dev/null" "$root" "$root" "$root")"
-          files=(lib/.htaccess lib/contratos-plantillas-v3.txt lib/importes-venta.php lib/contratos-corrida.php lib/contratos-procap.php lib/historial-correcciones.php lib/consulta-aprobadas.php lib/fondos.json inicio.css visor-sobreimpresion.css visor-sobreimpresion.mjs visor-sobreimpresion.php pdfjs/pdf.min.mjs pdfjs/pdf.worker.min.mjs pdfjs/LICENSE fondo.php expedientes-aprobados.php)
-          i=0
-          for f in "${files[@]}"; do
-            test -s "$root/$f"
-            i=$((i+1))
-            batch+=$'\n'"$(printf "put '%s' -o '%s'\nget '%s' -o '%s'" "$root/$f" "$root/$f" "$root/$f" "$tmp/$i")"
-          done
-          ftps "$batch"
-          i=0
-          for f in "${files[@]}"; do
-            i=$((i+1))
-            cmp -s "$root/$f" "$tmp/$i"
-            echo "VERIFICADO QA: $root/$f"
-          done
-          echo 'VISTA_PREVIA_PUBLICADA: 9 archivos QA; ninguna ruta de produccion modificada.'
+        run: bash tools/deploy_preview_expedientes.sh
