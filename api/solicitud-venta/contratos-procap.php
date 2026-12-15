@@ -451,6 +451,26 @@ function svContratoFechaAprobacionFinal(array $f,string $plantilla): array {
     $month=$plantilla==='CH_UI'?$date->format('m'):$months[(int)$date->format('n')];
     return ['dia_firma'=>$date->format('d'),'mes_firma'=>$month,'ano_firma'=>$date->format('Y')];
 }
+/** Referencia de Parque aprobada del componente LOTE.
+ * field_60 es propiedadClave (sección-número-manzana). field_4 puede
+ * contener la misma referencia en registros legados. No inventar ceros,
+ * reconstruir referencias faltantes ni tomar la clave del componente principal.
+ */
+function svContratoReferenciaLote(array $c): string {
+    $clave=svContratoTexto($c,'field_60');
+    $legado=svContratoTexto($c,'field_4');
+    $seccion=svContratoTexto($c,'field_57');
+    $numero=svContratoTexto($c,'field_59');
+    $manzana=svContratoTexto($c,'field_58');
+    $ref=$clave!==''?$clave:$legado;
+    if(!preg_match('/^[A-Z0-9]+-[A-Z0-9]+-[A-Z0-9]+$/Di',$ref))return '';
+    if($clave!==''&&$legado!==''&&strcasecmp($clave,$legado)!==0)return '';
+    $parts=explode('-',$ref);
+    foreach([$seccion,$numero,$manzana] as $i=>$v){
+        if($v!==''&&strcasecmp($parts[$i],$v)!==0)return '';
+    }
+    return $ref;
+}
 function svContratoValores(string $folio,array $p): array {
     $f=$p['principal'];$c=$p['campos'];$t=static fn($k)=>svContratoTexto($f,$k);
     $nombres=$t('field_8');$paterno=$t('Cliente_Apellido_Paterno');$materno=$t('Cliente_Apellido_Materno');
@@ -472,9 +492,10 @@ function svContratoValores(string $folio,array $p): array {
     // En los cuatro formatos de servicio, No. Contratante corresponde a
     // CLAVE / REFERENCIA del componente aprobado (field_4). No usar el folio,
     // ni la referencia del principal para un componente adicional.
-    // Lote y Total Service consolidado conservan sus reglas anteriores.
-    $refServicio=in_array($p['plantilla'],['CH_PREVISION','CH_UI','AF_PREVISION','AF_UI'],true)
-        ? svContratoTexto($c,'field_4') : '';
+    // Lote: referencia de Parque (field_60) del propio componente.
+    // Total Service consolidado conserva su regla anterior.
+    $refServicio=$p['plantilla']==='LOTE'?svContratoReferenciaLote($c):
+        (in_array($p['plantilla'],['CH_PREVISION','CH_UI','AF_PREVISION','AF_UI'],true)?svContratoTexto($c,'field_4'):'');
     // La fecha contractual se precarga con la aprobación final de Cobranza.
     $fechaAprobacion=svContratoFechaAprobacionFinal($f,$p['plantilla']);
     return array_merge([
@@ -614,6 +635,8 @@ function svContratoPrepararCorreo(string $folio,array $grupo,?string $corridaPdf
         if($plantilla==='SIN_FORMATO'){$avisos[]='Componente '.$n.': sin formato contractual confirmado (revisar tipo y sucursal).';continue;}
         try{
             $valores=svContratoValores($folio,$p);
+            if($plantilla==='LOTE'&&$valores['cliente_no']==='')
+                $avisos[]='Componente '.$n.': referencia de Parque ausente o discordante; verificar clave del lote antes de imprimir.';
             if(($p['ajusteIntereses']??0)!==0)$avisos[]='Componente '.$n.': ajuste de redondeo de intereses '.($p['ajusteIntereses']<0?'-':'+').svContratoMoneda(abs($p['ajusteIntereses'])).'; total conciliado con la solicitud aprobada.';
             if(!isset($valores['dia_firma'],$valores['mes_firma'],$valores['ano_firma']))
                 $avisos[]='Componente '.$n.': falta una fecha verificable de aprobación final de Cobranza; los tres campos quedan vacíos.';
