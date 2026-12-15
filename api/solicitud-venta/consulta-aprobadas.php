@@ -3,9 +3,24 @@ declare(strict_types=1);
 require_once __DIR__.'/contratos-procap.php';
 require_once __DIR__.'/historial-correcciones.php';
 
-/** Permiso de consulta independiente, no modifica roles ni Vo.Bo. */
-function svConsultaAprobadasPermitida(array $usuario): bool {
-    return hash_equals('ventas.us@juanpablo.com.mx',strtolower(trim((string)($usuario['email']??''))));
+/** Permisos exclusivos de esta bandeja; no otorgan Vo.Bo. ni otros roles. */
+function svConsultaAprobadasPermisos(array $usuario,?array $ctx=null): array {
+    $email=strtolower(trim((string)($usuario['email']??'')));
+    $deny=['consulta'=>false,'documentos'=>false,'sobreimpresion'=>false];
+    $all=['consulta'=>true,'documentos'=>true,'sobreimpresion'=>true];
+    if($email==='')return $deny;
+    if(in_array($email,['sistemas@juanpablo.com.mx','gabriel.guerra@juanpablo.com.mx'],true))return $all;
+    $ctx=$ctx??svSolicitudAuthorizationContext();
+    if(!empty($ctx['resolved'])){
+        $roles=is_array($ctx['roles']??null)?$ctx['roles']:[];
+        // Los mismos roles efectivos de Vo.Bo. Comercial/Cobranza más Dirección.
+        if(array_intersect(['GERENCIA_COMERCIAL','COORDINADOR','COBRANZA','ADMINISTRADOR','DIRECCION'],$roles))return $all;
+    }
+    if(hash_equals('ventas.us@juanpablo.com.mx',$email))return ['consulta'=>true,'documentos'=>false,'sobreimpresion'=>true];
+    return $deny;
+}
+function svConsultaAprobadasPermitida(array $usuario,?array $ctx=null): bool {
+    return svConsultaAprobadasPermisos($usuario,$ctx)['consulta'];
 }
 function svConsultaAprobadasFolio(array $f): string {
     $g=strtoupper(trim((string)($f['Solicitud_Grupo']??'')));

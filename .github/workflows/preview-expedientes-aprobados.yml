@@ -24,12 +24,24 @@ jobs:
           php-version: '8.2'
           extensions: curl, json, mbstring, iconv
           coverage: none
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
       - name: Construir candidato QA de solo lectura
         run: |
           set -euo pipefail
           python3 tools/build_preview_expedientes.py
           find _preview -type f -name '*.php' -print0 | xargs -0 -n1 php -l
-          test "$(find _preview -type f | wc -l)" -eq 9
+          node --check _preview/solicitud-venta-qa/preview-expedientes-aprobados-20261215/visor-sobreimpresion.mjs
+          npm pack pdfjs-dist@4.10.38 --pack-destination /tmp
+          mkdir -p /tmp/qa-pdfjs
+          tar -xzf /tmp/pdfjs-dist-4.10.38.tgz -C /tmp/qa-pdfjs
+          d=_preview/solicitud-venta-qa/preview-expedientes-aprobados-20261215/pdfjs
+          mkdir -p "$d"
+          cp /tmp/qa-pdfjs/package/build/pdf.min.mjs /tmp/qa-pdfjs/package/build/pdf.worker.min.mjs "$d/"
+          cp /tmp/qa-pdfjs/package/LICENSE "$d/"
+          test -s "$d/pdf.min.mjs"
+          test -s "$d/pdf.worker.min.mjs"
           grep -Fxq 'Require all denied' _preview/solicitud-venta-qa/preview-expedientes-aprobados-20261215/lib/.htaccess
           grep -Fq 'VISTA PREVIA QA' _preview/solicitud-venta-qa/preview-expedientes-aprobados-20261215/expedientes-aprobados.php
       - name: Instalar cliente FTPS
@@ -54,7 +66,23 @@ jobs:
             } | timeout --kill-after=5s 90s lftp -u "$FTP_USERNAME","$FTP_PASSWORD" "ftp://$FTP_SERVER:21"
           }
           batch="$(printf "cls -d '%s' > /dev/null || mkdir -pf '%s'\ncls -d '%s' > /dev/null\ncls -d '%s/lib' > /dev/null || mkdir -pf '%s/lib'\ncls -d '%s/lib' > /dev/null" "$root" "$root" "$root" "$root" "$root" "$root")"
-          files=(lib/.htaccess lib/contratos-plantillas-v3.txt lib/importes-venta.php lib/contratos-corrida.php lib/contratos-procap.php lib/historial-correcciones.php lib/consulta-aprobadas.php inicio.css expedientes-aprobados.php)
+          batch+=
+          i=0
+          for f in "${files[@]}"; do
+            test -s "$root/$f"
+            i=$((i+1))
+            batch+=$'\n'"$(printf "put '%s' -o '%s'\nget '%s' -o '%s'" "$root/$f" "$root/$f" "$root/$f" "$tmp/$i")"
+          done
+          ftps "$batch"
+          i=0
+          for f in "${files[@]}"; do
+            i=$((i+1))
+            cmp -s "$root/$f" "$tmp/$i"
+            echo "VERIFICADO QA: $root/$f"
+          done
+          echo 'VISTA_PREVIA_PUBLICADA: 17 archivos QA; ninguna ruta de produccion modificada.'
+\n'"$(printf "cls -d '%s/pdfjs' > /dev/null || mkdir -pf '%s/pdfjs'\ncls -d '%s/pdfjs' > /dev/null" "$root" "$root" "$root")"
+          files=(lib/.htaccess lib/contratos-plantillas-v3.txt lib/importes-venta.php lib/contratos-corrida.php lib/contratos-procap.php lib/historial-correcciones.php lib/consulta-aprobadas.php lib/fondos.json inicio.css visor-sobreimpresion.css visor-sobreimpresion.mjs visor-sobreimpresion.php pdfjs/pdf.min.mjs pdfjs/pdf.worker.min.mjs pdfjs/LICENSE fondo.php expedientes-aprobados.php)
           i=0
           for f in "${files[@]}"; do
             test -s "$root/$f"

@@ -115,7 +115,7 @@ async function main(){
  assert(curlHeader.test(uploadCode),'No se localizó el transporte real de archivos.php');
  uploadCode=uploadCode.replace(curlHeader,m=>m+' return qaArchivosCurlRaw($url,$method,$headers,$body);');
  assert(uploadCode.includes('return qaArchivosCurlRaw('));fs.writeFileSync(fileEndpoint,uploadCode);
- fs.writeFileSync(path.join(api,'autorizacion.php'),"<?php require_once __DIR__.'/_common.php'; function svSolicitudRequireAuthentication(): void {} function svSolicitudUsuario(): array {$a=$_SERVER['HTTP_X_QA_ACTOR']??'vendedor'; return ['id'=>'oid-'.$a,'email'=>$a==='impresion'?'ventas.us@juanpablo.com.mx':$a.'@example.invalid','name'=>'Usuario ficticio '.$a];} function svQaAllowedEmail(string $email): bool {return str_ends_with($email,'@example.invalid');} function svSolicitudEstaAutenticado(): bool {return ($_SERVER['HTTP_X_QA_ACTOR']??'vendedor')!=='sin-sesion';} function svSolicitudCanVobo(): bool {return in_array(($_SERVER['HTTP_X_QA_ACTOR']??'vendedor'),['comercial','gerencia'],true);} function svSolicitudCanSeguimientoGerencial(): bool {return ($_SERVER['HTTP_X_QA_ACTOR']??'vendedor')==='gerencia';} function svSolicitudCanCobranzaVobo(): bool {return ($_SERVER['HTTP_X_QA_ACTOR']??'vendedor')==='cobranza';} function svSolicitudVoboRole(): string {return 'COMERCIAL';}");
+ fs.writeFileSync(path.join(api,'autorizacion.php'),"<?php require_once __DIR__.'/_common.php'; function svSolicitudRequireAuthentication(): void {} function svSolicitudUsuario(): array {$a=$_SERVER['HTTP_X_QA_ACTOR']??'vendedor'; return ['id'=>'oid-'.$a,'email'=>['impresion'=>'ventas.us@juanpablo.com.mx','sistemas'=>'sistemas@juanpablo.com.mx','gabriel'=>'gabriel.guerra@juanpablo.com.mx'][$a]??$a.'@example.invalid','name'=>'Usuario ficticio '.$a];} function svQaAllowedEmail(string $email): bool {return str_ends_with($email,'@example.invalid');} function svSolicitudEstaAutenticado(): bool {return ($_SERVER['HTTP_X_QA_ACTOR']??'vendedor')!=='sin-sesion';} function svSolicitudAuthorizationContext(): array {$a=$_SERVER['HTTP_X_QA_ACTOR']??'vendedor';$m=['comercial'=>['COORDINADOR'],'gerencia'=>['GERENCIA_COMERCIAL'],'cobranza'=>['COBRANZA'],'direccion'=>['DIRECCION'],'admin'=>['ADMINISTRADOR'],'asistente'=>['ASISTENTE_VENTAS'],'vendedor'=>['VENDEDOR']];return ['resolved'=>$a!=='sin-sesion'&&$a!=='sin-grupos','roles'=>$m[$a]??[]];} function svSolicitudCanVobo(): bool {return in_array(($_SERVER['HTTP_X_QA_ACTOR']??'vendedor'),['comercial','gerencia'],true);} function svSolicitudCanSeguimientoGerencial(): bool {return ($_SERVER['HTTP_X_QA_ACTOR']??'vendedor')==='gerencia';} function svSolicitudCanCobranzaVobo(): bool {return ($_SERVER['HTTP_X_QA_ACTOR']??'vendedor')==='cobranza';} function svSolicitudVoboRole(): string {return 'COMERCIAL';}");
  fixture('SERVICIO','PREVISION','CREDITO');
  server=spawn('php',['-S','127.0.0.1:18742','-t',doc],{env:{...process.env,QA_FIXTURE_JSON:db},stdio:['ignore','ignore','pipe']});
  server.stderr.on('data',x=>{phpLogs=(phpLogs+x).slice(-18000)});
@@ -147,7 +147,8 @@ async function main(){
    s.files[folio]={['SOLICITUD_FINAL_'+folio+'.pdf']:Buffer.from('%PDF-1.4\nficticio').toString('base64'),'_FIRMA_REMOTA.json':Buffer.from('{"token":"ficticio"}').toString('base64'),'FIRMA_CLIENTE.png':Buffer.from('firma ficticia').toString('base64')};save(s);
    const before=read(),url=base+'/solicitud-venta-qa/inicio/expedientes-aprobados.php';
    const get=(query='',actor='impresion')=>fetch(url+query,{headers:{'X-QA-Actor':actor}});
-   for(const actor of ['vendedor','comercial','cobranza','gerencia','sin-sesion'])assert([401,403].includes((await get('',actor)).status),'Rechazar '+actor);
+   for(const actor of ['vendedor','asistente','otro','sin-grupos','sin-sesion'])assert([401,403].includes((await get('',actor)).status),'Rechazar '+actor);
+   for(const actor of ['comercial','cobranza','gerencia','direccion','admin','sistemas','gabriel','impresion'])assert.equal((await get('',actor)).status,200,'Permitir '+actor);
    const list=await get();assert.equal(list.status,200);const listText=await list.text();assert(listText.includes(folio)&&listText.includes('Consultar')&&listText.includes('Churubusco Previsión'));
    const q='?folio='+folio;const detail=await get(q);assert.equal(detail.status,200);const html=await detail.text();
    assert(html.includes('CHURUBUSCO_PREVISION.pdf')&&html.includes('_02_LOTE.pdf')&&html.includes('Abrir para imprimir'));
@@ -157,8 +158,16 @@ async function main(){
    const test=await get(link.replace('accion=contrato','accion=prueba'));assert.equal(test.status,200);assert(test.headers.get('content-disposition').includes('PRUEBA_ALINEACION_'));const testPdf=await test.text();assert(testPdf.startsWith('%PDF-')&&testPdf.includes('/PrintScaling /None')&&testPdf!==pdf);
    assert.equal((await get(link.replace('CH_PREVISION','AF_UI'))).status,404);
    assert.equal((await get(link,'vendedor')).status,403);
-   const stored=await get(q+'&accion=archivo&archivo='+encodeURIComponent(folio+'--SOLICITUD_FINAL_'+folio+'.pdf'));assert.equal(stored.status,200);assert((await stored.text()).startsWith('%PDF-'));
-   assert.equal((await get(q+'&accion=archivo&archivo='+encodeURIComponent(folio+'--_FIRMA_REMOTA.json'))).status,404);
+   const filePath=q+'&accion=archivo&archivo='+encodeURIComponent(folio+'--SOLICITUD_FINAL_'+folio+'.pdf');
+   assert.equal((await get(filePath,'impresion')).status,403);
+   const stored=await get(filePath,'cobranza');assert.equal(stored.status,200);assert((await stored.text()).startsWith('%PDF-'));
+   assert.equal((await get(q+'&accion=archivo&archivo='+encodeURIComponent(folio+'--_FIRMA_REMOTA.json'),'direccion')).status,404);
+   const supervisor=await get(q,'gabriel');assert((await supervisor.text()).includes('Documentos guardados del expediente'));
+   assert(!html.includes('Documentos guardados del expediente')&&html.includes('Perfil de impresión'));
+   const view=await get(link.replace('accion=contrato','accion=vista'),'impresion');assert.equal(view.status,200);
+   const viewHtml=await view.text();assert(viewHtml.includes('visorFile')&&viewHtml.includes('Abrir PDF para imprimir (sin fondo)')&&viewHtml.includes('accion=contrato'));
+   const calibrated=await get(link.replace('accion=contrato','accion=vista')+'&modo=prueba','comercial');assert.equal(calibrated.status,200);assert((await calibrated.text()).includes('accion=prueba'));
+   assert.equal((await get(link.replace('accion=contrato','accion=vista'),'vendedor')).status,403);
    assert.deepEqual(read(),before);
    const pending=read();pending.items['74'].fields.field_1='PENDIENTE COBRANZA';save(pending);
    assert.equal((await get(link)).status,409);const pendingList=await get();assert(!(await pendingList.text()).includes(folio));

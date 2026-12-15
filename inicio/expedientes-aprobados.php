@@ -9,7 +9,8 @@ require_once rtrim((string)($_SERVER['DOCUMENT_ROOT']??''),'/').'/api/solicitud-
 require_once rtrim((string)($_SERVER['DOCUMENT_ROOT']??''),'/').'/api/solicitud-venta/consulta-aprobadas.php';
 svSolicitudRequireAuthentication();
 if(!svSolicitudEstaAutenticado()){http_response_code(401);exit('Inicia sesión.');}
-if(!svConsultaAprobadasPermitida(svSolicitudUsuario())){http_response_code(403);exit('Tu cuenta no tiene autorización para consultar expedientes aprobados de otros vendedores.');}
+$permisos=svConsultaAprobadasPermisos(svSolicitudUsuario());
+if(!$permisos['consulta']){http_response_code(403);exit('Tu cuenta no tiene autorización para consultar expedientes aprobados de otros vendedores.');}
 if(($_SERVER['REQUEST_METHOD']??'')!=='GET'){http_response_code(405);exit('Método no permitido.');}
 function svcaEsc(string $v):string{return htmlspecialchars($v,ENT_QUOTES|ENT_SUBSTITUTE,'UTF-8');}
 function svcaParam(string $name):string{$v=$_GET[$name]??'';return is_string($v)?trim($v):'';}
@@ -20,9 +21,12 @@ function svcaEnviar(string $name,string $mime,string $bytes,bool $download=false
     header('Content-Length: '.strlen($bytes));echo $bytes;exit;
 }
 $folio=strtoupper(svcaParam('folio'));$accion=svcaParam('accion')?:'consulta';
-if(!in_array($accion,['consulta','archivo','contrato','prueba'],true)||($folio!==''&&!svHistFolio($folio))||($accion!=='consulta'&&$folio==='')){
+if(!in_array($accion,['consulta','archivo','contrato','prueba','vista'],true)||($folio!==''&&!svHistFolio($folio))||($accion!=='consulta'&&$folio==='')){
     http_response_code(400);exit('Consulta inválida.');
 }
+if($accion==='archivo'&&!$permisos['documentos']){http_response_code(403);exit('Tu permiso permite consultar sobreimpresiones, no descargar documentos personales del expediente.');}
+if(in_array($accion,['contrato','prueba','vista'],true)&&!$permisos['sobreimpresion']){http_response_code(403);exit('Sin autorización de sobreimpresión.');}
+$vistaPrueba=$accion==='vista'&&svcaParam('modo')==='prueba';
 $buscar=mb_substr(svcaParam('buscar'),0,100,'UTF-8');
 $page=max(1,min(200,(int)svcaParam('pagina')));
 $error='';$result=[];$summary=[];$files=[];$contracts=['adjuntos'=>[],'avisos'=>[]];$total=0;
@@ -43,13 +47,21 @@ try{
             if($found===null){http_response_code(404);exit('Documento no disponible en este expediente.');}
             $d=svConsultaAprobadasContenido($token,$drive,$found);svcaEnviar($d['name'],$d['mime'],$d['bytes'],svcaParam('descarga')==='1');
         }
-        $contracts=svConsultaAprobadasContratos($token,$drive,$folio,$grupo,$files,$accion==='prueba');
-        if(in_array($accion,['contrato','prueba'],true)){
+        $contracts=svConsultaAprobadasContratos($token,$drive,$folio,$grupo,$files,$accion==='prueba'||$vistaPrueba);
+        if(in_array($accion,['contrato','prueba','vista'],true)){
             $n=filter_var(svcaParam('numero'),FILTER_VALIDATE_INT,['options'=>['min_range'=>1,'max_range'=>100]]);
             $tpl=svcaParam('tipo');
             foreach($contracts['adjuntos'] as $a){
-                if($n!==false&&(int)$a['numero']===$n&&$a['plantilla']===$tpl&&is_string($a['contenidoLocal'])&&str_starts_with($a['contenidoLocal'],'%PDF-'))
+                if($n!==false&&(int)$a['numero']===$n&&$a['plantilla']===$tpl&&is_string($a['contenidoLocal'])&&str_starts_with($a['contenidoLocal'],'%PDF-')){
+                    if($accion==='vista'){
+                        $pdfUrl=svcaLink(['folio'=>$folio,'accion'=>$vistaPrueba?'prueba':'contrato','numero'=>$n,'tipo'=>$tpl]);
+                        $backUrl=svcaLink(['folio'=>$folio]);
+                        $tituloVisor=$a['tipoContrato'].($vistaPrueba?' — prueba de alineación':'');
+                        require __DIR__.'/visor-sobreimpresion.php';
+                        exit;
+                    }
                     svcaEnviar($a['name'],'application/pdf',$a['contenidoLocal'],svcaParam('descarga')==='1');
+                }
             }
             http_response_code(404);exit('Sobreimpresión no disponible para este componente. Consulta el expediente y revisa sus avisos.');
         }
@@ -87,11 +99,13 @@ header('Content-Type: text/html; charset=utf-8');
 <?php if(!$contracts['adjuntos']):?><p class="consulta-warning">No hay un formato de sobreimpresión confirmado para este expediente. Contacta a Sistemas; no utilizar otro contrato como sustituto.</p><?php endif;?>
 <?php foreach($contracts['adjuntos'] as $a):
     $params=['folio'=>$folio,'accion'=>'contrato','numero'=>$a['numero'],'tipo'=>$a['plantilla']];
-?><article class="consulta-card"><div><h3><?=svcaEsc($a['tipoContrato'])?> · Componente <?= (int)$a['numero'] ?></h3><small><?=svcaEsc($a['name'])?></small></div><div class="consulta-actions"><a class="request-pdf-button" href="<?=svcaEsc(svcaLink($params))?>" target="_blank" rel="noopener noreferrer">Abrir para imprimir</a><a class="secondary-link" href="<?=svcaEsc(svcaLink($params+['descarga'=>'1']))?>">Descargar PDF</a></div>
-<?php if($a['plantilla']==='CH_PREVISION'):?><div class="consulta-warning" style="width:100%"><strong>Calibración pendiente de confirmación física.</strong> El archivo oficial mantiene las coordenadas anteriores. <a href="<?=svcaEsc(svcaLink(array_replace($params,['accion'=>'prueba','descarga'=>'1'])))?>" class="secondary-link">Descargar prueba de alineación</a><p>Prueba preliminar de Churubusco Previsión: imprimir en fotocopia, no en contrato definitivo. El PDF tiene tamaño Legal (215.9 × 355.6 mm); confirmar las medidas del papel físico y usar escala real 100%, sin ajustar a página. No cambia datos ni fechas.</p></div><?php endif;?>
+?><article class="consulta-card"><div><h3><?=svcaEsc($a['tipoContrato'])?> · Componente <?= (int)$a['numero'] ?></h3><small><?=svcaEsc($a['name'])?></small></div><div class="consulta-actions"><a class="request-pdf-button" href="<?=svcaEsc(svcaLink($params))?>" target="_blank" rel="noopener noreferrer">Abrir para imprimir</a><a class="secondary-link" href="<?=svcaEsc(svcaLink(array_replace($params,['accion'=>'vista'])))?>">Visualizar con fondo</a><a class="secondary-link" href="<?=svcaEsc(svcaLink($params+['descarga'=>'1']))?>">Descargar PDF</a></div>
+<?php if($a['plantilla']==='CH_PREVISION'):?><div class="consulta-warning" style="width:100%"><strong>Calibración pendiente de confirmación física.</strong> El archivo oficial mantiene las coordenadas anteriores. <a href="<?=svcaEsc(svcaLink(array_replace($params,['accion'=>'prueba','descarga'=>'1'])))?>" class="secondary-link">Descargar prueba de alineación</a> <a href="<?=svcaEsc(svcaLink(array_replace($params,['accion'=>'vista','modo'=>'prueba'])))?>" class="secondary-link">Visualizar prueba con fondo</a><p>Prueba preliminar de Churubusco Previsión: imprimir en fotocopia, no en contrato definitivo. El PDF tiene tamaño Legal (215.9 × 355.6 mm); confirmar las medidas del papel físico y usar escala real 100%, sin ajustar a página. No cambia datos ni fechas.</p></div><?php endif;?>
 </article><?php endforeach;?>
 <?php if($contracts['avisos']):?><div class="consulta-warning"><strong>Revisión antes de imprimir</strong><ul><?php foreach($contracts['avisos'] as $aviso):?><li><?=svcaEsc($aviso)?></li><?php endforeach;?></ul></div><?php endif;?>
+<?php if($permisos['documentos']):?>
 <h2>Documentos guardados del expediente</h2>
 <?php if(!$files):?><p class="consulta-muted">No hay documentos visibles guardados para este folio.</p><?php endif;?>
 <?php foreach($files as $a):$params=['folio'=>$folio,'accion'=>'archivo','archivo'=>$a['id']];?><article class="consulta-card"><div><strong><?=svcaEsc($a['name'])?></strong><br><small><?=number_format((int)$a['size']/1024,1)?> KB</small></div><div class="consulta-actions"><a class="secondary-link" href="<?=svcaEsc(svcaLink($params))?>" target="_blank" rel="noopener noreferrer">Abrir archivo</a><a class="secondary-link" href="<?=svcaEsc(svcaLink($params+['descarga'=>'1']))?>">Descargar</a></div></article><?php endforeach;?>
+<?php else:?><p class="consulta-muted">Perfil de impresión: consulta y descarga de sobreimpresiones. Los demás archivos del expediente están reservados a los perfiles de revisión autorizados.</p><?php endif;?>
 </section><?php endif;?></main></body></html>
