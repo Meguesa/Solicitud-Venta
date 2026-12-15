@@ -8,6 +8,7 @@ on:
       - 'api/solicitud-venta/consulta-aprobadas.php'
       - 'inicio/expedientes-aprobados.php'
       - 'tests/qa/sobreimpresion_contratos.php'
+      - 'tests/qa/validar_sobreimpresion.py'
       - 'tools/deploy_preview_expedientes.sh'
       - '.github/workflows/preview-expedientes-aprobados.yml'
 permissions:
@@ -40,6 +41,9 @@ jobs:
           grep -Fq 'class="sv-hoja-datos"' "$d/expedientes-aprobados.php"
           grep -Fq 'Imprimir solo información' "$d/expedientes-aprobados.php"
           php tests/qa/sobreimpresion_contratos.php /tmp/contratos-qa
+          python3 -m venv /tmp/sv-preview-pdf
+          /tmp/sv-preview-pdf/bin/pip install pypdf
+          /tmp/sv-preview-pdf/bin/python tests/qa/validar_sobreimpresion.py /tmp/contratos-qa
           grep -Fq "No se requiere una segunda captura" "$d/expedientes-aprobados.php"
           grep -Fq "Location: ./expedientes-aprobados.php" "$d/captura-contractual-qa.php"
           if grep -Fq "Probar captura complementaria" "$d/expedientes-aprobados.php"; then exit 1; fi

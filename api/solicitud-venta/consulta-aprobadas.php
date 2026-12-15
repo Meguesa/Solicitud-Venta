@@ -9,6 +9,7 @@ function svConsultaAprobadasPermisos(array $usuario,?array $ctx=null): array {
     $deny=['consulta'=>false,'documentos'=>false,'sobreimpresion'=>false];
     $all=['consulta'=>true,'documentos'=>true,'sobreimpresion'=>true];
     if($email==='')return $deny;
+    if(hash_equals('ventas.us@juanpablo.com.mx',$email))return ['consulta'=>true,'documentos'=>false,'sobreimpresion'=>true];
     if(in_array($email,['sistemas@juanpablo.com.mx','gabriel.guerra@juanpablo.com.mx'],true))return $all;
     $ctx=$ctx??svSolicitudAuthorizationContext();
     if(!empty($ctx['resolved'])){
@@ -16,7 +17,6 @@ function svConsultaAprobadasPermisos(array $usuario,?array $ctx=null): array {
         // Los mismos roles efectivos de Vo.Bo. Comercial/Cobranza más Dirección.
         if(array_intersect(['GERENCIA_COMERCIAL','COORDINADOR','COBRANZA','ADMINISTRADOR','DIRECCION'],$roles))return $all;
     }
-    if(hash_equals('ventas.us@juanpablo.com.mx',$email))return ['consulta'=>true,'documentos'=>false,'sobreimpresion'=>true];
     return $deny;
 }
 function svConsultaAprobadasPermitida(array $usuario,?array $ctx=null): bool {
