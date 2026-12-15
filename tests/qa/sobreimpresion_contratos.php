@@ -73,6 +73,21 @@ $wrong=$estado;$wrong['estado']['controles']['clienteApellidoMaterno']['valor']=
 check(svContratoEnriquecerEstado($folio,[$legado],$wrong)===[$legado],'rechazar apellidos discordantes');
 $wrong=$legado;$wrong['fields']['Cliente_Apellido_Paterno']='OTRO';
 check(svContratoEnriquecerEstado($folio,[$wrong],$estado)===[$wrong],'no sobrescribir apellido explícito aprobado');
+// Datos ya capturados: recuperar columnas opcionales del expediente
+// corroborado sin pedir datos adicionales ni cambiar el registro aprobado.
+$datosGuardados=$estado;
+$datosGuardados['estado']['controles']['clienteNacionalidad']=['tipo'=>'value','valor'=>'MEXICANA'];
+$datosGuardados['estado']['controles']['clienteTelefono']=['tipo'=>'value','valor'=>'8181112222'];
+$legadoExtra=$legado;
+unset($legadoExtra['fields']['Cliente_Nacionalidad'],$legadoExtra['fields']['Cliente_Telefono']);
+$extra=svContratoEnriquecerEstado($folio,[$legadoExtra],$datosGuardados);
+check($extra[0]['fields']['Cliente_Nacionalidad']==='MEXICANA'&&$extra[0]['fields']['Cliente_Telefono']==='8181112222','recuperar datos de captura existente sin formulario adicional');
+check(!isset($legadoExtra['fields']['Cliente_Telefono']),'registro fuente sin modificaciones');
+$legadoExtra['fields']['Cliente_Nacionalidad']='EXTRANJERA';
+$legadoExtra['fields']['Cliente_Telefono']='N/A';
+$extra=svContratoEnriquecerEstado($folio,[$legadoExtra],$datosGuardados);
+check($extra[0]['fields']['Cliente_Nacionalidad']==='EXTRANJERA'&&$extra[0]['fields']['Cliente_Telefono']==='N/A','no reemplazar valores explícitos aprobados por estado anterior');
+check(svContratoTelefono($extra[0]['fields'])==='8100000000','celular automático si teléfono aprobado no aplica');
 $phone=$legado['fields'];$phone['Cliente_Telefono']='8181234567';
 check(svContratoTelefono($phone)==='8181234567','conservar teléfono fijo válido');
 $phone['field_21']='N/A';$phone['Cliente_Telefono']='NO APLICA';

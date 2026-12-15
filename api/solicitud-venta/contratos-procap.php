@@ -189,12 +189,21 @@ function svContratoEnriquecerEstado(string $folio,array $grupo,array $saved): ar
         $approved=svContratoTexto($f,$key);
         if($approved!==''&&!$same($approved,$v))return $grupo;
     }
+    // Recuperar únicamente controles existentes del formulario, cuya
+    // correspondencia con columnas está definida en borrador.php.
+    // Los valores explícitos aprobados siempre prevalecen.
+    $known=['Cliente_Apellido_Paterno'=>$p,'Cliente_Apellido_Materno'=>$m];
+    $nationality=$value('clienteNacionalidad');
+    if(in_array(svContratoNorm($nationality),['MEXICANA','EXTRANJERA'],true))
+        $known['Cliente_Nacionalidad']=$nationality;
+    $fixedPhone=$value('clienteTelefono');
+    if(strlen(preg_replace('/\D/','',$fixedPhone)??'')>=7)$known['Cliente_Telefono']=$fixedPhone;
     foreach($grupo as &$item){
         $fields=$item['fields']??[];
         if((int)($fields['Componente_Numero']??(count($grupo)===1?1:0))!==1)continue;
         $id=(string)($item['id']??'');
         if($id===''||$id!==(string)($saved['itemId']??''))break;
-        foreach(['Cliente_Apellido_Paterno'=>$p,'Cliente_Apellido_Materno'=>$m] as $key=>$v){
+        foreach($known as $key=>$v){
             if(svContratoTexto($fields,$key)===''&&$v!=='')$item['fields'][$key]=$v;
         }
         break;
@@ -204,14 +213,16 @@ function svContratoEnriquecerEstado(string $folio,array $grupo,array $saved): ar
 }
 function svContratoGrupoConEstado(string $token,string $drive,string $folio,array $grupo): array {
     $rows=svContratoGrupoAprobado($folio,$grupo);$f=$rows[1];
-    if(svContratoTexto($f,'Cliente_Apellido_Paterno')!==''&&svContratoTexto($f,'Cliente_Apellido_Materno')!=='')return $grupo;
+    $need=false;
+    foreach(['Cliente_Apellido_Paterno','Cliente_Apellido_Materno','Cliente_Nacionalidad','Cliente_Telefono'] as $key){if(svContratoTexto($f,$key)===''){$need=true;break;}}
+    if(!$need)return $grupo;
     try{
         $url='https://graph.microsoft.com/v1.0/drives/'.rawurlencode($drive).'/root:/'.rawurlencode($folio).'/_ESTADO_BORRADOR.json:/content';
         $saved=svCurlJson($url,'GET',['Authorization: Bearer '.$token,'Accept: application/json']);
         return svContratoEnriquecerEstado($folio,$grupo,$saved);
     }catch(Throwable $e){
         // El expediente legado puede no tener estado. No inventar apellidos.
-        error_log('Solicitud Venta: no se pudo corroborar el estado guardado para apellidos.');
+        error_log('Solicitud Venta: no se pudo corroborar el estado guardado para datos del contrato.');
         return $grupo;
     }
 }
@@ -227,7 +238,7 @@ function svContratoTelefono(array $f): string {
  * equivalentes a datos de solicitud. No se genera un valor legal ficticio.
  */
 function svContratoPendienteDetalle(string $campo): string {
-    if(str_contains($campo,'(revisar longitud o caracteres)'))return 'El dato existe, pero no cabe o contiene caracteres no compatibles; completar/revisar el campo editable.';
+    if(str_contains($campo,'(revisar longitud o caracteres)'))return 'El dato existe, pero no cabe o contiene caracteres no compatibles; revisar el formato antes de imprimir.';
     return match($campo){
         'paterno','materno'=>'No se confirmó el apellido separado en la lista o en el estado original del expediente.',
         'entre_calles'=>'La solicitud actual no captura entrecalles.',
@@ -404,7 +415,7 @@ function svContratoPrepararCorreo(string $folio,array $grupo,?string $corridaPdf
             $adjuntos[]=['id'=>'','name'=>$name,'contentType'=>'application/pdf','size'=>strlen($r['pdf']),'contenidoLocal'=>$r['pdf'],
                 'numero'=>$n,'plantilla'=>$plantilla,'tipoContrato'=>svContratoEtiquetaPlantilla($plantilla),'pruebaCalibracion'=>$pruebaCalibracion]+($incluirVista?['vista'=>$r['vista'],'camposPendientes'=>array_map(static fn($campo)=>['campo'=>$campo,'motivo'=>svContratoPendienteDetalle($campo)],$r['pendientes'])]:[]);
             if($pruebaCalibracion)$avisos[]='PRUEBA DE ALINEACIÓN: imprimir únicamente sobre fotocopia o papel de prueba. No usar como contrato definitivo hasta verificar físicamente el formato.';
-            if($r['pendientes'])$avisos[]='Componente '.$n.' ('.$plantilla.'): campos editables pendientes de revisar o completar: '.implode(', ',str_replace('_',' ',$r['pendientes'])).'.';
+            if($r['pendientes'])$avisos[]='Componente '.$n.' ('.$plantilla.'): campos sin dato confirmado o que requieren revisión de formato: '.implode(', ',str_replace('_',' ',$r['pendientes'])).'.';
             if($p['credito']&&in_array($plantilla,['CH_UI','AF_UI'],true)&&($p['desglose']['intereses']??0)>0)$avisos[]='Componente '.$n.': el formato UI no tiene un campo separado de intereses; revisar el contrato antes de imprimir.';
             if($p['credito']&&$p['total']===null)$avisos[]='Componente '.$n.': total con intereses no desglosado; completar únicamente con importes autorizados.';
         }catch(Throwable $e){

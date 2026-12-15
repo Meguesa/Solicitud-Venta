@@ -34,12 +34,13 @@ print('Vista QA integrada: fondo JPEG verificado, datos SVG, PDF independiente.'
 assert 'svContratoGrupoConEstado' in (lib/'consulta-aprobadas.php').read_text()
 assert 'camposPendientes' in page
 
-# Captura complementaria, aislada de expedientes reales.
-shutil.copyfile(root/'ops'/'captura-contractual-lib.php',lib/'captura-contractual-lib.php')
-capture=(root/'ops'/'captura-contractual-qa.php').read_text()
-capture=capture.replace("svSolicitudRequireAuthentication();",f"if(time()>{int(time.time())+7*86400}){{http_response_code(410);exit('Vista previa concluida.');}}\nsvSolicitudRequireAuthentication();",1)
-(dest/'captura-contractual-qa.php').write_text(capture)
-mark='<strong>VISTA PREVIA QA — solo lectura</strong>'
-assert page.count(mark)==1
-page=page.replace(mark,mark+'<?php if($permisos["documentos"]):?> <a class="secondary-link" href="./captura-contractual-qa.php">Probar captura complementaria</a><?php endif;?>')
-(dest/'expedientes-aprobados.php').write_text(page)
+# Desactivar la demostración publicada anteriormente. No volver a enlazarla,
+# ni desplegar controles de captura adicional. Conserva la ruta de prueba.
+(dest/'captura-contractual-qa.php').write_text("""<?php
+declare(strict_types=1);
+header('Cache-Control: no-store');
+header('Location: ./expedientes-aprobados.php',true,303);
+exit;
+""",encoding='utf-8')
+assert 'Probar captura complementaria' not in page
+assert 'No se requiere una segunda captura' in page

@@ -4,9 +4,9 @@ on:
     branches: [ops/preview-expedientes-aprobados-20261215]
     paths:
       - 'tools/build_preview_expedientes.py'
-      - 'ops/captura-contractual-lib.php'
-      - 'ops/captura-contractual-qa.php'
-      - 'tests/qa/captura_contractual_qa.php'
+      - 'api/solicitud-venta/contratos-procap.php'
+      - 'inicio/expedientes-aprobados.php'
+      - 'tests/qa/sobreimpresion_contratos.php'
       - 'tools/deploy_preview_expedientes.sh'
       - '.github/workflows/preview-expedientes-aprobados.yml'
 permissions:
@@ -39,7 +39,9 @@ jobs:
           grep -Fq 'class="sv-hoja-datos"' "$d/expedientes-aprobados.php"
           grep -Fq 'Imprimir solo información' "$d/expedientes-aprobados.php"
           php tests/qa/sobreimpresion_contratos.php /tmp/contratos-qa
-          php tests/qa/captura_contractual_qa.php "$d"
+          grep -Fq "No se requiere una segunda captura" "$d/expedientes-aprobados.php"
+          grep -Fq "Location: ./expedientes-aprobados.php" "$d/captura-contractual-qa.php"
+          if grep -Fq "Probar captura complementaria" "$d/expedientes-aprobados.php"; then exit 1; fi
           bash -n tools/deploy_preview_expedientes.sh
           PREVIEW_DRY_RUN=1 bash tools/deploy_preview_expedientes.sh
       - name: Instalar cliente FTPS
