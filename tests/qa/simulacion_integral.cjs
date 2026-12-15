@@ -115,7 +115,7 @@ async function main(){
  assert(curlHeader.test(uploadCode),'No se localizó el transporte real de archivos.php');
  uploadCode=uploadCode.replace(curlHeader,m=>m+' return qaArchivosCurlRaw($url,$method,$headers,$body);');
  assert(uploadCode.includes('return qaArchivosCurlRaw('));fs.writeFileSync(fileEndpoint,uploadCode);
- fs.writeFileSync(path.join(api,'autorizacion.php'),"<?php require_once __DIR__.'/_common.php'; function svSolicitudRequireAuthentication(): void {} function svSolicitudUsuario(): array {$a=$_SERVER['HTTP_X_QA_ACTOR']??'vendedor'; return ['id'=>'oid-'.$a,'email'=>['impresion'=>'ventas.us@juanpablo.com.mx','sistemas'=>'sistemas@juanpablo.com.mx','gabriel'=>'gabriel.guerra@juanpablo.com.mx'][$a]??$a.'@example.invalid','name'=>'Usuario ficticio '.$a];} function svQaAllowedEmail(string $email): bool {return str_ends_with($email,'@example.invalid');} function svSolicitudEstaAutenticado(): bool {return ($_SERVER['HTTP_X_QA_ACTOR']??'vendedor')!=='sin-sesion';} function svSolicitudAuthorizationContext(): array {$a=$_SERVER['HTTP_X_QA_ACTOR']??'vendedor';$m=['comercial'=>['COORDINADOR'],'gerencia'=>['GERENCIA_COMERCIAL'],'cobranza'=>['COBRANZA'],'direccion'=>['DIRECCION'],'admin'=>['ADMINISTRADOR'],'asistente'=>['ASISTENTE_VENTAS'],'vendedor'=>['VENDEDOR']];return ['resolved'=>$a!=='sin-sesion'&&$a!=='sin-grupos','roles'=>$m[$a]??[]];} function svSolicitudCanVobo(): bool {return in_array(($_SERVER['HTTP_X_QA_ACTOR']??'vendedor'),['comercial','gerencia'],true);} function svSolicitudCanSeguimientoGerencial(): bool {return ($_SERVER['HTTP_X_QA_ACTOR']??'vendedor')==='gerencia';} function svSolicitudCanCobranzaVobo(): bool {return ($_SERVER['HTTP_X_QA_ACTOR']??'vendedor')==='cobranza';} function svSolicitudVoboRole(): string {return 'COMERCIAL';}");
+ fs.writeFileSync(path.join(api,'autorizacion.php'),"<?php require_once __DIR__.'/_common.php'; function svSolicitudRequireAuthentication(): void {} function svSolicitudUsuario(): array {$a=$_SERVER['HTTP_X_QA_ACTOR']??'vendedor'; return ['id'=>'oid-'.$a,'email'=>['impresion'=>'ventas.us@juanpablo.com.mx','sistemas'=>'sistemas@juanpablo.com.mx','gabriel'=>'gabriel.guerra@juanpablo.com.mx'][$a]??$a.'@example.invalid','name'=>'Usuario ficticio '.$a];} function svQaAllowedEmail(string $email): bool {return str_ends_with($email,'@example.invalid')||in_array($email,['ventas.us@juanpablo.com.mx','sistemas@juanpablo.com.mx','gabriel.guerra@juanpablo.com.mx'],true);} function svSolicitudEstaAutenticado(): bool {return ($_SERVER['HTTP_X_QA_ACTOR']??'vendedor')!=='sin-sesion';} function svSolicitudAuthorizationContext(): array {$a=$_SERVER['HTTP_X_QA_ACTOR']??'vendedor';$m=['comercial'=>['COORDINADOR'],'gerencia'=>['GERENCIA_COMERCIAL'],'cobranza'=>['COBRANZA'],'direccion'=>['DIRECCION'],'admin'=>['ADMINISTRADOR'],'asistente'=>['ASISTENTE_VENTAS'],'vendedor'=>['VENDEDOR']];return ['resolved'=>$a!=='sin-sesion'&&$a!=='sin-grupos','roles'=>$m[$a]??[]];} function svSolicitudCanVobo(): bool {return in_array(($_SERVER['HTTP_X_QA_ACTOR']??'vendedor'),['comercial','gerencia'],true);} function svSolicitudCanSeguimientoGerencial(): bool {return ($_SERVER['HTTP_X_QA_ACTOR']??'vendedor')==='gerencia';} function svSolicitudCanCobranzaVobo(): bool {return ($_SERVER['HTTP_X_QA_ACTOR']??'vendedor')==='cobranza';} function svSolicitudVoboRole(): string {return 'COMERCIAL';}");
  fixture('SERVICIO','PREVISION','CREDITO');
  server=spawn('php',['-S','127.0.0.1:18742','-t',doc],{env:{...process.env,QA_FIXTURE_JSON:db},stdio:['ignore','ignore','pipe']});
  server.stderr.on('data',x=>{phpLogs=(phpLogs+x).slice(-18000)});
@@ -142,7 +142,7 @@ async function main(){
  // Consulta de aprobadas: página real de solo lectura, sin modificar ninguna fila ni archivo.
  await runCase('Ventas US: consultar aprobadas, descargar PDF por tipo y prueba CH aislada',async()=>{
    fixture('SERVICIO','PREVISION','CONTADO',{multi:true});
-   const s=read();for(const item of Object.values(s.items))Object.assign(item.fields,{field_1:'APROBADA',VoBo_Estatus:'APROBADO',Cobranza_Estatus:'APROBADO',field_49:'CHURUBUSCO'});
+   const s=read();for(const item of Object.values(s.items))Object.assign(item.fields,{field_1:'APROBADA',VoBo_Estatus:'APROBADO',Cobranza_Estatus:'APROBADO',Cobranza_Fecha:'2026-12-15T02:30:00Z',field_49:'CHURUBUSCO'});
    s.items['74'].fields.Tipo_Componente='LOTE';s.items['74'].fields.Tipo_Solicitud='LOTE';
    s.files[folio]={['SOLICITUD_FINAL_'+folio+'.pdf']:Buffer.from('%PDF-1.4\nficticio').toString('base64'),'_FIRMA_REMOTA.json':Buffer.from('{"token":"ficticio"}').toString('base64'),'FIRMA_CLIENTE.png':Buffer.from('firma ficticia').toString('base64')};save(s);
    const before=read(),url=base+'/solicitud-venta-qa/inicio/expedientes-aprobados.php';
@@ -151,7 +151,7 @@ async function main(){
    for(const actor of ['comercial','cobranza','gerencia','direccion','admin','sistemas','gabriel','impresion'])assert.equal((await get('',actor)).status,200,'Permitir '+actor);
    const list=await get();assert.equal(list.status,200);const listText=await list.text();assert(listText.includes(folio)&&listText.includes('Consultar')&&listText.includes('Churubusco Previsión'));
    const q='?folio='+folio;const detail=await get(q);assert.equal(detail.status,200);const html=await detail.text();
-   assert(html.includes('CHURUBUSCO_PREVISION.pdf')&&html.includes('_02_LOTE.pdf')&&html.includes('Abrir para imprimir'));
+   assert(html.includes('CHURUBUSCO_PREVISION.pdf')&&html.includes('_02_LOTE.pdf')&&html.includes('Imprimir solo información'));
    assert(html.includes('Descargar prueba de alineación')&&!html.includes('_FIRMA_REMOTA.json')&&!html.includes('FIRMA_CLIENTE.png'));
    const link=q+'&accion=contrato&numero=1&tipo=CH_PREVISION';
    const official=await get(link);assert.equal(official.status,200);assert(official.headers.get('content-disposition').includes('CHURUBUSCO_PREVISION.pdf'));const pdf=await official.text();assert(pdf.startsWith('%PDF-')&&!pdf.includes('/PrintScaling /None'));
@@ -165,8 +165,18 @@ async function main(){
    const supervisor=await get(q,'gabriel');assert((await supervisor.text()).includes('Documentos guardados del expediente'));
    assert(!html.includes('Documentos guardados del expediente')&&html.includes('Perfil de impresión'));
    const view=await get(link.replace('accion=contrato','accion=vista'),'impresion');assert.equal(view.status,200);
-   const viewHtml=await view.text();assert(viewHtml.includes('visorFile')&&viewHtml.includes('Abrir PDF para imprimir (sin fondo)')&&viewHtml.includes('accion=contrato'));
-   const calibrated=await get(link.replace('accion=contrato','accion=vista')+'&modo=prueba','comercial');assert.equal(calibrated.status,200);assert((await calibrated.text()).includes('accion=prueba'));
+   const viewHtml=await view.text();assert(viewHtml.includes('class="sv-hoja-datos"')&&viewHtml.includes('Imprimir solo información')&&viewHtml.includes('accion=contrato')&&viewHtml.includes('fondo.php?tipo=CH_PREVISION')&&viewHtml.includes('>DICIEMBRE</text>')&&viewHtml.includes('>14</text>')&&viewHtml.includes('>2026</text>'));
+   const calibrated=await get(link.replace('accion=contrato','accion=vista')+'&modo=prueba','comercial');assert.equal(calibrated.status,200);const calHtml=await calibrated.text();assert(calHtml.includes('accion=prueba')&&calHtml.includes('id="vista-CH_PREVISION-1-prueba" open'));
+   const fondoUrl=base+'/solicitud-venta-qa/inicio/fondo.php';
+   for(const actor of ['vendedor','asistente','sin-sesion'])assert([401,403].includes((await fetch(fondoUrl+'?tipo=CH_PREVISION&pagina=1',{headers:{'X-QA-Actor':actor}})).status));
+   assert.equal((await fetch(fondoUrl+'?tipo=NO_EXISTE&pagina=1',{headers:{'X-QA-Actor':'impresion'}})).status,404);
+   assert.equal((await fetch(fondoUrl+'?tipo=CH_PREVISION&pagina=99',{headers:{'X-QA-Actor':'impresion'}})).status,404);
+   const inicioUrl=base+'/solicitud-venta-qa/inicio/index.php';
+   for(const actor of ['vendedor','comercial','cobranza','direccion','gerencia','admin','sistemas','gabriel','impresion']){
+     const m=await fetch(inicioUrl,{headers:{'X-QA-Actor':actor}});assert.equal(m.status,200);
+     const mh=await m.text();assert(mh.includes('Nueva solicitud')&&mh.includes('Solicitudes pendientes')&&mh.includes('Solicitudes aprobadas'));
+     assert.equal(mh.includes('href="./expedientes-aprobados.php"'),actor!=='vendedor');
+   }
    assert.equal((await get(link.replace('accion=contrato','accion=vista'),'vendedor')).status,403);
    assert.deepEqual(read(),before);
    const pending=read();pending.items['74'].fields.field_1='PENDIENTE COBRANZA';save(pending);

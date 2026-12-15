@@ -9,7 +9,7 @@ $counts=['AF_PREVISION'=>32,'AF_UI'=>33,'CH_PREVISION'=>27,'CH_UI'=>33,'LOTE'=>3
 check(count($maps)===6&&array_sum(array_map(static fn($m)=>count($m['campos']),$maps))===192,'mapa V3 192 campos exactos (SHA-256)');
 function fixture(string $tipo,string $suc,string $op,int $i=1,int $n=1,int $monto=60000):array{
     global $folio;
-    return ['id'=>(string)$i,'fields'=>['Title'=>$folio,'Solicitud_Grupo'=>$folio,'field_1'=>'APROBADA','VoBo_Estatus'=>'APROBADO','Cobranza_Estatus'=>'APROBADO','Componente_Numero'=>$i,'Componente_Total'=>$n,'Tipo_Componente'=>$tipo,'field_49'=>$suc,'field_47'=>$op,'field_62'=>'CONTADO','field_63'=>$monto,'Monto_Componente'=>$monto,'field_8'=>'ÁLVARO QA','field_9'=>'MUÑOZ PÉREZ','Cliente_Apellido_Paterno'=>'MUÑOZ','Cliente_Apellido_Materno'=>'PÉREZ','Cliente_Nacionalidad'=>'MEXICANA','field_10'=>'1985-06-15','field_11'=>41,'field_15'=>'CALLE FICTICIA','field_16'=>'25','field_17'=>'CENTRO','field_18'=>'MONTERREY','field_19'=>'NUEVO LEÓN','field_20'=>'64000','field_21'=>'8100000000','field_22'=>'prueba@example.invalid','field_6'=>'TEST850615AA1','field_41'=>'SUSTITUTO FICTICIO','field_4'=>'VC-ATMADLX-'.(9000+$i),'field_52'=>'CREMACION','field_53'=>'ATAUD MADERA DE LUJO','field_55'=>'12 HORAS','field_89'=>'FINADO FICTICIO','field_90'=>'QA','Propiedad_Subtipo'=>'LOTE JARDIN','field_57'=>'ORO','field_58'=>'A','field_59'=>'10']];
+    return ['id'=>(string)$i,'fields'=>['Title'=>$folio,'Solicitud_Grupo'=>$folio,'field_1'=>'APROBADA','VoBo_Estatus'=>'APROBADO','Cobranza_Estatus'=>'APROBADO','Cobranza_Fecha'=>'2026-12-15T02:30:00Z','Componente_Numero'=>$i,'Componente_Total'=>$n,'Tipo_Componente'=>$tipo,'field_49'=>$suc,'field_47'=>$op,'field_62'=>'CONTADO','field_63'=>$monto,'Monto_Componente'=>$monto,'field_8'=>'ÁLVARO QA','field_9'=>'MUÑOZ PÉREZ','Cliente_Apellido_Paterno'=>'MUÑOZ','Cliente_Apellido_Materno'=>'PÉREZ','Cliente_Nacionalidad'=>'MEXICANA','field_10'=>'1985-06-15','field_11'=>41,'field_15'=>'CALLE FICTICIA','field_16'=>'25','field_17'=>'CENTRO','field_18'=>'MONTERREY','field_19'=>'NUEVO LEÓN','field_20'=>'64000','field_21'=>'8100000000','field_22'=>'prueba@example.invalid','field_6'=>'TEST850615AA1','field_41'=>'SUSTITUTO FICTICIO','field_4'=>'VC-ATMADLX-'.(9000+$i),'field_52'=>'CREMACION','field_53'=>'ATAUD MADERA DE LUJO','field_55'=>'12 HORAS','field_89'=>'FINADO FICTICIO','field_90'=>'QA','Propiedad_Subtipo'=>'LOTE JARDIN','field_57'=>'ORO','field_58'=>'A','field_59'=>'10']];
 }
 $expected=[];
 foreach([['SERVICIO','CHURUBUSCO','PREVISION','CH_PREVISION'],['SERVICIO','CHURUBUSCO','USO INMEDIATO','CH_UI'],['SERVICIO','AGUA FRÍA','PREVISION','AF_PREVISION'],['SERVICIO','APODACA','USO INMEDIATO','AF_UI'],['LOTE','PANTEON','PREVISION','LOTE'],['TOTAL SERVICE','PANTEON','PREVISION','TOTAL_SERVICE']] as [$tipo,$suc,$op,$template]){
@@ -22,7 +22,19 @@ foreach([['SERVICIO','CHURUBUSCO','PREVISION','CH_PREVISION'],['SERVICIO','CHURU
     check(!str_contains(implode(' ',$r['avisos']),'subtotal')&&!str_contains(implode(' ',$r['avisos']),'iva'),'desglose contado '.$template);
     check(substr_count($a['contenidoLocal'],'/FT /Tx')===$counts[$template]&&substr_count($a['contenidoLocal'],'/MediaBox [0 0 612 1008]')===$maps[$template]['paginas'],'formulario Legal '.$template);
     file_put_contents($dir.'/'.$template.'.pdf',$a['contenidoLocal']);
-    $expected[$template]=['pages'=>$maps[$template]['paginas'],'fields'=>$maps[$template]['campos'],'referencia'=>$tipo==='SERVICIO'?'VC-ATMADLX-9001':''];
+    $preview=svContratoPrepararCorreo($folio,[fixture($tipo,$suc,$op)],null,false,true)['adjuntos'][0];
+    check($preview['contenidoLocal']===$a['contenidoLocal'],'vista integrada no modifica bytes de impresión '.$template);
+    check(count($preview['vista'])===$maps[$template]['paginas'],'vista integrada páginas exactas '.$template);
+    $visible=0;foreach($preview['vista'] as $pg=>$lines)foreach($lines as $line){
+        if(!is_string($line['texto'])||$line['texto']===''||$line['x']<0||$line['x']+$line['width']>612.5||$line['y']<0||$line['y']>1008||$line['size']<4.4)throw new RuntimeException('Vista fuera de coordenadas '.$template);
+        $visible++;
+    }
+    check($visible>0,'vista integrada contiene los datos reales del formulario '.$template);
+    $fechaEsperada=['dia_firma'=>'14','mes_firma'=>$template==='CH_UI'?'12':'DICIEMBRE','ano_firma'=>'2026'];
+    check(svContratoFechaAprobacionFinal(fixture($tipo,$suc,$op)['fields'],$template)===$fechaEsperada,'fecha final de Cobranza en Monterrey '.$template);
+    $lineasFecha=[];foreach($preview['vista'] as $pageLines)foreach($pageLines as $line)$lineasFecha[$line['campo']]=$line['texto'];
+    foreach($fechaEsperada as $campo=>$valor)check(($lineasFecha[$campo]??'')===$valor,'fecha en visualización con fondo '.$template.' '.$campo);
+    $expected[$template]=['pages'=>$maps[$template]['paginas'],'fields'=>$maps[$template]['campos'],'referencia'=>$tipo==='SERVICIO'?'VC-ATMADLX-9001':'','fechaAprobacion'=>$fechaEsperada];
 }
 // Calibración exclusivamente opt-in: no modificar ninguna plantilla oficial.
 $original=svContratoPrepararCorreo($folio,[fixture('SERVICIO','CHURUBUSCO','PREVISION')]);
@@ -30,9 +42,92 @@ $prueba=svContratoPrepararCorreo($folio,[fixture('SERVICIO','CHURUBUSCO','PREVIS
 check(count($prueba['adjuntos'])===1&&$prueba['adjuntos'][0]['name']==='PRUEBA_ALINEACION_'.$folio.'_01_CHURUBUSCO_PREVISION.pdf','prueba CH identificada sin confundir contrato oficial');
 check($prueba['adjuntos'][0]['contenidoLocal']!==$original['adjuntos'][0]['contenidoLocal']&&str_contains($prueba['adjuntos'][0]['contenidoLocal'],'/PrintScaling /None'),'ajuste preliminar distinto y sin escalado');
 check(svContratoPrepararCorreo($folio,[fixture('SERVICIO','CHURUBUSCO','PREVISION')])===$original,'generación oficial sin cambios después de prueba');
+$previewPrueba=svContratoPrepararCorreo($folio,[fixture('SERVICIO','CHURUBUSCO','PREVISION')],null,true,true)['adjuntos'][0];
+check($previewPrueba['contenidoLocal']===$prueba['adjuntos'][0]['contenidoLocal']&&count($previewPrueba['vista'])===4,'vista calibrada coincide con PDF de prueba independiente');
 check(!svContratoPrepararCorreo($folio,[fixture('SERVICIO','CHURUBUSCO','USO INMEDIATO')],null,true)['adjuntos'],'prueba no aplica a CH UI');
 file_put_contents($dir.'/CH_PREVISION_PRUEBA_ALINEACION.pdf',$prueba['adjuntos'][0]['contenidoLocal']);
 file_put_contents($dir.'/expected.json',json_encode($expected,JSON_THROW_ON_ERROR));
+// Expediente legado: apellidos guardados por separado en el estado original
+// pero únicamente unidos en SharePoint. Datos sintéticos, no de clientes.
+$legado=fixture('SERVICIO','AGUA FRIA','PREVISION');
+$legado['fields']['field_9']='DE LA CRUZ DEL RIO';
+unset($legado['fields']['Cliente_Apellido_Paterno'],$legado['fields']['Cliente_Apellido_Materno']);
+$legado['fields']['Cliente_Telefono']='N/A';
+$estado=['version'=>2,'folio'=>$folio,'itemId'=>$legado['id'],'estado'=>['controles'=>[
+    'clienteNombres'=>['tipo'=>'value','valor'=>'ÁLVARO QA'],
+    'clienteApellidoPaterno'=>['tipo'=>'value','valor'=>'DE LA CRUZ'],
+    'clienteApellidoMaterno'=>['tipo'=>'value','valor'=>'DEL RIO'],
+]]];
+$enriched=svContratoEnriquecerEstado($folio,[$legado],$estado);
+$datos=svContratoValores($folio,svContratoPlan($folio,$enriched)[0]);
+check($datos['paterno']==='DE LA CRUZ'&&$datos['materno']==='DEL RIO','apellidos compuestos exactos de estado original');
+check($datos['telefono']==='8100000000','teléfono N/A no desplaza celular aprobado');
+check($datos['cliente_nombre']==='ÁLVARO QA DE LA CRUZ DEL RIO','nombre completo aprobado no cambia');
+$vistaLegado=svContratoPrepararCorreo($folio,$enriched,null,false,true);
+$view=$vistaLegado['adjuntos'][0];$allLines=array_merge(...array_values($view['vista']));
+foreach(['paterno'=>'DE LA CRUZ','materno'=>'DEL RIO','telefono'=>'8100000000'] as $k=>$v){
+    check(count(array_filter($allLines,static fn($l)=>$l['campo']===$k&&$l['texto']===$v))===1,'campo en vista integrada '.$k);
+    check(!in_array($k,array_column($view['camposPendientes'],'campo'),true),'campo no figura pendiente '.$k);
+}
+foreach(['beneficiario_1','beneficiario_2','entre_calles'] as $k)
+    check(in_array($k,array_column($view['camposPendientes'],'campo'),true),'sin inventar dato no capturado '.$k);
+// Si falta la fecha de Cobranza, no sustituirla por captura ni Vo.Bo. Comercial.
+$sinFecha=fixture('SERVICIO','CHURUBUSCO','PREVISION');
+unset($sinFecha['fields']['Cobranza_Fecha']);
+$sinFecha['fields']['VoBo_Fecha']='2026-12-12T15:00:00Z';
+$sinFecha['fields']['field_2']='2026-12-10';
+$sinFechaValues=svContratoValores($folio,svContratoPlan($folio,[$sinFecha])[0]);
+foreach(['dia_firma','mes_firma','ano_firma'] as $k)check(!array_key_exists($k,$sinFechaValues),'sin fecha confirmada no inventar '.$k);
+$sinFechaPdf=svContratoPrepararCorreo($folio,[$sinFecha],null,false,true)['adjuntos'][0];
+foreach(['dia_firma','mes_firma','ano_firma'] as $k)check(in_array($k,array_column($sinFechaPdf['camposPendientes'],'campo'),true),'fecha faltante visible como pendiente '.$k);
+check(str_contains(implode(' ',svContratoPrepararCorreo($folio,[$sinFecha])['avisos']),'aprobación final de Cobranza'),'aviso de fecha faltante');
+$invalida=fixture('SERVICIO','CHURUBUSCO','PREVISION')['fields'];
+foreach(['2026-02-30T10:00:00Z','2026-12-15T25:00:00Z','ayer','2026-12-15T02:30:00'] as $bad){
+    $invalida['Cobranza_Fecha']=$bad;
+    check(svContratoFechaAprobacionFinal($invalida,'CH_PREVISION')===[],'fecha inválida rechazada');
+}
+$invalida['Cobranza_Fecha']='2027-01-01T01:00:00Z';
+check(svContratoFechaAprobacionFinal($invalida,'LOTE')===['dia_firma'=>'31','mes_firma'=>'DICIEMBRE','ano_firma'=>'2026'],'conversión de año a Monterrey');
+$invalida['Cobranza_Fecha']='2026-12-15';$invalida['Cobranza_Estatus']='CORRECCION';
+check(svContratoFechaAprobacionFinal($invalida,'CH_PREVISION')===[],'no usar fecha de devolución');
+$invalida['Cobranza_Estatus']='APROBADO';$invalida['field_1']='CORRECCION';
+check(svContratoFechaAprobacionFinal($invalida,'CH_PREVISION')===[],'no usar fecha si la solicitud no está aprobada');
+foreach($maps as $tpl=>$map){
+    $f=fixture('SERVICIO','CHURUBUSCO','PREVISION')['fields'];
+    for($month=1;$month<=12;$month++){
+        $f['Cobranza_Fecha']=sprintf('2026-%02d-28T18:00:00Z',$month);
+        $date=svContratoFechaAprobacionFinal($f,$tpl);
+        foreach($map['campos'] as [$pg,$key,$x0,$y0,$x1,$y1,$size,$align,$flags]){
+            if(!in_array($key,['dia_firma','mes_firma','ano_firma'],true))continue;
+            check(isset($date[$key])&&svContratoApariencia($date[$key],$x1-$x0,$y1-$y0,$size,$align,$flags)!==null,'fecha cabe '.$tpl.' '.$key.' mes '.$month);
+        }
+    }
+}
+foreach(['folio'=>'SV-2026-111111','itemId'=>'98765'] as $k=>$v)
+    check(svContratoEnriquecerEstado($folio,[$legado],array_replace($estado,[$k=>$v]))===[$legado],'rechazar estado ajeno '.$k);
+$wrong=$estado;$wrong['estado']['controles']['clienteApellidoMaterno']['valor']='OTRO';
+check(svContratoEnriquecerEstado($folio,[$legado],$wrong)===[$legado],'rechazar apellidos discordantes');
+$wrong=$legado;$wrong['fields']['Cliente_Apellido_Paterno']='OTRO';
+check(svContratoEnriquecerEstado($folio,[$wrong],$estado)===[$wrong],'no sobrescribir apellido explícito aprobado');
+// Datos ya capturados: recuperar columnas opcionales del expediente
+// corroborado sin pedir datos adicionales ni cambiar el registro aprobado.
+$datosGuardados=$estado;
+$datosGuardados['estado']['controles']['clienteNacionalidad']=['tipo'=>'value','valor'=>'MEXICANA'];
+$datosGuardados['estado']['controles']['clienteTelefono']=['tipo'=>'value','valor'=>'8181112222'];
+$legadoExtra=$legado;
+unset($legadoExtra['fields']['Cliente_Nacionalidad'],$legadoExtra['fields']['Cliente_Telefono']);
+$extra=svContratoEnriquecerEstado($folio,[$legadoExtra],$datosGuardados);
+check($extra[0]['fields']['Cliente_Nacionalidad']==='MEXICANA'&&$extra[0]['fields']['Cliente_Telefono']==='8181112222','recuperar datos de captura existente sin formulario adicional');
+check(!isset($legadoExtra['fields']['Cliente_Telefono']),'registro fuente sin modificaciones');
+$legadoExtra['fields']['Cliente_Nacionalidad']='EXTRANJERA';
+$legadoExtra['fields']['Cliente_Telefono']='N/A';
+$extra=svContratoEnriquecerEstado($folio,[$legadoExtra],$datosGuardados);
+check($extra[0]['fields']['Cliente_Nacionalidad']==='EXTRANJERA'&&$extra[0]['fields']['Cliente_Telefono']==='N/A','no reemplazar valores explícitos aprobados por estado anterior');
+check(svContratoTelefono($extra[0]['fields'])==='8100000000','celular automático si teléfono aprobado no aplica');
+$phone=$legado['fields'];$phone['Cliente_Telefono']='8181234567';
+check(svContratoTelefono($phone)==='8181234567','conservar teléfono fijo válido');
+$phone['field_21']='N/A';$phone['Cliente_Telefono']='NO APLICA';
+check(svContratoTelefono($phone)==='','no imprimir datos de teléfono inexistentes');
 $refA=fixture('SERVICIO','CHURUBUSCO','PREVISION',1,2,60000);
 $refB=fixture('SERVICIO','AGUA FRIA','PREVISION',2,2,40000);
 $refA['fields']['field_63']=100000;

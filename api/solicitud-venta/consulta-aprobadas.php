@@ -9,6 +9,7 @@ function svConsultaAprobadasPermisos(array $usuario,?array $ctx=null): array {
     $deny=['consulta'=>false,'documentos'=>false,'sobreimpresion'=>false];
     $all=['consulta'=>true,'documentos'=>true,'sobreimpresion'=>true];
     if($email==='')return $deny;
+    if(hash_equals('ventas.us@juanpablo.com.mx',$email))return ['consulta'=>true,'documentos'=>false,'sobreimpresion'=>true];
     if(in_array($email,['sistemas@juanpablo.com.mx','gabriel.guerra@juanpablo.com.mx'],true))return $all;
     $ctx=$ctx??svSolicitudAuthorizationContext();
     if(!empty($ctx['resolved'])){
@@ -16,7 +17,6 @@ function svConsultaAprobadasPermisos(array $usuario,?array $ctx=null): array {
         // Los mismos roles efectivos de Vo.Bo. Comercial/Cobranza más Dirección.
         if(array_intersect(['GERENCIA_COMERCIAL','COORDINADOR','COBRANZA','ADMINISTRADOR','DIRECCION'],$roles))return $all;
     }
-    if(hash_equals('ventas.us@juanpablo.com.mx',$email))return ['consulta'=>true,'documentos'=>false,'sobreimpresion'=>true];
     return $deny;
 }
 function svConsultaAprobadasPermitida(array $usuario,?array $ctx=null): bool {
@@ -47,7 +47,7 @@ function svConsultaAprobadasValidar(string $folio,array $grupo): array {
 function svConsultaAprobadasListarGrupos(string $token,array $cfg): array {
     $campos=implode(',',[
         'Title','Solicitud_Grupo','Componente_Numero','Componente_Total','Es_Principal',
-        'field_1','VoBo_Estatus','Cobranza_Estatus','field_2','field_8','field_9',
+        'field_1','VoBo_Estatus','Cobranza_Estatus','Cobranza_Fecha','field_2','field_8','field_9',
         'Vendedor_Nombre','Tipo_Componente','Tipo_Solicitud','field_47','field_48','field_49',
         'Promocion_Nombre',
     ]);
@@ -136,7 +136,7 @@ function svConsultaAprobadasContenido(string $token,string $drive,array $archivo
     if($mime==='')throw new RuntimeException('Contenido del documento no verificado.');
     return ['bytes'=>$bytes,'mime'=>$mime,'name'=>(string)$archivo['name']];
 }
-function svConsultaAprobadasContratos(string $token,string $drive,string $folio,array $grupo,array $files,bool $prueba=false): array {
+function svConsultaAprobadasContratos(string $token,string $drive,string $folio,array $grupo,array $files,bool $prueba=false,bool $incluirVista=false): array {
     $rows=svConsultaAprobadasValidar($folio,$grupo);
     $corrida=null;$aviso='';
     if(svImportesVenta($rows[1])['credito']){
@@ -146,7 +146,8 @@ function svConsultaAprobadasContratos(string $token,string $drive,string $folio,
             catch(Throwable $e){$aviso='No fue posible leer la corrida autorizada; revisar el PDF y completar solo importes confirmados.';}
         }else $aviso='No se encontró una única corrida financiera autorizada.';
     }
-    $r=svContratoPrepararCorreo($folio,$grupo,$corrida,$prueba);
+    $grupoContrato=svContratoGrupoConEstado($token,$drive,$folio,$grupo);
+    $r=svContratoPrepararCorreo($folio,$grupoContrato,$corrida,$prueba,$incluirVista);
     if($aviso!=='')array_unshift($r['avisos'],$aviso);
     return $r;
 }

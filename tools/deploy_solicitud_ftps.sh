@@ -13,6 +13,7 @@ case "$DEPLOY_SCOPE" in
   urna_cremacion) DEPLOY_SCOPE=urna_cremacion ;;
   referencias_contrato) DEPLOY_SCOPE=referencias_contrato ;;
   historial_seguimiento) DEPLOY_SCOPE=historial_seguimiento ;;
+  expedientes_aprobados) DEPLOY_SCOPE=expedientes_aprobados ;;
   sesion|session) DEPLOY_SCOPE=session ;;
   completo|full) DEPLOY_SCOPE=full ;;
   *) echo "Alcance invalido: $DEPLOY_SCOPE" >&2; exit 2 ;;
@@ -85,6 +86,14 @@ case "$DEPLOY_SCOPE" in
     add_file solicitud-venta/vobo/vobo.css
     add_file solicitud-venta/vobo/vobo.js
     add_file solicitud-venta/vobo/index.php
+    ;;
+  expedientes_aprobados)
+    # Nuevo modulo independiente; menu de inicio al final.
+    add_file api/solicitud-venta/consulta-aprobadas.php
+    add_file solicitud-venta/inicio/fondo.php
+    add_file solicitud-venta/inicio/expedientes-aprobados.php
+    add_file api/solicitud-venta/contratos-procap.php
+    add_file solicitud-venta/inicio/index.php
     ;;
   referencias_contrato)
     # Clave de lujo y referencia aprobada en sobreimpresion. Sin calibracion de papel.
@@ -238,6 +247,28 @@ publish_file() {
   echo "PUBLICACION INCOMPLETA: $file; verificados=$VERIFIED/$COUNT" >&2
   return 1
 }
+if [[ "$DEPLOY_SCOPE" == expedientes_aprobados ]]; then
+  # Comprobar las dependencias ya instaladas y los dos archivos existentes.
+  for dep in api/solicitud-venta/autorizacion.php api/solicitud-venta/historial-correcciones.php api/solicitud-venta/importes-venta.php api/solicitud-venta/contratos-corrida.php api/solicitud-venta/contratos-plantillas-v3.txt; do
+    if ! verify_existing "$dep"; then
+      echo "PREVUELO BLOQUEADO: dependencia remota diferente: $dep" >&2; exit 1
+    fi
+    echo "PREVUELO dependencia verificada: $dep"
+  done
+  for file in api/solicitud-venta/contratos-procap.php solicitud-venta/inicio/index.php; do
+    case "$file" in
+      api/solicitud-venta/contratos-procap.php) previous=02aea06809892cbfece0528df29c56b47f612f8f ;;
+      solicitud-venta/inicio/index.php) previous=b9bbc06d302117e9d9b00b269e340e4332907f3f ;;
+    esac
+    rm -f "$download" "$TMP_DIR/.sv-upload-verify.bin"
+    remote_op "get '$file' -o '$download'"
+    actual="$(git hash-object --no-filters "$download")"
+    if [[ "$actual" != "$previous" ]] && ! cmp -s "$file" "$download"; then
+      echo "PREVUELO BLOQUEADO: versión remota no reconocida de $file" >&2; exit 1
+    fi
+    echo "PREVUELO versión anterior o candidato verificados: $file"
+  done
+fi
 for file in "${FILES[@]}"; do
   publish_file "$file" || exit 1
 done

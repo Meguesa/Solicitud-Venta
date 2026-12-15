@@ -163,6 +163,128 @@ function svContratoLetra(?int $c): string {
     return svContratoNumeroLetra($n).($n===1?' PESO':' PESOS').' '.str_pad((string)($c%100),2,'0',STR_PAD_LEFT).'/100 M.N.';
 }
 
+/** Recuperar apellidos separados del estado original, que el formulario guarda
+ * aunque la lista de producción aún no tenga columnas independientes.
+ * Solo se enriquece una copia en memoria. El folio, ID del principal y el
+ * nombre completo aprobado deben coincidir; nunca partir apellidos compuestos
+ * por heurística ni sustituir columnas aprobadas.
+ */
+function svContratoCompararNombre(string $s): string {
+    return mb_strtoupper(preg_replace('/\s+/u',' ',trim($s))??trim($s),'UTF-8');
+}
+function svContratoEnriquecerEstado(string $folio,array $grupo,array $saved): array {
+    if(($saved['folio']??'')!==$folio||!is_array($saved['estado']['controles']??null))return $grupo;
+    $rows=svContratoGrupoAprobado($folio,$grupo);
+    $controls=$saved['estado']['controles'];
+    $value=static function(string $key)use($controls):string {
+        $v=$controls[$key]??null;
+        return is_array($v)&&($v['tipo']??'')==='value'?svContratoTexto($v,'valor'):'';
+    };
+    $first=$value('clienteNombres');$p=$value('clienteApellidoPaterno');$m=$value('clienteApellidoMaterno');
+    $same=static fn($a,$b)=>svContratoCompararNombre($a)===svContratoCompararNombre($b);
+    $f=$rows[1];$combined=svContratoTexto($f,'field_9');
+    if($first===''||$combined===''||trim($p.' '.$m)===''||
+       !$same($first,svContratoTexto($f,'field_8'))||!$same(trim($p.' '.$m),$combined))return $grupo;
+    foreach(['Cliente_Apellido_Paterno'=>$p,'Cliente_Apellido_Materno'=>$m] as $key=>$v){
+        $approved=svContratoTexto($f,$key);
+        if($approved!==''&&!$same($approved,$v))return $grupo;
+    }
+    // Recuperar únicamente controles existentes del formulario, cuya
+    // correspondencia con columnas está definida en borrador.php.
+    // Los valores explícitos aprobados siempre prevalecen.
+    $known=['Cliente_Apellido_Paterno'=>$p,'Cliente_Apellido_Materno'=>$m];
+    $nationality=$value('clienteNacionalidad');
+    if(in_array(svContratoNorm($nationality),['MEXICANA','EXTRANJERA'],true))
+        $known['Cliente_Nacionalidad']=$nationality;
+    $fixedPhone=$value('clienteTelefono');
+    if(strlen(preg_replace('/\D/','',$fixedPhone)??'')>=7)$known['Cliente_Telefono']=$fixedPhone;
+    foreach($grupo as &$item){
+        $fields=$item['fields']??[];
+        if((int)($fields['Componente_Numero']??(count($grupo)===1?1:0))!==1)continue;
+        $id=(string)($item['id']??'');
+        if($id===''||$id!==(string)($saved['itemId']??''))break;
+        foreach($known as $key=>$v){
+            if(svContratoTexto($fields,$key)===''&&$v!=='')$item['fields'][$key]=$v;
+        }
+        break;
+    }
+    unset($item);
+    return $grupo;
+}
+function svContratoGrupoConEstado(string $token,string $drive,string $folio,array $grupo): array {
+    $rows=svContratoGrupoAprobado($folio,$grupo);$f=$rows[1];
+    $need=false;
+    foreach(['Cliente_Apellido_Paterno','Cliente_Apellido_Materno','Cliente_Nacionalidad','Cliente_Telefono'] as $key){if(svContratoTexto($f,$key)===''){$need=true;break;}}
+    if(!$need)return $grupo;
+    try{
+        $url='https://graph.microsoft.com/v1.0/drives/'.rawurlencode($drive).'/root:/'.rawurlencode($folio).'/_ESTADO_BORRADOR.json:/content';
+        $saved=svCurlJson($url,'GET',['Authorization: Bearer '.$token,'Accept: application/json']);
+        return svContratoEnriquecerEstado($folio,$grupo,$saved);
+    }catch(Throwable $e){
+        // El expediente legado puede no tener estado. No inventar apellidos.
+        error_log('Solicitud Venta: no se pudo corroborar el estado guardado para datos del contrato.');
+        return $grupo;
+    }
+}
+/** Un teléfono no aplicable no desplaza al celular confirmado. */
+function svContratoTelefono(array $f): string {
+    foreach(['Cliente_Telefono','field_21'] as $key){
+        $v=svContratoTexto($f,$key);
+        if($v!==''&&strlen(preg_replace('/\D/','',$v)??'')>=7)return $v;
+    }
+    return '';
+}
+/** Explicación para los espacios sin fuente: datos de contrato y personas no
+ * equivalentes a datos de solicitud. No se genera un valor legal ficticio.
+ */
+function svContratoPendienteDetalle(string $campo): string {
+    if(str_contains($campo,'(revisar longitud o caracteres)'))return 'El dato existe, pero no cabe o contiene caracteres no compatibles; revisar el formato antes de imprimir.';
+    return match($campo){
+        'paterno','materno'=>'No se confirmó el apellido separado en la lista o en el estado original del expediente.',
+        'entre_calles'=>'La solicitud actual no captura entrecalles.',
+        'beneficiario_1','beneficiario_2'=>'La solicitud actual no captura beneficiarios designados; no equivale al titular sustituto.',
+        'dia_firma','mes_firma','ano_firma'=>'No se encontró una fecha verificable de aprobación final de Cobranza. No se sustituye por fecha de captura, impresión o vencimiento.',
+        'ciudad_firma','estado_firma'=>'Lugar efectivo de firma no registrado; no equivale al domicilio del cliente.',
+        'escritura','escritura_fecha','notario','notario_no'=>'Datos del instrumento notarial del representante que deben confirmarse con documentación de la empresa.',
+        'hora_servicio','fecha_servicio'=>'Fecha y hora de realización del servicio no capturadas en la solicitud; duración y fecha de solicitud no son equivalentes.',
+        'deudor_nombre','deudor_parentesco','deudor_nacimiento','deudor_domicilio','nombre_deudor_firma'=>'Deudor solidario no registrado como tal; no sustituir por titular sustituto o referencias.',
+        'cliente_no'=>'No se confirmó un identificador de cliente válido para este formato.',
+        default=>'Dato de origen no disponible o no confirmado; revisar antes de imprimir.',
+    };
+}
+/** Fecha contractual definida por la aprobación final de Cobranza.
+ * Cobranza_Fecha se guarda en UTC por el workflow de Vo.Bo.; se presenta
+ * en la fecha civil de America/Monterrey. No se usa captura ni reloj de impresión.
+ */
+function svContratoFechaAprobacionFinal(array $f,string $plantilla): array {
+    if(svContratoNorm(svContratoTexto($f,'field_1'))!=='APROBADA')return [];
+    $estado=svContratoNorm(svContratoTexto($f,'Cobranza_Estatus'));
+    if($estado!==''&&!in_array($estado,['APROBADO','APROBADA'],true))return [];
+    $raw=trim(svContratoTexto($f,'Cobranza_Fecha'));
+    if(!preg_match('/^(\d{4})-(\d{2})-(\d{2})(?:T(\d{2}):(\d{2}):(\d{2})(?:\.\d{1,7})?(Z|[+-](?:0\d|1[0-4]):[0-5]\d))?$/D',$raw,$m))return [];
+    if(!checkdate((int)$m[2],(int)$m[3],(int)$m[1]))return [];
+    try{
+        $tz=new DateTimeZone('America/Monterrey');
+        if(isset($m[4])&&$m[4]!==''){
+            if((int)$m[4]>23||(int)$m[5]>59||(int)$m[6]>59)return [];
+            $offset=$m[7]??'';
+            if($offset!==''&&$offset!=='Z'){
+                $parts=explode(':',substr($offset,1));
+                if((int)$parts[0]>14||((int)$parts[0]===14&&(int)$parts[1]!==0))return [];
+            }
+            $date=(new DateTimeImmutable($raw))->setTimezone($tz);
+        }else{
+            // Una fecha sin hora es una fecha civil; no se desplaza al día anterior.
+            $date=DateTimeImmutable::createFromFormat('!Y-m-d',$raw,$tz);
+            if(!$date)return [];
+        }
+    }catch(Throwable $e){return [];}
+    $months=[1=>'ENERO',2=>'FEBRERO',3=>'MARZO',4=>'ABRIL',5=>'MAYO',6=>'JUNIO',
+        7=>'JULIO',8=>'AGOSTO',9=>'SEPTIEMBRE',10=>'OCTUBRE',11=>'NOVIEMBRE',12=>'DICIEMBRE'];
+    // El recuadro de mes en Churubusco UI solo admite dos caracteres numéricos.
+    $month=$plantilla==='CH_UI'?$date->format('m'):$months[(int)$date->format('n')];
+    return ['dia_firma'=>$date->format('d'),'mes_firma'=>$month,'ano_firma'=>$date->format('Y')];
+}
 function svContratoValores(string $folio,array $p): array {
     $f=$p['principal'];$c=$p['campos'];$t=static fn($k)=>svContratoTexto($f,$k);
     $nombres=$t('field_8');$paterno=$t('Cliente_Apellido_Paterno');$materno=$t('Cliente_Apellido_Materno');
@@ -187,13 +309,14 @@ function svContratoValores(string $folio,array $p): array {
     // Lote y Total Service consolidado conservan sus reglas anteriores.
     $refServicio=in_array($p['plantilla'],['CH_PREVISION','CH_UI','AF_PREVISION','AF_UI'],true)
         ? svContratoTexto($c,'field_4') : '';
-    // No sustituir fecha de firma por fecha de aprobación, ni inventar IVA.
+    // La fecha contractual se precarga con la aprobación final de Cobranza.
+    $fechaAprobacion=svContratoFechaAprobacionFinal($f,$p['plantilla']);
     return array_merge([
         'cliente_no'=>$refServicio,
         'solicitud_no'=>$folio,'proveedor'=>$proveedor,'proveedor_declaracion'=>$proveedor,
         'cliente_nombre'=>$nombre,'nombres'=>$nombres,'paterno'=>$paterno,'materno'=>$materno,
         'nacionalidad'=>$t('Cliente_Nacionalidad'),'correo'=>$t('field_22'),
-        'telefono'=>$t('Cliente_Telefono')?:$t('field_21'),'rfc'=>$t('field_6'),
+        'telefono'=>svContratoTelefono($f),'rfc'=>$t('field_6'),
         'calle'=>$t('field_15'),'numero'=>$t('field_16'),'colonia'=>$t('field_17'),
         'municipio'=>$t('field_18'),'estado'=>$t('field_19'),'cp'=>$t('field_20'),'edad'=>$t('field_11'),
         'descripcion'=>$desc,'sustituto'=>$sustituto,'nombre_sustituto_firma'=>$sustituto,'finado'=>$finado,
@@ -202,7 +325,7 @@ function svContratoValores(string $folio,array $p): array {
         'subtotal'=>svContratoMoneda($d['subtotal']??$base),'iva'=>svContratoMoneda($p['credito']?($d['iva']??null):$iva),
         'intereses'=>svContratoMoneda($p['credito']?($d['intereses']??null):0),'total'=>svContratoMoneda($p['total']),
         'letra'=>svContratoLetra($p['total']),'nombre_proveedor_firma'=>$proveedor,'nombre_cliente_firma'=>$nombre,
-    ],$nac);
+    ],$nac,$fechaAprobacion);
 }
 function svContratoPdfNum(float $n): string {return rtrim(rtrim(sprintf('%.3F',$n),'0'),'.')?:'0';}
 function svContratoPdfUnicode(string $s): string {
@@ -240,17 +363,20 @@ function svContratoApariencia(string $value,float $w,float $h,float $font,int $q
         if($height>$h-.5)continue;
         $baseline=($h-$height)/2+$s*.207+max(0,count($lines)-1)*$leading;
         $stream='q 0 0 '.svContratoPdfNum($w).' '.svContratoPdfNum($h)." re W n\n/Tx BMC\nBT /Helv ".svContratoPdfNum($s)." Tf 0 g\n";
+        $vista=[];
         foreach($lines as $i=>$line){
             $tw=svContratoAncho($line,$s);
             $x=$q===1?($w-$tw)/2:($q===2?$w-$tw-1.2:1.2);
-            $stream.='1 0 0 1 '.svContratoPdfNum($x).' '.svContratoPdfNum($baseline-$i*$leading).' Tm <'.strtoupper(bin2hex($line))."> Tj\n";
+            $lineY=$baseline-$i*$leading;
+            $stream.='1 0 0 1 '.svContratoPdfNum($x).' '.svContratoPdfNum($lineY).' Tm <'.strtoupper(bin2hex($line))."> Tj\n";
+            $vista[]=['x'=>(float)svContratoPdfNum($x),'y'=>(float)svContratoPdfNum($lineY),'size'=>(float)svContratoPdfNum($s),'width'=>$tw,'texto'=>iconv('Windows-1252','UTF-8',$line)];
         }
-        return ['size'=>$s,'stream'=>$stream."ET\nEMC\nQ\n"];
+        return ['size'=>$s,'stream'=>$stream."ET\nEMC\nQ\n",'vista'=>$vista];
     }
     return null;
 }
 /** Produce widgets /Tx editables y apariencias imprimibles sin fondo ni bordes. */
-function svContratoRenderMapa(string $plantilla,array $valores,bool $pruebaCalibracion=false): array {
+function svContratoRenderMapa(string $plantilla,array $valores,bool $pruebaCalibracion=false,bool $incluirVista=false): array {
     if($pruebaCalibracion&&$plantilla!=='CH_PREVISION')throw new RuntimeException('Prueba de calibración no disponible para este contrato.');
     $map=svContratoMapas()[$plantilla]??null;
     if(!$map)throw new RuntimeException('Plantilla sin confirmar.');
@@ -259,8 +385,8 @@ function svContratoRenderMapa(string $plantilla,array $valores,bool $pruebaCalib
     $catalog=$reserve();$pages=$reserve();$font=$reserve();$acro=$reserve();$blank=$reserve();
     $set($font,'<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>');
     $set($blank,"<< /Length 0 >>\nstream\nendstream");
-    $pageIds=[];$pageWidgets=[];$fieldIds=[];$pending=[];
-    for($i=1;$i<=$map['paginas'];$i++){$pageIds[$i]=$reserve();$pageWidgets[$i]=[];}
+    $pageIds=[];$pageWidgets=[];$fieldIds=[];$pending=[];$vista=[];
+    for($i=1;$i<=$map['paginas'];$i++){$pageIds[$i]=$reserve();$pageWidgets[$i]=[];$vista[$i]=[];}
     foreach($map['campos'] as [$pg,$key,$x0,$y0,$x1,$y1,$size,$align,$flags]){
         if($pruebaCalibracion){
             $dy=svContratoAjusteChPrevisionPrueba($key);$y0+=$dy;$y1+=$dy;
@@ -271,6 +397,12 @@ function svContratoRenderMapa(string $plantilla,array $valores,bool $pruebaCalib
         $appearance=svContratoApariencia($v,$w,$h,$size,$align,$flags);
         if($appearance===null){$pending[]=$key.' (revisar longitud o caracteres)';$v='';$appearance=svContratoApariencia('', $w,$h,$size,$align,$flags);}
         elseif($v==='')$pending[]=$key;
+        if($incluirVista){
+            foreach(($appearance['vista']??[]) as $line){
+                $vista[$pg][]=['campo'=>$key,'x'=>(float)svContratoPdfNum($x0)+$line['x'],
+                    'y'=>1008-(float)svContratoPdfNum($y0)-$line['y'],'size'=>$line['size'],'width'=>$line['width'],'texto'=>$line['texto']];
+            }
+        }
         $s=$appearance['stream'];$ap=$reserve();$widget=$reserve();$fieldIds[]=$widget.' 0 R';$pageWidgets[$pg][]=$widget.' 0 R';
         $set($ap,'<< /Type /XObject /Subtype /Form /FormType 1 /BBox [0 0 '.svContratoPdfNum($w).' '.svContratoPdfNum($h).'] /Resources << /Font << /Helv '.$font.' 0 R >> >> /Length '.strlen($s)." >>\nstream\n".$s."endstream");
         $rect=implode(' ',array_map('svContratoPdfNum',[$x0,$y0,$x1,$y1]));
@@ -288,9 +420,9 @@ function svContratoRenderMapa(string $plantilla,array $valores,bool $pruebaCalib
     $xref=strlen($pdf);$pdf.="xref\n0 ".count($offset)."\n0000000000 65535 f \n";
     for($i=1;$i<count($offset);$i++)$pdf.=sprintf("%010d 00000 n \n",$offset[$i]);
     $pdf.="trailer\n<< /Size ".count($offset)." /Root ".$catalog." 0 R >>\nstartxref\n".$xref."\n%%EOF\n";
-    return ['pdf'=>$pdf,'pendientes'=>$pending];
+    return ['pdf'=>$pdf,'pendientes'=>$pending]+($incluirVista?['vista'=>$vista]:[]);
 }
-function svContratoPrepararCorreo(string $folio,array $grupo,?string $corridaPdf=null,bool $pruebaCalibracion=false): array {
+function svContratoPrepararCorreo(string $folio,array $grupo,?string $corridaPdf=null,bool $pruebaCalibracion=false,bool $incluirVista=false): array {
     $adjuntos=[];$avisos=[];$desglose=null;
     try{
         $rows=svContratoGrupoAprobado($folio,$grupo);
@@ -308,16 +440,18 @@ function svContratoPrepararCorreo(string $folio,array $grupo,?string $corridaPdf
         if($plantilla==='SIN_FORMATO'){$avisos[]='Componente '.$n.': sin formato contractual confirmado (revisar tipo y sucursal).';continue;}
         try{
             $valores=svContratoValores($folio,$p);
+            if(!isset($valores['dia_firma'],$valores['mes_firma'],$valores['ano_firma']))
+                $avisos[]='Componente '.$n.': falta una fecha verificable de aprobación final de Cobranza; los tres campos quedan vacíos.';
             // No alterar silenciosamente una clave ya aprobada. Las nuevas
             // capturas usan ATMADLX; una referencia histórica requiere revisión.
             if(preg_match('/(?:^|-)ATMADLU(?:-|$)/i',$valores['cliente_no']??''))
                 $avisos[]='Componente '.$n.': referencia histórica ATMADLU; verificar contra ProcaP y corregir a ATMADLX si corresponde antes de imprimir.';
-            $r=svContratoRenderMapa($plantilla,$valores,$pruebaCalibracion);
+            $r=svContratoRenderMapa($plantilla,$valores,$pruebaCalibracion,$incluirVista);
             $name=svContratoNombreArchivo($folio,$n,$plantilla,$pruebaCalibracion);
             $adjuntos[]=['id'=>'','name'=>$name,'contentType'=>'application/pdf','size'=>strlen($r['pdf']),'contenidoLocal'=>$r['pdf'],
-                'numero'=>$n,'plantilla'=>$plantilla,'tipoContrato'=>svContratoEtiquetaPlantilla($plantilla),'pruebaCalibracion'=>$pruebaCalibracion];
+                'numero'=>$n,'plantilla'=>$plantilla,'tipoContrato'=>svContratoEtiquetaPlantilla($plantilla),'pruebaCalibracion'=>$pruebaCalibracion]+($incluirVista?['vista'=>$r['vista'],'camposPendientes'=>array_map(static fn($campo)=>['campo'=>$campo,'motivo'=>svContratoPendienteDetalle($campo)],$r['pendientes'])]:[]);
             if($pruebaCalibracion)$avisos[]='PRUEBA DE ALINEACIÓN: imprimir únicamente sobre fotocopia o papel de prueba. No usar como contrato definitivo hasta verificar físicamente el formato.';
-            if($r['pendientes'])$avisos[]='Componente '.$n.' ('.$plantilla.'): campos editables pendientes de revisar o completar: '.implode(', ',str_replace('_',' ',$r['pendientes'])).'.';
+            if($r['pendientes'])$avisos[]='Componente '.$n.' ('.$plantilla.'): campos sin dato confirmado o que requieren revisión de formato: '.implode(', ',str_replace('_',' ',$r['pendientes'])).'.';
             if($p['credito']&&in_array($plantilla,['CH_UI','AF_UI'],true)&&($p['desglose']['intereses']??0)>0)$avisos[]='Componente '.$n.': el formato UI no tiene un campo separado de intereses; revisar el contrato antes de imprimir.';
             if($p['credito']&&$p['total']===null)$avisos[]='Componente '.$n.': total con intereses no desglosado; completar únicamente con importes autorizados.';
         }catch(Throwable $e){

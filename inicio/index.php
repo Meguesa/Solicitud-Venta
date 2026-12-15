@@ -10,8 +10,17 @@ $name = htmlspecialchars((string) ($user['name'] ?? 'Usuario'), ENT_QUOTES, 'UTF
 $email = htmlspecialchars((string) ($user['email'] ?? ''), ENT_QUOTES, 'UTF-8');
 $voboRole = svSolicitudVoboRole();
 $cobranzaVobo = svSolicitudCanCobranzaVobo();
-require_once rtrim((string) ($_SERVER['DOCUMENT_ROOT'] ?? ''), '/') . '/api/solicitud-venta/consulta-aprobadas.php';
-$consultaAprobadas = svConsultaAprobadasPermitida($user);
+// El módulo nuevo no es una dependencia obligatoria de Mis solicitudes.
+$consultaAprobadas = false;
+try {
+    $consultaPath = rtrim((string) ($_SERVER['DOCUMENT_ROOT'] ?? ''), '/') . '/api/solicitud-venta/consulta-aprobadas.php';
+    if (is_file($consultaPath)) {
+        require_once $consultaPath;
+        $consultaAprobadas = svConsultaAprobadasPermitida($user);
+    }
+} catch (Throwable $error) {
+    error_log('Solicitud Venta: consulta de expedientes no disponible; mantener inicio operativo.');
+}
 ?>
 <!doctype html>
 <html lang="es-MX">
