@@ -98,6 +98,18 @@ jobs:
             done <<< "$cambios"
             alcance=historial_seguimiento
           fi
+          if [[ "$GITHUB_EVENT_NAME" == push && "$HEAD_MESSAGE" == *'[expedientes-aprobados]'* ]]; then
+            git cat-file -e "$BEFORE^{commit}"
+            cambios="$(git diff --name-only "$BEFORE" "$GITHUB_SHA")"
+            test -n "$cambios"
+            while IFS= read -r archivo; do
+              case "$archivo" in
+                .github/workflows/publicar-consentimiento-privacidad.yml|.github/workflows/publicar-solicitud-cpanel.yml|api/solicitud-venta/consulta-aprobadas.php|api/solicitud-venta/contratos-procap.php|docs/CONSULTA_APROBADAS_VENTAS_US_20261215.md|inicio/expedientes-aprobados.php|inicio/fondo.php|inicio/index.php|tests/qa/alcance_seguimiento.py|tests/qa/simulacion_integral.cjs|tests/qa/sobreimpresion_contratos.php|tests/qa/validar_sobreimpresion.py|tools/deploy_solicitud_ftps.sh) ;;
+                *) echo "Cambio ajeno al alcance autorizado: $archivo" >&2; exit 1 ;;
+              esac
+            done <<< "$cambios"
+            alcance=expedientes_aprobados
+          fi
           gh workflow run publicar-solicitud-cpanel.yml \
             --repo "${GITHUB_REPOSITORY}" \
             --ref main \

@@ -10,6 +10,17 @@ $name = htmlspecialchars((string) ($user['name'] ?? 'Usuario'), ENT_QUOTES, 'UTF
 $email = htmlspecialchars((string) ($user['email'] ?? ''), ENT_QUOTES, 'UTF-8');
 $voboRole = svSolicitudVoboRole();
 $cobranzaVobo = svSolicitudCanCobranzaVobo();
+// El módulo nuevo no es una dependencia obligatoria de Mis solicitudes.
+$consultaAprobadas = false;
+try {
+    $consultaPath = rtrim((string) ($_SERVER['DOCUMENT_ROOT'] ?? ''), '/') . '/api/solicitud-venta/consulta-aprobadas.php';
+    if (is_file($consultaPath)) {
+        require_once $consultaPath;
+        $consultaAprobadas = svConsultaAprobadasPermitida($user);
+    }
+} catch (Throwable $error) {
+    error_log('Solicitud Venta: consulta de expedientes no disponible; mantener inicio operativo.');
+}
 ?>
 <!doctype html>
 <html lang="es-MX">
@@ -82,6 +93,12 @@ $cobranzaVobo = svSolicitudCanCobranzaVobo();
         <span class="menu-icon">✓</span>
         <div><strong>Solicitudes aprobadas</strong><span><b id="countAprobadas">0</b> con aprobación final.</span></div>
       </button>
+      <?php if ($consultaAprobadas): ?>
+      <a class="menu-card menu-card-vobo" href="./expedientes-aprobados.php">
+        <span class="menu-icon" aria-hidden="true">✓</span>
+        <div><strong>Expedientes aprobados</strong><span>Consultar las solicitudes con aprobación final y sobreimpresiones según tu permiso.</span></div>
+      </a>
+      <?php endif; ?>
       <a class="menu-card" href="/solicitud-venta/ayuda/" target="_blank" rel="noopener">
         <span class="menu-icon" aria-hidden="true">?</span>
         <div><strong>Ayuda y capacitación</strong><span>Videoinstructivos de captura, financiamiento, firmas y Vo.Bo.</span></div>

@@ -1,0 +1,23 @@
+# Consulta de expedientes aprobados — Ventas US
+- Acceso exclusivamente a ventas.us@juanpablo.com.mx con sesión SSO existente. El nuevo menú no modifica permisos de autorización, vendedores, biblioteca ni notificaciones.
+- Bandeja global separada de Mis solicitudes; muestra únicamente grupos completos en estado final APROBADA y sin Vo.Bo. explícito incompatible. Los expedientes legados sin columnas de auditoría usan el estado final canónico, al igual que el generador de correo vigente.
+- Consulta de documentos PDF e imágenes de Expedientes_Ventas, sin JSON de control ni firmas aisladas. Validar pertenencia al folio, sesión y estado para cada descarga, sin URL pública ni acceso por driveItem externo.
+- Sobreimpresiones regeneradas desde datos aprobados y la corrida guardada, con el mismo generador del correo final. No se recuperan ediciones manuales hechas fuera del portal. No se guarda, reenvía ni modifica el expediente al consultar.
+- Nombres descriptivos de los seis formatos confirmados, sin asignar a nichos un formato no validado.
+- CH Previsión: alternativa de prueba de alineación basada en los desplazamientos preliminares del PR #28. No modifica el mapa oficial, el PDF de correo ni los otros formatos. Imprimir exclusivamente en fotocopia. Se conserva el tamaño PDF Legal; confirmar dimensiones del papel preimpreso y alineación física antes de convertir el ajuste en definitivo. No se modifica la fecha real de firma.
+- Pruebas: sesión incorrecta, aprobaciones incompletas, pertenencia de archivo, exclusión de controles, formatos por componente, nombres en correo, no escritura, prueba calibrada separada. No publicar antes de comprobar workflows.
+
+
+## Ampliación de accesos y vista con fondo (15 dic)
+- Reutilizar roles efectivos de Vo.Bo. Comercial (Gerencia Comercial, Coordinador, Administrador), Cobranza y Dirección. Cuentas SSO explícitas sistemas@juanpablo.com.mx, gabriel.guerra@juanpablo.com.mx y ventas.us@juanpablo.com.mx. No modificar grupos ni elevar permisos de aprobación. Ventas US, salvo que tenga otro rol autorizado, solo consulta y descarga de sobreimpresiones; los otros perfiles pueden consultar documentación del expediente.
+- Vista con fondo local: PDF.js alojado en el propio portal. Selección de contrato original en blanco en el navegador, sin subirlo a servidor, con capas de visualización y PDF de impresión separado. Se verifica el número de páginas y la geometría de todas las páginas (tolerancia 0.5 pt), no se estira el fondo. Se pueden mostrar/ocultar campos sobre el original y ajustar opacidad del fondo. El diálogo de impresión de la página de revisión no imprime las capas; abrir el PDF independiente sin fondo. Pendiente comprobar con los seis originales y certificar el despliegue del visor. El generador oficial no cambia coordenadas ni agrega fondos. Los originales no se encontraron entre los archivos accesibles; no inventar fondos.
+
+
+## Revisión de campos y recuperación de datos legados (15 dic)
+La lista productiva puede guardar los dos apellidos juntos en field_9 y el detalle separado en _ESTADO_BORRADOR.json. Se consulta el estado únicamente en el servidor, con coincidencia de folio, ID de principal, nombres y apellidos aprobados; no se modifica ni se expone el JSON. El teléfono válido prevalece sobre N/A, con celular como alternativa. Se muestran las causas de campos pendientes (entre calles, beneficiarios, datos notariales, fecha/lugar efectivos de firma, fecha/hora de servicio, deudor solidario) sin inferir datos legales no capturados. Los datos sintéticos de pruebas comprueban apellidos compuestos, discordancias y conservación de la información aprobada. Sin cambios de producción ni de captura.
+
+
+## Liberación solicitada (15 de diciembre de 2026)
+- Vista integrada probada en QA, workflow 49590547326 exitoso. Se incorpora su generador con fecha final de Cobranza, datos existentes y fondos exactos comprobados por SHA-256. El visor local PDF.js se sustituye por el visor integrado SVG/imagen de QA.
+- Ventas US se mantiene restringido a sobreimpresión aun si tiene otro grupo. Inicio falla de forma segura: si el nuevo módulo no está disponible, se oculta únicamente su opción.
+- Alcance `expedientes_aprobados`: cinco archivos exactos, sin cambiar captura, flujo de autorizaciones, financiamiento, firma ni código de envío de correos. El generador compartido sí cambia nombres de adjuntos y fecha. Prevuelos de dependencias y hashes de los dos archivos existentes frente al punto de reversión `694c216cce0fb29520d43b576e0855712a3158e2`; si no coinciden, aborta antes de transferir. Sin eliminar documentos o modificar listas. Calibración Churubusco Previsión permanece experimental.

@@ -75,3 +75,13 @@ assert [line[5:] for line in historial.stdout.splitlines() if line.startswith('P
 assert all((bundle/f).is_file() for f in expected_historial)
 assert 'historial_seguimiento' in (root/'.github/workflows/publicar-solicitud-cpanel.yml').read_text()
 print('PASS alcance historial y seguimiento: exactamente siete archivos, dependencias primero, interfaz al final, sin FTP.')
+
+# El nuevo modulo solo publica sus cinco archivos.
+expected_expedientes=["api/solicitud-venta/consulta-aprobadas.php","solicitud-venta/inicio/fondo.php","solicitud-venta/inicio/expedientes-aprobados.php","api/solicitud-venta/contratos-procap.php","solicitud-venta/inicio/index.php"]
+expedientes=subprocess.run(['bash',str(root/'tools/deploy_solicitud_ftps.sh')],cwd=bundle,
+    env={**os.environ,'SOLICITUD_DEPLOY_SCOPE':'expedientes_aprobados','SOLICITUD_DEPLOY_DRY_RUN':'1'},
+    capture_output=True,text=True,check=True)
+assert [line[5:] for line in expedientes.stdout.splitlines() if line.startswith('PLAN ')]==expected_expedientes,expedientes.stdout
+assert all((bundle/f).is_file() for f in expected_expedientes)
+assert 'expedientes_aprobados' in (root/'.github/workflows/publicar-solicitud-cpanel.yml').read_text()
+print('PASS alcance expedientes aprobados: cinco archivos exactos, menu al final, sin FTP.')
