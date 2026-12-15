@@ -33,6 +33,9 @@ print('Vista QA integrada: fondo JPEG verificado, datos SVG, PDF independiente.'
 # Las fuentes del contrato ahora incluyen los apellidos confirmados del estado guardado.
 assert 'svContratoGrupoConEstado' in (lib/'consulta-aprobadas.php').read_text()
 assert 'camposPendientes' in page
+assert 'Cobranza_Fecha' in (lib/'consulta-aprobadas.php').read_text()
+assert 'svContratoFechaAprobacionFinal' in (lib/'contratos-procap.php').read_text()
+assert 'aprobación final de Cobranza' in page
 
 # Desactivar la demostración publicada anteriormente. No volver a enlazarla,
 # ni desplegar controles de captura adicional. Conserva la ruta de prueba.

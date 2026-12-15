@@ -5,6 +5,7 @@ on:
     paths:
       - 'tools/build_preview_expedientes.py'
       - 'api/solicitud-venta/contratos-procap.php'
+      - 'api/solicitud-venta/consulta-aprobadas.php'
       - 'inicio/expedientes-aprobados.php'
       - 'tests/qa/sobreimpresion_contratos.php'
       - 'tools/deploy_preview_expedientes.sh'

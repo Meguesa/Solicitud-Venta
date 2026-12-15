@@ -23,6 +23,8 @@ for name, spec in expected.items():
     assert len(r.get_fields())==len(spec['fields'])==len(actual),name
     for a,e in zip(actual,spec['fields']):
         assert a[0]==e[0] and a[1]==e[1] and a[2]==e[2:6] and a[3]==e[7] and a[4]==e[8],(name,a,e)
+    for campo,valor in spec['fechaAprobacion'].items():
+        assert values[campo]==valor,(name,campo,values.get(campo),valor)
     assert values['solicitud_no']=='SV-2026-999999'
     assert values['total']=='$60,000.00'
     assert values['subtotal']=='$51,724.14' and values['iva']=='$8,275.86' and values['cliente_no']==spec['referencia']

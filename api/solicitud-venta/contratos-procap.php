@@ -243,7 +243,7 @@ function svContratoPendienteDetalle(string $campo): string {
         'paterno','materno'=>'No se confirmó el apellido separado en la lista o en el estado original del expediente.',
         'entre_calles'=>'La solicitud actual no captura entrecalles.',
         'beneficiario_1','beneficiario_2'=>'La solicitud actual no captura beneficiarios designados; no equivale al titular sustituto.',
-        'dia_firma','mes_firma','ano_firma'=>'Fecha efectiva de firma de este contrato aún no registrada; no usar fecha de solicitud, aprobación ni vencimiento.',
+        'dia_firma','mes_firma','ano_firma'=>'No se encontró una fecha verificable de aprobación final de Cobranza. No se sustituye por fecha de captura, impresión o vencimiento.',
         'ciudad_firma','estado_firma'=>'Lugar efectivo de firma no registrado; no equivale al domicilio del cliente.',
         'escritura','escritura_fecha','notario','notario_no'=>'Datos del instrumento notarial del representante que deben confirmarse con documentación de la empresa.',
         'hora_servicio','fecha_servicio'=>'Fecha y hora de realización del servicio no capturadas en la solicitud; duración y fecha de solicitud no son equivalentes.',
@@ -251,6 +251,39 @@ function svContratoPendienteDetalle(string $campo): string {
         'cliente_no'=>'No se confirmó un identificador de cliente válido para este formato.',
         default=>'Dato de origen no disponible o no confirmado; revisar antes de imprimir.',
     };
+}
+/** Fecha contractual definida por la aprobación final de Cobranza.
+ * Cobranza_Fecha se guarda en UTC por el workflow de Vo.Bo.; se presenta
+ * en la fecha civil de America/Monterrey. No se usa captura ni reloj de impresión.
+ */
+function svContratoFechaAprobacionFinal(array $f,string $plantilla): array {
+    if(svContratoNorm(svContratoTexto($f,'field_1'))!=='APROBADA')return [];
+    $estado=svContratoNorm(svContratoTexto($f,'Cobranza_Estatus'));
+    if($estado!==''&&!in_array($estado,['APROBADO','APROBADA'],true))return [];
+    $raw=trim(svContratoTexto($f,'Cobranza_Fecha'));
+    if(!preg_match('/^(\d{4})-(\d{2})-(\d{2})(?:T(\d{2}):(\d{2}):(\d{2})(?:\.\d{1,7})?(Z|[+-](?:0\d|1[0-4]):[0-5]\d))?$/D',$raw,$m))return [];
+    if(!checkdate((int)$m[2],(int)$m[3],(int)$m[1]))return [];
+    try{
+        $tz=new DateTimeZone('America/Monterrey');
+        if(isset($m[4])&&$m[4]!==''){
+            if((int)$m[4]>23||(int)$m[5]>59||(int)$m[6]>59)return [];
+            $offset=$m[7]??'';
+            if($offset!==''&&$offset!=='Z'){
+                $parts=explode(':',substr($offset,1));
+                if((int)$parts[0]>14||((int)$parts[0]===14&&(int)$parts[1]!==0))return [];
+            }
+            $date=(new DateTimeImmutable($raw))->setTimezone($tz);
+        }else{
+            // Una fecha sin hora es una fecha civil; no se desplaza al día anterior.
+            $date=DateTimeImmutable::createFromFormat('!Y-m-d',$raw,$tz);
+            if(!$date)return [];
+        }
+    }catch(Throwable $e){return [];}
+    $months=[1=>'ENERO',2=>'FEBRERO',3=>'MARZO',4=>'ABRIL',5=>'MAYO',6=>'JUNIO',
+        7=>'JULIO',8=>'AGOSTO',9=>'SEPTIEMBRE',10=>'OCTUBRE',11=>'NOVIEMBRE',12=>'DICIEMBRE'];
+    // El recuadro de mes en Churubusco UI solo admite dos caracteres numéricos.
+    $month=$plantilla==='CH_UI'?$date->format('m'):$months[(int)$date->format('n')];
+    return ['dia_firma'=>$date->format('d'),'mes_firma'=>$month,'ano_firma'=>$date->format('Y')];
 }
 function svContratoValores(string $folio,array $p): array {
     $f=$p['principal'];$c=$p['campos'];$t=static fn($k)=>svContratoTexto($f,$k);
@@ -276,7 +309,8 @@ function svContratoValores(string $folio,array $p): array {
     // Lote y Total Service consolidado conservan sus reglas anteriores.
     $refServicio=in_array($p['plantilla'],['CH_PREVISION','CH_UI','AF_PREVISION','AF_UI'],true)
         ? svContratoTexto($c,'field_4') : '';
-    // No sustituir fecha de firma por fecha de aprobación, ni inventar IVA.
+    // La fecha contractual se precarga con la aprobación final de Cobranza.
+    $fechaAprobacion=svContratoFechaAprobacionFinal($f,$p['plantilla']);
     return array_merge([
         'cliente_no'=>$refServicio,
         'solicitud_no'=>$folio,'proveedor'=>$proveedor,'proveedor_declaracion'=>$proveedor,
@@ -291,7 +325,7 @@ function svContratoValores(string $folio,array $p): array {
         'subtotal'=>svContratoMoneda($d['subtotal']??$base),'iva'=>svContratoMoneda($p['credito']?($d['iva']??null):$iva),
         'intereses'=>svContratoMoneda($p['credito']?($d['intereses']??null):0),'total'=>svContratoMoneda($p['total']),
         'letra'=>svContratoLetra($p['total']),'nombre_proveedor_firma'=>$proveedor,'nombre_cliente_firma'=>$nombre,
-    ],$nac);
+    ],$nac,$fechaAprobacion);
 }
 function svContratoPdfNum(float $n): string {return rtrim(rtrim(sprintf('%.3F',$n),'0'),'.')?:'0';}
 function svContratoPdfUnicode(string $s): string {
@@ -406,6 +440,8 @@ function svContratoPrepararCorreo(string $folio,array $grupo,?string $corridaPdf
         if($plantilla==='SIN_FORMATO'){$avisos[]='Componente '.$n.': sin formato contractual confirmado (revisar tipo y sucursal).';continue;}
         try{
             $valores=svContratoValores($folio,$p);
+            if(!isset($valores['dia_firma'],$valores['mes_firma'],$valores['ano_firma']))
+                $avisos[]='Componente '.$n.': falta una fecha verificable de aprobación final de Cobranza; los tres campos quedan vacíos.';
             // No alterar silenciosamente una clave ya aprobada. Las nuevas
             // capturas usan ATMADLX; una referencia histórica requiere revisión.
             if(preg_match('/(?:^|-)ATMADLU(?:-|$)/i',$valores['cliente_no']??''))

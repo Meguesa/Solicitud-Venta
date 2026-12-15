@@ -47,7 +47,7 @@ function svConsultaAprobadasValidar(string $folio,array $grupo): array {
 function svConsultaAprobadasListarGrupos(string $token,array $cfg): array {
     $campos=implode(',',[
         'Title','Solicitud_Grupo','Componente_Numero','Componente_Total','Es_Principal',
-        'field_1','VoBo_Estatus','Cobranza_Estatus','field_2','field_8','field_9',
+        'field_1','VoBo_Estatus','Cobranza_Estatus','Cobranza_Fecha','field_2','field_8','field_9',
         'Vendedor_Nombre','Tipo_Componente','Tipo_Solicitud','field_47','field_48','field_49',
         'Promocion_Nombre',
     ]);
