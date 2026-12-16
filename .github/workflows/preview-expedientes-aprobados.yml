@@ -9,6 +9,7 @@ on:
       - 'inicio/expedientes-aprobados.php'
       - 'tests/qa/sobreimpresion_contratos.php'
       - 'tests/qa/validar_sobreimpresion.py'
+      - 'tests/qa/fondo_apodaca.php'
       - 'tools/deploy_preview_expedientes.sh'
       - '.github/workflows/preview-expedientes-aprobados.yml'
 permissions:
@@ -49,6 +50,7 @@ jobs:
           grep -Fq 'VISTA PREVIA QA' "$d/expedientes-aprobados.php"
           grep -Fq 'class="sv-hoja-datos"' "$d/expedientes-aprobados.php"
           grep -Fq 'Imprimir solo información' "$d/expedientes-aprobados.php"
+          php tests/qa/fondo_apodaca.php
           php tests/qa/sobreimpresion_contratos.php /tmp/contratos-qa
           python3 -m venv /tmp/sv-preview-pdf
           /tmp/sv-preview-pdf/bin/pip install pypdf
