@@ -29,6 +29,7 @@ on:
           - referencias_contrato
           - historial_seguimiento
           - expedientes_aprobados
+          - af_apodaca
           - sesion
           - completo
           - qa_integral

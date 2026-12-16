@@ -14,6 +14,7 @@ case "$DEPLOY_SCOPE" in
   referencias_contrato) DEPLOY_SCOPE=referencias_contrato ;;
   historial_seguimiento) DEPLOY_SCOPE=historial_seguimiento ;;
   expedientes_aprobados) DEPLOY_SCOPE=expedientes_aprobados ;;
+  af_apodaca) DEPLOY_SCOPE=af_apodaca ;;
   sesion|session) DEPLOY_SCOPE=session ;;
   completo|full) DEPLOY_SCOPE=full ;;
   *) echo "Alcance invalido: $DEPLOY_SCOPE" >&2; exit 2 ;;
@@ -61,6 +62,10 @@ add_backend() {
   add_tree api/solicitud-venta
 }
 case "$DEPLOY_SCOPE" in
+  af_apodaca)
+    add_file api/solicitud-venta/contratos-plantillas-v3.txt
+    add_file api/solicitud-venta/contratos-procap.php
+    ;;
   full)
     add_backend
     add_tree firma
@@ -247,6 +252,30 @@ publish_file() {
   echo "PUBLICACION INCOMPLETA: $file; verificados=$VERIFIED/$COUNT" >&2
   return 1
 }
+if [[ "$DEPLOY_SCOPE" == af_apodaca ]]; then
+  [[ "$COUNT" == 2 ]]
+  batch=''
+  for file in "${FILES[@]}"; do
+    case "$file" in
+      api/solicitud-venta/contratos-plantillas-v3.txt) previous=ccf1309357ee138b11a05b1dbe0030c653fcb3b8 ;;
+      api/solicitud-venta/contratos-procap.php) previous=daadc5dc606064bcce727404dd35efdeb272e6fe ;;
+      *) exit 1 ;;
+    esac
+    rm -f "$download"
+    remote_op "get '$file' -o '$download'"
+    [[ "$(git hash-object --no-filters "$download")" == "$previous" ]] || cmp -s "$file" "$download" || exit 1
+    cp "$download" "$TMP_DIR/${file##*/}"
+    batch+="put '$file' -o '$file'"$'\n'
+  done
+  if ! remote_op "$batch" || ! verify_existing "${FILES[0]}" || ! verify_existing "${FILES[1]}"; then
+    for file in "${FILES[@]}"; do
+      remote_op "put '$TMP_DIR/${file##*/}' -o '$file'"
+    done
+    exit 1
+  fi
+  echo "PUBLICACION_VERIFICADA total=2 verificados=2 af_apodaca"
+  exit 0
+fi
 if [[ "$DEPLOY_SCOPE" == expedientes_aprobados ]]; then
   # Comprobar las dependencias ya instaladas y los dos archivos existentes.
   for dep in api/solicitud-venta/autorizacion.php api/solicitud-venta/historial-correcciones.php api/solicitud-venta/importes-venta.php api/solicitud-venta/contratos-corrida.php api/solicitud-venta/contratos-plantillas-v3.txt; do

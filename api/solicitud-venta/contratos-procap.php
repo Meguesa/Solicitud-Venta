@@ -59,7 +59,7 @@ function svContratoMapas(): array {
     static $maps=null;
     if($maps!==null)return $maps;
     $raw=file_get_contents(__DIR__.'/contratos-plantillas-v3.txt');
-    if(!is_string($raw)||hash('sha256',$raw)!=='dafeb6f0f9cdc9717ef03846e532bd499033a7780a462eb4f913c45e4f70beab')
+    if(!is_string($raw)||hash('sha256',$raw)!=='66b585c6961858e1b6015ff7941b40841cd3d062250ca8827f92eb3106404ade')
         throw new RuntimeException('Mapa V3 no coincide con los campos originales.');
     $data=[];$name='';
     foreach(explode("\n",trim($raw)) as $line){
@@ -400,12 +400,16 @@ function svContratoRenderMapa(string $plantilla,array $valores,bool $pruebaCalib
         if($incluirVista){
             foreach(($appearance['vista']??[]) as $line){
                 $vista[$pg][]=['campo'=>$key,'x'=>(float)svContratoPdfNum($x0)+$line['x'],
-                    'y'=>1008-(float)svContratoPdfNum($y0)-$line['y'],'size'=>$line['size'],'width'=>$line['width'],'texto'=>$line['texto']];
+                    'y'=>1008-($plantilla==='AF_PREVISION'?$y0:(float)svContratoPdfNum($y0))-$line['y'],'size'=>$line['size'],'width'=>$line['width'],'texto'=>$line['texto']];
             }
         }
         $s=$appearance['stream'];$ap=$reserve();$widget=$reserve();$fieldIds[]=$widget.' 0 R';$pageWidgets[$pg][]=$widget.' 0 R';
         $set($ap,'<< /Type /XObject /Subtype /Form /FormType 1 /BBox [0 0 '.svContratoPdfNum($w).' '.svContratoPdfNum($h).'] /Resources << /Font << /Helv '.$font.' 0 R >> >> /Length '.strlen($s)." >>\nstream\n".$s."endstream");
-        $rect=implode(' ',array_map('svContratoPdfNum',[$x0,$y0,$x1,$y1]));
+        // AF Previsión: conservar la precisión exacta del PDF calibrado de Apodaca.
+        $rectNum=$plantilla==='AF_PREVISION'
+            ? static fn(float $n): string => rtrim(rtrim(sprintf('%.7F',$n),'0'),'.')?:'0'
+            : 'svContratoPdfNum';
+        $rect=implode(' ',array_map($rectNum,[$x0,$y0,$x1,$y1]));
         $da='/Helv '.svContratoPdfNum($appearance['size']).' Tf 0 g';
         $set($widget,'<< /Type /Annot /Subtype /Widget /FT /Tx /T ('.$key.') /TU '.svContratoPdfUnicode(str_replace('_',' ',$key)).
             ' /Rect ['.$rect.'] /P '.$pageIds[$pg].' 0 R /F 4 /Ff '.$flags.' /Q '.$align.' /BS << /W 0 >> /Border [0 0 0] /DA ('.$da.') /V '.svContratoPdfUnicode($v).' /AP << /N '.$ap.' 0 R >> >>');

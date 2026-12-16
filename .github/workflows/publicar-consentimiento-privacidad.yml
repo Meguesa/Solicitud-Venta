@@ -110,6 +110,17 @@ jobs:
             done <<< "$cambios"
             alcance=expedientes_aprobados
           fi
+          if [[ "$GITHUB_EVENT_NAME" == push && "$HEAD_MESSAGE" == *'[af-apodaca]'* ]]; then
+            cambios="$(git diff --name-only "$BEFORE" "$GITHUB_SHA")"
+            test -n "$cambios"
+            while IFS= read -r archivo; do
+              case "$archivo" in
+                api/solicitud-venta/contratos-plantillas-v3.txt|api/solicitud-venta/contratos-procap.php|tests/qa/sobreimpresion_contratos.php|tests/qa/validar_sobreimpresion.py|.github/workflows/publicar-consentimiento-privacidad.yml|.github/workflows/publicar-solicitud-cpanel.yml|tools/deploy_solicitud_ftps.sh) ;;
+                *) exit 1 ;;
+              esac
+            done <<< "$cambios"
+            alcance=af_apodaca
+          fi
           gh workflow run publicar-solicitud-cpanel.yml \
             --repo "${GITHUB_REPOSITORY}" \
             --ref main \
