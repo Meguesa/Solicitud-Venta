@@ -110,7 +110,169 @@ function svContratoPlantilla(array $f): string {
     if(in_array($suc,['AGUA FRIA','APODACA'],true))return $op==='PREVISION'?'AF_PREVISION':'AF_UI';
     return 'SIN_FORMATO';
 }
-function svContratoPlan(string $folio,array $grupo,?array $desglose=null): array {
+/**
+ * Cálculo de contratos por componente. Replica el motor de financiamiento
+ * (Meguesa/financiamiento 2b910733d8862ab60fa9d387da7fdb552749a9dd,
+ * app.js y anualidades.js). No modifica la corrida ni SharePoint.
+ * Moneda de entrada/salida en centavos; el motor conserva el redondeo JS
+ * de cada mensualidad para reproducir los resultados autorizados.
+ */
+function svContratoRedondeoCorrida(float $v): float {
+    return floor(($v+PHP_FLOAT_EPSILON)*100+0.5)/100;
+}
+function svContratoCorridaIndividual(int $precio,int $enganche,int $meses,float $tasa,int $anualidad=0,array $indices=[]): array {
+    if($precio<0||$enganche<0||$enganche>$precio||$meses<1||$meses>600||!is_finite($tasa)||$tasa<0||$tasa>100||$anualidad<0)
+        throw new RuntimeException('Condiciones financieras inválidas.');
+    $r='svContratoRedondeoCorrida';
+    $pv=$r($r(($precio-$enganche)/100)/1.16);$rate=($tasa/100/360)*30;
+    $anualSub=$r(($anualidad/100)/1.16);$present=0.0;
+    foreach($indices as $k){if(!is_int($k)||$k<1||$k>$meses)throw new RuntimeException('Anualidad no verificable.');$present+=$anualSub/pow(1+$rate,$k);}
+    $pago=$rate==0.0?($pv-$anualSub*count($indices))/$meses:($pv-$present)/((1-pow(1+$rate,-$meses))/$rate);
+    if(!is_finite($pago)||$pago<0)throw new RuntimeException('Mensualidad individual inválida.');
+    $pago=$r($pago);$saldo=$pv;$pagos=0;$interesTotal=0;$ivaPagos=0;
+    for($k=1;$k<=$meses;$k++){
+        $inter=$r($saldo*$rate);$capitalMensual=$r($pago-$inter);
+        $capitalAnual=in_array($k,$indices,true)?$anualSub:0.0;
+        $capital=$r($capitalMensual+$capitalAnual);
+        if($capital>$saldo){
+            $exceso=$r($capital-$saldo);$reduccion=min($capitalAnual,$exceso);
+            $capitalAnual=$r($capitalAnual-$reduccion);$exceso=$r($exceso-$reduccion);
+            if($exceso>0)$capitalMensual=$r($capitalMensual-$exceso);
+            $capital=$r($capitalMensual+$capitalAnual);
+        }
+        $final=$r($saldo-$capital);
+        if($k===$meses&&$final!=0.0){$capitalMensual=$r($capitalMensual+$final);$capital=$r($capitalMensual+$capitalAnual);$final=0.0;}
+        $baseIVA=$r($capital+$inter);$iva=$r($baseIVA*.16);$importe=$r($baseIVA+$iva);
+        if($final<0||$inter<0||$iva<0||$importe<0)throw new RuntimeException('Resultado individual inválido.');
+        $pagos+=(int)round($importe*100);$interesTotal+=(int)round($inter*100);$ivaPagos+=(int)round($iva*100);$saldo=$final;
+    }
+    $total=$enganche+$pagos;
+    return ['total'=>$total,'pagos'=>$pagos,'interesesSinIva'=>$interesTotal,'ivaPagos'=>$ivaPagos,
+        'mensualidad'=>(int)round($r($pago*1.16)*100)];
+}
+/** Producto/división exactos incluso cuando a*b no cabe en un entero de 64 bits. */
+function svContratoCocienteResiduo(int $a,int $b,int $d): array {
+    if($a<0||$b<0||$d<1||$b>$d)throw new RuntimeException('Distribución inválida.');
+    $q=0;$r=0;$x=intdiv($a,$d);$y=$a%$d;
+    while($b>0){
+        if($b%2){$q+=$x;$r+=$y;if($r>=$d){$r-=$d;$q++;}}
+        $b=intdiv($b,2);if(!$b)break;
+        $x*=2;$y*=2;if($y>=$d){$y-=$d;$x++;}
+    }
+    return [$q,$r];
+}
+/** Método de mayores residuos; empate por número de componente. */
+function svContratoRepartirCentavos(int $total,array $pesos): array {
+    if($total<0||!$pesos||min($pesos)<0)throw new RuntimeException('Reparto inválido.');
+    $sum=array_sum($pesos);$out=array_fill_keys(array_keys($pesos),0);
+    if(!$total)return $out;
+    if($sum<=0)throw new RuntimeException('Sin base de reparto.');
+    $restos=[];$asignado=0;
+    foreach($pesos as $k=>$peso){[$q,$r]=svContratoCocienteResiduo($total,$peso,$sum);$out[$k]=$q;$restos[$k]=$r;$asignado+=$q;}
+    $keys=array_keys($pesos);
+    usort($keys,static fn($a,$b)=>($restos[$b]<=>$restos[$a])?:($a<=>$b));
+    $faltan=$total-$asignado;if($faltan<0||$faltan>count($keys))throw new RuntimeException('Reparto no concilia.');
+    for($i=0;$i<$faltan;$i++)$out[$keys[$i]]++;
+    return $out;
+}
+function svContratoDesgloseIndividual(int $precio,int $total): array {
+    if($total<$precio)throw new RuntimeException('Total menor al precio aprobado.');
+    $base=(int)round($precio*100/116,0,PHP_ROUND_HALF_UP);
+    return ['subtotal'=>$base,'iva'=>$precio-$base,'intereses'=>$total-$precio,'total'=>$total];
+}
+function svContratoFechaCorrida(string $value): ?DateTimeImmutable {
+    if(!preg_match('/^(\d{4})-(\d{2})-(\d{2})(?:T.*)?$/D',$value,$m)||!checkdate((int)$m[2],(int)$m[3],(int)$m[1]))return null;
+    return new DateTimeImmutable($m[1].'-'.$m[2].'-'.$m[3],new DateTimeZone('UTC'));
+}
+function svContratoMesCorrida(DateTimeImmutable $fecha,int $offset): DateTimeImmutable {
+    $base=$fecha->modify('first day of this month')->modify('+'.$offset.' months');
+    return $base->setDate((int)$base->format('Y'),(int)$base->format('m'),min((int)$fecha->format('d'),(int)$base->format('t')));
+}
+/** La fecha y el importe de anualidad solo se recuperan del PDF autorizado. */
+function svContratoAnualidades(array $f,int $meses,int $cantidad,?string $pdf,?array $desglose): array {
+    if($cantidad===0)return [0,[]];
+    if($cantidad<0||$cantidad>100||$pdf===null||$desglose===null)throw new RuntimeException('Anualidades no verificadas.');
+    $tokens=array_merge(...svCorridaTextos($pdf));
+    if(in_array('Abono:',$tokens,true))throw new RuntimeException('Corrida con abono extraordinario requiere revisión.');
+    $pos=array_keys($tokens,'Anualidades:',true);
+    $line=count($pos)===1?($tokens[$pos[0]+1]??''):'';
+    if(!preg_match('/^Cantidad de pagos:\s*(\d+).*?Importe:\s*(\$[\d,.]+).*?Fecha primer pago:\s*(\d{1,2})[\s\/-]+([a-zA-Z]+)\.?[\s\/-]+(\d{4})\s*$/sD',$line,$m)||(int)$m[1]!==$cantidad)
+        throw new RuntimeException('Detalle de anualidades no confirmado.');
+    $months=['ene'=>1,'feb'=>2,'mar'=>3,'abr'=>4,'may'=>5,'jun'=>6,'jul'=>7,'ago'=>8,'sep'=>9,'sept'=>9,'set'=>9,'oct'=>10,'nov'=>11,'dic'=>12];
+    $month=$months[strtolower($m[4])]??0;$day=(int)$m[3];$year=(int)$m[5];
+    if(!checkdate($month,$day,$year))throw new RuntimeException('Fecha anual no válida.');
+    $primero=svContratoFechaCorrida(svContratoTexto($f,'field_75'));
+    $anual=svContratoFechaCorrida(sprintf('%04d-%02d-%02d',$year,$month,$day));
+    $importe=svCorridaMoneda($m[2]);
+    if(!$primero||!$anual||$anual<=$primero||$importe<=0)throw new RuntimeException('Calendario de anualidades no verificable.');
+    $indices=[];
+    for($i=0;$i<$cantidad;$i++){
+        $fecha=svContratoMesCorrida($anual,12*$i);$found=null;
+        for($k=1;$k<=$meses;$k++)if(svContratoMesCorrida($primero,$k-1)>=$fecha){$found=$k;break;}
+        if($found===null||in_array($found,$indices,true))throw new RuntimeException('Anualidad fuera del plazo.');
+        $indices[]=$found;
+    }
+    return [$importe,$indices];
+}
+/** Reproduce primero la corrida global; solo acepta un reparto si esta concilia
+ * exactamente. Los ajustes de centavos van a intereses con IVA, nunca a venta.
+ */
+function svContratoConciliarComponentes(array $plan,array $principal,int $venta,int $global,?string $pdf,?array $desglose): array {
+    $enganche=svContratoCentavos($principal['field_64']??null);
+    $financiar=svContratoCentavos($principal['field_78']??null);
+    $mesesRaw=$principal['field_73']??$principal['field_66']??null;
+    $tasaRaw=$principal['field_79']??null;$anualesRaw=$principal['field_81']??null;
+    if($enganche===null||$enganche>$venta||$financiar!==$venta-$enganche||
+       !is_numeric($mesesRaw)||(float)$mesesRaw!==(float)(int)$mesesRaw||(int)$mesesRaw<1||(int)$mesesRaw>600||
+       !is_numeric($tasaRaw)||!is_finite((float)$tasaRaw)||(float)$tasaRaw<0||(float)$tasaRaw>100||
+       !is_numeric($anualesRaw)||(float)$anualesRaw!==(float)(int)$anualesRaw||(int)$anualesRaw<0||
+       svContratoNorm(svContratoTexto($principal,'field_80'))!=='MENSUAL'||$global<$venta)
+        throw new RuntimeException('Condiciones aprobadas incompletas.');
+    $meses=(int)$mesesRaw;$tasa=(float)$tasaRaw;
+    if(isset($principal['field_66'])&&(float)$principal['field_66']!==(float)$meses)throw new RuntimeException('Plazos discordantes.');
+    [$anualidad,$indices]=svContratoAnualidades($principal,$meses,(int)$anualesRaw,$pdf,$desglose);
+    $g=svContratoCorridaIndividual($venta,$enganche,$meses,$tasa,$anualidad,$indices);
+    if($g['total']!==$global||$g['pagos']!==svContratoCentavos($principal['field_82']??null))
+        throw new RuntimeException('La corrida reproducida no coincide con la aprobada.');
+    if($desglose!==null&&$g['interesesSinIva']!==$desglose['intereses'])
+        throw new RuntimeException('Intereses de la corrida no concilian.');
+    // No introducir intereses por redondeo en un crédito a tasa 0.
+    if($tasa==0.0&&$global!==$venta)throw new RuntimeException('Tasa cero con diferencia en total autorizado.');
+    $pesos=array_column($plan,'monto','numero');
+    $enganches=svContratoRepartirCentavos($enganche,$pesos);
+    $anualidades=svContratoRepartirCentavos($anualidad,$pesos);
+    $individuales=[];$intereses=[];
+    foreach($plan as $p){
+        $n=$p['numero'];$m=$p['monto'];
+        if(!$m||$tasa==0.0){$individuales[$n]=$m;$intereses[$n]=0;continue;}
+        $r=svContratoCorridaIndividual($m,$enganches[$n],$meses,$tasa,$anualidades[$n],$indices);
+        $individuales[$n]=$r['total'];
+        // Un redondeo de la corrida individual no debe producir intereses negativos.
+        $intereses[$n]=max(0,$r['total']-$m);
+    }
+    $delta=$global-$venta-array_sum($intereses);
+    if($delta!==0){
+        // Únicamente diferencias de redondeo del cálculo independiente; no
+        // distribuir un error material. El límite es conservador en centavos
+        // por periodo/componente y nunca reemplaza la comprobación global.
+        if(abs($delta)>max(1,5*$meses*count($plan)))throw new RuntimeException('Diferencia de corridas superior a redondeo.');
+        $ajustes=svContratoRepartirCentavos(abs($delta),$intereses);
+    }else $ajustes=array_fill_keys(array_keys($intereses),0);
+    $sum=0;
+    foreach($plan as &$p){
+        $n=$p['numero'];$m=$p['monto'];$ajuste=$delta<0?-$ajustes[$n]:$ajustes[$n];
+        $interes=$intereses[$n]+$ajuste;
+        if($interes<0)throw new RuntimeException('Intereses negativos.');
+        $p['total']=$m+$interes;$p['interes']=$interes;
+        $p['desglose']=svContratoDesgloseIndividual($m,$p['total']);
+        $p['totalIndividual']=$individuales[$n];$p['ajusteIntereses']=$p['total']-$individuales[$n];
+        $sum+=$p['total'];
+    }
+    unset($p);
+    if($sum!==$global)throw new RuntimeException('Los contratos no concilian al centavo.');
+    return $plan;
+}
+function svContratoPlan(string $folio,array $grupo,?array $desglose=null,?string $corridaPdf=null): array {
     $rows=svContratoGrupoAprobado($folio,$grupo);$n=count($rows);$principal=$rows[1];
     $venta=svContratoCentavos($principal['field_63']??null);
     if($venta===null)throw new RuntimeException('Precio aprobado no disponible.');
@@ -127,7 +289,7 @@ function svContratoPlan(string $folio,array $grupo,?array $desglose=null): array
         $total=$imp['contado']?$monto:($n===1?$global:null);
         $plan[]=['numero'=>$i,'plantilla'=>svContratoPlantilla($f),'monto'=>$monto,'total'=>$total,
             'interes'=>$total===null?null:$total-$monto,'principal'=>$principal,'campos'=>$f,
-            'credito'=>$imp['credito'],'grupoTotal'=>false,'desglose'=>$n===1?$desglose:null];
+            'credito'=>$imp['credito'],'grupoTotal'=>false,'desglose'=>$n===1&&$desglose!==null&&$global!==null?svContratoDesgloseIndividual($monto,$global):null];
     }
     if($sum!==$venta)throw new RuntimeException('Suma de componentes distinta del precio aprobado.');
     // Solamente identificación explícita. Una venta con servicio y lote NO
@@ -143,7 +305,11 @@ function svContratoPlan(string $folio,array $grupo,?array $desglose=null): array
         }
         return [['numero'=>1,'plantilla'=>'TOTAL_SERVICE','monto'=>$venta,'total'=>$global,
             'interes'=>$global===null?null:$global-$venta,'principal'=>$principal,'campos'=>$principal,
-            'credito'=>$imp['credito'],'grupoTotal'=>true,'desglose'=>$desglose]];
+            'credito'=>$imp['credito'],'grupoTotal'=>true,'desglose'=>$desglose!==null&&$global!==null?svContratoDesgloseIndividual($venta,$global):null]];
+    }
+    if($imp['credito']&&$n>1&&$global!==null){
+        try{return svContratoConciliarComponentes($plan,$principal,$venta,$global,$corridaPdf,$desglose);}
+        catch(RuntimeException $e){foreach($plan as &$p)$p['errorConciliacion']=$e->getMessage();unset($p);}
     }
     return $plan;
 }
@@ -285,6 +451,26 @@ function svContratoFechaAprobacionFinal(array $f,string $plantilla): array {
     $month=$plantilla==='CH_UI'?$date->format('m'):$months[(int)$date->format('n')];
     return ['dia_firma'=>$date->format('d'),'mes_firma'=>$month,'ano_firma'=>$date->format('Y')];
 }
+/** Referencia de Parque aprobada del componente LOTE.
+ * field_60 es propiedadClave (sección-número-manzana). field_4 puede
+ * contener la misma referencia en registros legados. No inventar ceros,
+ * reconstruir referencias faltantes ni tomar la clave del componente principal.
+ */
+function svContratoReferenciaLote(array $c): string {
+    $clave=svContratoTexto($c,'field_60');
+    $legado=svContratoTexto($c,'field_4');
+    $seccion=svContratoTexto($c,'field_57');
+    $numero=svContratoTexto($c,'field_59');
+    $manzana=svContratoTexto($c,'field_58');
+    $ref=$clave!==''?$clave:$legado;
+    if(!preg_match('/^[A-Z0-9]+-[A-Z0-9]+-[A-Z0-9]+$/Di',$ref))return '';
+    if($clave!==''&&$legado!==''&&strcasecmp($clave,$legado)!==0)return '';
+    $parts=explode('-',$ref);
+    foreach([$seccion,$numero,$manzana] as $i=>$v){
+        if($v!==''&&strcasecmp($parts[$i],$v)!==0)return '';
+    }
+    return $ref;
+}
 function svContratoValores(string $folio,array $p): array {
     $f=$p['principal'];$c=$p['campos'];$t=static fn($k)=>svContratoTexto($f,$k);
     $nombres=$t('field_8');$paterno=$t('Cliente_Apellido_Paterno');$materno=$t('Cliente_Apellido_Materno');
@@ -300,15 +486,16 @@ function svContratoValores(string $folio,array $p): array {
     $desc=implode(' / ',array_filter([svContratoTexto($c,'field_52'),svContratoTexto($c,'field_53'),svContratoTexto($c,'field_54'),svContratoTexto($c,'field_55')],static fn($s)=>$s!==''&&$s!=='NO APLICA'));
     $base = (int) round($p['monto'] * 100 / 116, 0, PHP_ROUND_HALF_UP);
     $iva = $p['monto'] - $base;
-    // Conservar exactamente el desglose de la corrida validada. Si no se
-    // reconoce el PDF o no existe reparto aprobado, no inventar importes.
+    // IVA exclusivo de la venta; el costo de financiamiento incluye su IVA.
+    // Si falta un desglose confirmado, no inventar importes.
     $d=$p['desglose']??null;
     // En los cuatro formatos de servicio, No. Contratante corresponde a
     // CLAVE / REFERENCIA del componente aprobado (field_4). No usar el folio,
     // ni la referencia del principal para un componente adicional.
-    // Lote y Total Service consolidado conservan sus reglas anteriores.
-    $refServicio=in_array($p['plantilla'],['CH_PREVISION','CH_UI','AF_PREVISION','AF_UI'],true)
-        ? svContratoTexto($c,'field_4') : '';
+    // Lote: referencia de Parque (field_60) del propio componente.
+    // Total Service consolidado conserva su regla anterior.
+    $refServicio=$p['plantilla']==='LOTE'?svContratoReferenciaLote($c):
+        (in_array($p['plantilla'],['CH_PREVISION','CH_UI','AF_PREVISION','AF_UI'],true)?svContratoTexto($c,'field_4'):'');
     // La fecha contractual se precarga con la aprobación final de Cobranza.
     $fechaAprobacion=svContratoFechaAprobacionFinal($f,$p['plantilla']);
     return array_merge([
@@ -434,7 +621,15 @@ function svContratoPrepararCorreo(string $folio,array $grupo,?string $corridaPdf
             try{if($corridaPdf===null)throw new RuntimeException('Falta corrida.');$desglose=svCorridaDesglose($corridaPdf,$rows[1]);}
             catch(Throwable $error){$avisos[]='No se confirmó el desglose de IVA e intereses en la corrida adjunta. Completar únicamente contra el PDF autorizado antes de imprimir.';}
         }
-        $plan=svContratoPlan($folio,$grupo,$desglose);
+        $plan=svContratoPlan($folio,$grupo,$desglose,$corridaPdf);
+        if(count($plan)>1&&$plan[0]['credito']){
+            foreach($plan as $p)if($p['total']===null||$p['desglose']===null){
+                return ['adjuntos'=>[],'avisos'=>['No se generaron sobreimpresiones financiadas: no fue posible conciliar cada componente con el total aprobado. '.($p['errorConciliacion']??'Faltan condiciones de la corrida.')]];
+            }
+            // Si el PDF no se pudo leer, la reproducción exacta con condiciones
+            // aprobadas ya confirmó la corrida global (sin anualidades).
+            if($desglose===null)$avisos=['Corrida global reproducida con los importes y condiciones aprobados; distribución por componente conciliada al centavo.'];
+        }
     }catch(Throwable $e){
         return ['adjuntos'=>[],'avisos'=>['No se generaron contratos: revisar importes, componentes o clasificación de la venta.']];
     }
@@ -444,6 +639,9 @@ function svContratoPrepararCorreo(string $folio,array $grupo,?string $corridaPdf
         if($plantilla==='SIN_FORMATO'){$avisos[]='Componente '.$n.': sin formato contractual confirmado (revisar tipo y sucursal).';continue;}
         try{
             $valores=svContratoValores($folio,$p);
+            if($plantilla==='LOTE'&&$valores['cliente_no']==='')
+                $avisos[]='Componente '.$n.': referencia de Parque ausente o discordante; verificar clave del lote antes de imprimir.';
+            if(($p['ajusteIntereses']??0)!==0)$avisos[]='Componente '.$n.': ajuste de redondeo de intereses '.($p['ajusteIntereses']<0?'-':'+').svContratoMoneda(abs($p['ajusteIntereses'])).'; total conciliado con la solicitud aprobada.';
             if(!isset($valores['dia_firma'],$valores['mes_firma'],$valores['ano_firma']))
                 $avisos[]='Componente '.$n.': falta una fecha verificable de aprobación final de Cobranza; los tres campos quedan vacíos.';
             // No alterar silenciosamente una clave ya aprobada. Las nuevas

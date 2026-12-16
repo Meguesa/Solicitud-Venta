@@ -32,8 +32,8 @@ jobs:
           python tests/qa/validar_sobreimpresion.py qa-contratos
           pdftotext -layout qa-contratos/CH_PREVISION_CREDITO.pdf qa-contratos/credito.txt
           grep -Fq '127,600.00' qa-contratos/credito.txt
-          grep -Fq '17,600.00' qa-contratos/credito.txt
-          grep -Fq '10,000.00' qa-contratos/credito.txt
+          grep -Fq '16,000.00' qa-contratos/credito.txt
+          grep -Fq '11,600.00' qa-contratos/credito.txt
           python tools/build_solicitud_package.py
           python tools/build_solicitud_qa.py
           test -s _deploy/api/solicitud-venta/contratos-plantillas-v3.txt

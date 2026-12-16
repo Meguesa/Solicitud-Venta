@@ -194,8 +194,8 @@ jobs:
           "$RUNNER_TEMP/sv-pdf-venv/bin/python" tests/qa/validar_sobreimpresion.py qa-contratos
           pdftotext -layout qa-contratos/CH_PREVISION_CREDITO.pdf qa-contratos/credito.txt
           grep -Fq '127,600.00' qa-contratos/credito.txt
-          grep -Fq '17,600.00' qa-contratos/credito.txt
-          grep -Fq '10,000.00' qa-contratos/credito.txt
+          grep -Fq '16,000.00' qa-contratos/credito.txt
+          grep -Fq '11,600.00' qa-contratos/credito.txt
 
       - name: Ejecutar simulación de navegador y endpoints PHP con Graph ficticio
         shell: bash

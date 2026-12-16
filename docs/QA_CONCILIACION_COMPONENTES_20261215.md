@@ -1,0 +1,6 @@
+# QA: conciliación exacta por componente
+
+Caso de control económico SV-2026-000071, sin datos personales. Principal $137,800, lote $108,000, AF Previsión $29,800; enganche $0, 48 meses, tasa anual 14.92%, sin anualidades. Total autorizado $183,815.59. Corridas individuales $144,064.64 y $39,751.32; ajuste proporcional de -$0.29 y -$0.08 en intereses con IVA; totales definitivos $144,064.35 y $39,751.24. El IVA mostrado es solo el de la venta. No se cambia el expediente. El motor reproduce primero la corrida global, rechaza condiciones incompletas o discrepancias y conserva Total Service consolidado. El redondeo del IVA de cada venta individual se mantiene; se concilia el total, no se altera el importe de venta. Las anualidades requieren fecha e importe confirmados en el PDF guardado. Los formatos UI no disponen de un campo separado de intereses; conservan advertencia existente. No publicar producción desde QA.
+
+## Referencia de Parque (Lote)
+No. cliente = referencia aprobada del componente LOTE, field_60 (propiedadClave), con respaldo field_4 legado corroborado. Se conserva la clave exacta, incluidos ceros iniciales. Si falta o contradice los datos del propio lote, queda pendiente con advertencia. Caso 000071: ORO-831-Q y servicio VI-ATMETBA-4409. No se modifica el expediente ni Total Service consolidado.
