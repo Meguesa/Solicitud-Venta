@@ -1,0 +1,24 @@
+name: Validar piloto offline de Solicitud de Venta QA
+on:
+  push:
+    branches:
+      - qa/jjp-app-v03-offline-20261215
+    paths:
+      - 'qa-pwa/**'
+      - '.github/workflows/validate-jjp-app-pwa-qa.yml'
+permissions:
+  contents: read
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Pruebas del piloto sin datos reales
+        run: |
+          node --check qa-pwa/sv-pilot.js
+          node qa-pwa/tests/client.cjs
+          php -l qa-pwa/sv-pilot.php
+          php qa-pwa/tests/server.php

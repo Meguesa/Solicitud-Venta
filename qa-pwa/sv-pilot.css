@@ -1,0 +1,15 @@
+
+#sv-pilot .sv-grid{display:grid;gap:12px}
+#sv-pilot .sv-grid label{display:grid;gap:4px}
+#sv-pilot h3{font-size:17px;margin:0}
+#sv-pilot .sv-summary{margin-top:18px;display:grid;gap:8px;align-items:center}
+#sv-pilot .sv-record{border:1px solid #d6e0db;border-radius:10px;padding:14px;margin-top:10px}
+#sv-pilot .sv-record strong{display:block;margin-bottom:6px}
+#sv-pilot .sv-state{display:inline-block;padding:3px 8px;border-radius:6px;background:#eef2ef;color:#34594c;font-size:13px;font-weight:650}
+#sv-pilot .sv-state[data-state="pending"]{background:#fff0d1;color:#765514}
+#sv-pilot .sv-state[data-state="received"]{background:#e1f2e8;color:#226044}
+#sv-pilot .sv-record p{margin:8px 0}
+#sv-pilot .sv-actions{display:flex;gap:8px;flex-wrap:wrap}
+#sv-pilot .sv-actions button{width:auto;flex:1;min-width:110px;margin:4px 0}
+#sv-feedback{font-size:14px;font-weight:650;min-height:1.5em}
+@media(min-width:650px){#sv-pilot .sv-grid{grid-template-columns:1fr 1fr}#sv-pilot .sv-summary{grid-template-columns:1fr auto}}
