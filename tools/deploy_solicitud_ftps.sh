@@ -15,6 +15,7 @@ case "$DEPLOY_SCOPE" in
   historial_seguimiento) DEPLOY_SCOPE=historial_seguimiento ;;
   expedientes_aprobados) DEPLOY_SCOPE=expedientes_aprobados ;;
   af_apodaca) DEPLOY_SCOPE=af_apodaca ;;
+  fondo_apodaca) DEPLOY_SCOPE=fondo_apodaca ;;
   sesion|session) DEPLOY_SCOPE=session ;;
   completo|full) DEPLOY_SCOPE=full ;;
   *) echo "Alcance invalido: $DEPLOY_SCOPE" >&2; exit 2 ;;
@@ -62,6 +63,9 @@ add_backend() {
   add_tree api/solicitud-venta
 }
 case "$DEPLOY_SCOPE" in
+  fondo_apodaca)
+    add_file solicitud-venta/inicio/expedientes-aprobados.php
+    ;;
   af_apodaca)
     add_file api/solicitud-venta/contratos-plantillas-v3.txt
     add_file api/solicitud-venta/contratos-procap.php
@@ -252,6 +256,23 @@ publish_file() {
   echo "PUBLICACION INCOMPLETA: $file; verificados=$VERIFIED/$COUNT" >&2
   return 1
 }
+if [[ "$DEPLOY_SCOPE" == fondo_apodaca ]]; then
+  # Verificar que el motor y el mapa exacto aprobado permanezcan en producción.
+  for dep in api/solicitud-venta/contratos-plantillas-v3.txt api/solicitud-venta/contratos-procap.php solicitud-venta/inicio/fondo.php; do
+    if ! verify_existing "$dep"; then
+      echo "PREVUELO BLOQUEADO: dependencia remota diferente: $dep" >&2; exit 1
+    fi
+    echo "PREVUELO dependencia verificada: $dep"
+  done
+  file=solicitud-venta/inicio/expedientes-aprobados.php
+  rm -f "$download"
+  remote_op "get '$file' -o '$download'"
+  actual="$(git hash-object --no-filters "$download")"
+  if [[ "$actual" != "4b9b712913046474de1945881c9dabfcc6ce701c" ]] && ! cmp -s "$file" "$download"; then
+    echo "PREVUELO BLOQUEADO: versión remota desconocida del visor" >&2; exit 1
+  fi
+  echo "PREVUELO visor anterior o candidato verificado"
+fi
 if [[ "$DEPLOY_SCOPE" == af_apodaca ]]; then
   [[ "$COUNT" == 2 ]]
   batch=''
@@ -302,4 +323,10 @@ for file in "${FILES[@]}"; do
   publish_file "$file" || exit 1
 done
 [[ "$VERIFIED" -eq "$COUNT" ]]
+if [[ "$DEPLOY_SCOPE" == fondo_apodaca ]]; then
+  for dep in api/solicitud-venta/contratos-plantillas-v3.txt api/solicitud-venta/contratos-procap.php solicitud-venta/inicio/fondo.php; do
+    verify_existing "$dep" || exit 1
+    echo "POSTVUELO dependencia sin cambios: $dep"
+  done
+fi
 echo "PUBLICACION_VERIFICADA total=$COUNT verificados=$VERIFIED actualizados=$UPLOADED coincidentes=$MATCHED"

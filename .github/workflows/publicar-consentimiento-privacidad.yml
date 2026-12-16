@@ -121,6 +121,18 @@ jobs:
             done <<< "$cambios"
             alcance=af_apodaca
           fi
+          if [[ "$GITHUB_EVENT_NAME" == push && "$HEAD_MESSAGE" == *'[fondo-apodaca]'* ]]; then
+            git cat-file -e "$BEFORE^{commit}"
+            cambios="$(git diff --name-only "$BEFORE" "$GITHUB_SHA")"
+            test -n "$cambios"
+            while IFS= read -r archivo; do
+              case "$archivo" in
+                inicio/expedientes-aprobados.php|tests/qa/fondo_apodaca.php|.github/workflows/publicar-consentimiento-privacidad.yml|.github/workflows/publicar-solicitud-cpanel.yml|tools/deploy_solicitud_ftps.sh|tests/qa/alcance_seguimiento.py) ;;
+                *) echo "Cambio ajeno al fondo de Apodaca: $archivo" >&2; exit 1 ;;
+              esac
+            done <<< "$cambios"
+            alcance=fondo_apodaca
+          fi
           gh workflow run publicar-solicitud-cpanel.yml \
             --repo "${GITHUB_REPOSITORY}" \
             --ref main \

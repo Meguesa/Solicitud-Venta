@@ -77,6 +77,46 @@ try{
  * apariencia calculada para el PDF imprimible, no se reconstruyen datos.
  * La fuente de cada fondo es la copia escaneada verificada de ese formato.
  */
+/** Calibración óptica del escaneo de Apodaca, solo para la vista web.
+ * Coordenadas Y desde arriba en puntos Legal. No toca el PDF ni los campos SVG.
+ * Entre grupos se interpola para mantener la página completa, sin cortar renglones.
+ */
+function svcaFondoApodacaTramos(int $page): array {
+    $d5=14.173228;$d7=19.84252;$d8=22.677165;$d9=25.511811;
+    $anchors=match($page){
+        1=>[[0,0],[45,-$d5],[345,-$d5],[580,-$d8],[628,-$d8],
+            [660,-$d7],[720,-$d7],[815,-$d9],[829,-$d9],
+            [835,-$d5],[868,-$d5],[1008,0]],
+        // Reverso: todos los campos, incluidas las firmas, subieron 5 mm.
+        2=>[[0,0],[40,-$d5],[986,-$d5],[1008,0]],
+        default=>[],
+    };
+    $tramos=[];
+    for($i=1;$i<count($anchors);$i++){
+        [$a,$da]=$anchors[$i-1];[$b,$db]=$anchors[$i];
+        $tramos[]=[$a,$b,$a+$da,$b+$db];
+    }
+    return $tramos;
+}
+function svcaFondoContrato(string $tpl,int $pg,string $key,string $tipoContrato): void {
+    $url=svcaEsc('./fondo.php?'.http_build_query(['tipo'=>$tpl,'pagina'=>$pg],'','&',PHP_QUERY_RFC3986));
+    $label=svcaEsc('Escaneo de '.$tipoContrato.', página '.$pg);
+    $tramos=$tpl==='AF_PREVISION'?svcaFondoApodacaTramos($pg):[];
+    if(!$tramos){
+        ?><img class="sv-hoja-fondo" loading="lazy" decoding="async" width="1224" height="2016" src="<?=$url?>" alt="<?=$label?>"><?php
+        return;
+    }
+    $id=svcaEsc('sv-fondo-'.$key.'-'.$pg);
+    $num=static fn($x)=>svContratoPdfNum((float)$x);
+    ?>
+    <svg class="sv-hoja-fondo" viewBox="0 0 612 1008" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="<?=$label?> (alineado para visualización)" data-calibracion="AF_PREVISION">
+      <defs><image id="<?=$id?>" href="<?=$url?>" width="612" height="1008" preserveAspectRatio="none"/></defs>
+      <?php foreach($tramos as [$a,$b,$c,$d]):?>
+        <svg x="0" y="<?=$num($c)?>" width="612" height="<?=$num((float)$num($d)-(float)$num($c))?>" viewBox="0 <?=$num($a)?> 612 <?=$num($b-$a)?>" preserveAspectRatio="none" overflow="hidden"><use href="#<?=$id?>"/></svg>
+      <?php endforeach;?>
+    </svg>
+    <?php
+}
 function svcaVistaContrato(array $a,string $folio,string $selected=''): void {
     $tpl=(string)$a['plantilla'];$n=(int)$a['numero'];$test=!empty($a['pruebaCalibracion']);
     $key=$tpl.'-'.$n.($test?'-prueba':'');
@@ -91,11 +131,12 @@ function svcaVistaContrato(array $a,string $folio,string $selected=''): void {
         <div class="sv-vista-barra"><strong><?=svcaEsc($a['tipoContrato'])?><?= $test?' · Calibración de prueba':'' ?></strong><a class="request-pdf-button" href="<?=svcaEsc($print)?>" target="_blank" rel="noopener noreferrer">Imprimir solo información</a></div>
         <p class="consulta-muted">Los números preimpresos del escaneo son de referencia. El contrato se llena automáticamente con los datos aprobados y los datos existentes del expediente. No se requiere una segunda captura.</p><p class="consulta-muted">Día, mes y año se precargan con la fecha de aprobación final de Cobranza, convertida a hora de Monterrey. Si no existe una fecha verificable, los campos quedan vacíos. Esta fecha registra la aprobación y no acredita por sí sola la firma del cliente.</p>
         <?php if(!empty($a['camposPendientes'])):?><div class="consulta-warning"><strong>Campos sin información confirmada o que requieren revisión de formato (<?=count($a['camposPendientes'])?>)</strong><ul><?php foreach($a['camposPendientes'] as $pend):?><li><strong><?=svcaEsc(str_replace('_',' ',$pend['campo']))?>:</strong> <?=svcaEsc($pend['motivo'])?></li><?php endforeach;?></ul><p>El sistema conserva estos espacios vacíos si no dispone de un dato confirmado. No se solicita captura adicional ni se inventa información.</p></div><?php endif;?>
+        <?php if($tpl==='AF_PREVISION'):?><p class="consulta-muted">Fondo de referencia alineado para visualización. La impresión conserva las coordenadas calibradas y no incluye el fondo.</p><?php endif;?>
         <?php if($test):?><p class="consulta-warning">Imprimir esta calibración únicamente en fotocopia o papel de prueba hasta confirmar físicamente la alineación.</p><?php endif;?>
         <?php foreach($vista as $pg=>$lines):?>
           <div class="sv-hoja-etiqueta">Página <?= (int)$pg ?> de <?= count($vista) ?></div>
           <div class="sv-hoja">
-            <img class="sv-hoja-fondo" loading="lazy" decoding="async" width="1224" height="2016" src="<?=svcaEsc('./fondo.php?'.http_build_query(['tipo'=>$tpl,'pagina'=>(int)$pg],'','&',PHP_QUERY_RFC3986))?>" alt="Escaneo de <?=svcaEsc($a['tipoContrato'])?>, página <?= (int)$pg ?>">
+            <?php svcaFondoContrato($tpl,(int)$pg,$key,(string)$a['tipoContrato']);?>
             <svg class="sv-hoja-datos" viewBox="0 0 612 1008" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Información capturada en página <?= (int)$pg ?>">
               <?php foreach($lines as $line):?>
                 <?php if(!is_string($line['texto']??null)||$line['texto']===''||($line['width']??0)<=0)continue;?>

@@ -30,6 +30,7 @@ on:
           - historial_seguimiento
           - expedientes_aprobados
           - af_apodaca
+          - fondo_apodaca
           - sesion
           - completo
           - qa_integral
@@ -165,6 +166,7 @@ jobs:
         run: |
           php tests/qa/correcciones_seguimiento.php
           php tests/qa/borrador_cancelacion.php
+          php tests/qa/fondo_apodaca.php
           php tests/qa/sobreimpresion_contratos.php qa-contratos
 
       - name: Construir paquete (sin FTP ni correos)

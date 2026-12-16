@@ -85,3 +85,13 @@ assert [line[5:] for line in expedientes.stdout.splitlines() if line.startswith(
 assert all((bundle/f).is_file() for f in expected_expedientes)
 assert 'expedientes_aprobados' in (root/'.github/workflows/publicar-solicitud-cpanel.yml').read_text()
 print('PASS alcance expedientes aprobados: cinco archivos exactos, menu al final, sin FTP.')
+
+# Alineación del fondo: solo cambia el visor, queda intacto el PDF.
+expected_fondo=["solicitud-venta/inicio/expedientes-aprobados.php"]
+fondo=subprocess.run(['bash',str(root/'tools/deploy_solicitud_ftps.sh')],cwd=bundle,
+    env={**os.environ,'SOLICITUD_DEPLOY_SCOPE':'fondo_apodaca','SOLICITUD_DEPLOY_DRY_RUN':'1'},
+    capture_output=True,text=True,check=True)
+assert [line[5:] for line in fondo.stdout.splitlines() if line.startswith('PLAN ')]==expected_fondo,fondo.stdout
+assert all((bundle/f).is_file() for f in expected_fondo)
+assert 'fondo_apodaca' in (root/'.github/workflows/publicar-solicitud-cpanel.yml').read_text()
+print('PASS alcance fondo Apodaca: exactamente un archivo de vista, sin FTP.')
