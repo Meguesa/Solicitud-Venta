@@ -3,6 +3,7 @@ import json, sys, subprocess
 from pypdf import PdfReader
 root=Path(sys.argv[1])
 expected=json.loads((root/'expected.json').read_text())
+
 # Calibración Apodaca, coordenadas exactas de los widgets del PDF autorizado.
 AF_APODACA = [
     (1, 'cliente_no', [213.37, 848.052228, 302.775, 863.710228], 0, 0),
@@ -38,6 +39,79 @@ AF_APODACA = [
     (2, 'ano_firma', [186.838, 43.8232284, 230.047, 56.2472284], 1, 0),
     (2, 'nombre_sustituto_firma', [330.357, 44.6822284, 574.268, 56.2792283], 1, 0),
 ]
+
+# Rectángulos exactos Lote 3408 V4 y TS 3410 (rectángulos de clipping + matrices cm).
+LOTE_CALIBRADO = [
+    (1, 'cliente_no', [213.285, 850.356583, 302.697, 865.542583], 0, 0),
+    (1, 'solicitud_no', [363.563291, 850.356583, 446.943291, 865.542583], 0, 0),
+    (1, 'nombres', [70.1102913, 781.495583, 308.201291, 795.675583], 0, 0),
+    (1, 'paterno', [351.359291, 781.495583, 446.810291, 795.675583], 0, 0),
+    (1, 'materno', [453.815291, 781.495583, 584.415291, 795.675583], 0, 0),
+    (1, 'nac_dia', [113.608, 764.274583, 180.944, 776.430583], 1, 0),
+    (1, 'nac_mes', [186.938, 764.274583, 231.168, 776.430583], 1, 0),
+    (1, 'nac_ano', [239.173, 764.274583, 302.487, 776.430583], 1, 0),
+    (1, 'edad', [335.607, 764.274583, 397.912, 776.430583], 1, 0),
+    (1, 'calle', [61.8512913, 711.588583, 216.618291, 727.801583], 0, 0),
+    (1, 'numero', [239.683291, 711.588583, 286.943291, 727.801583], 0, 0),
+    (1, 'entre_calles', [319.054291, 711.588583, 585.322291, 727.801583], 0, 0),
+    (1, 'colonia', [68.8302913, 694.360583, 173.364291, 708.548583], 0, 0),
+    (1, 'municipio', [220.548291, 694.360583, 286.896291, 708.548583], 0, 0),
+    (1, 'estado', [325.042291, 694.360583, 415.499291, 708.548583], 0, 0),
+    (1, 'cp', [444.608291, 694.360583, 486.833291, 708.548583], 0, 0),
+    (1, 'telefono', [512.932291, 694.360583, 585.295291, 708.548583], 0, 0),
+    (1, 'propiedad', [415.129646, 441.76352, 580.064646, 449.27552], 0, 0),
+    (1, 'manzana', [144.327291, 402.780874, 238.899291, 414.966874], 0, 0),
+    (1, 'seccion', [281.109291, 402.780874, 379.699291, 414.966874], 0, 0),
+    (1, 'lote', [409.846291, 402.780874, 519.493291, 414.966874], 0, 0),
+    (1, 'subtotal', [67.824, 262.790228, 167.479, 277.019228], 2, 0),
+    (1, 'iva', [201.651, 262.790228, 303.312, 277.019228], 2, 0),
+    (1, 'intereses', [351.577, 262.790228, 447.194, 277.019228], 2, 0),
+    (1, 'total', [484.397, 262.790228, 579.001, 277.019228], 2, 0),
+    (1, 'letra', [100.974, 244.493228, 577.967, 257.707228], 0, 0),
+    (2, 'deudor_nombre', [32.095, 907.431, 163.985, 926.404], 0, 0),
+    (2, 'deudor_parentesco', [170.949, 908.292, 303.84, 927.271], 0, 0),
+    (2, 'deudor_nacimiento', [309.803, 909.153, 441.683, 928.126], 0, 0),
+    (2, 'deudor_domicilio', [448.657, 910.014, 579.527, 928.981], 0, 0),
+    (2, 'dia_firma', [236.298, 700.051228, 276.59, 715.418228], 1, 0),
+    (2, 'mes_firma', [283.568, 700.344228, 327.882, 715.735228], 1, 0),
+    (2, 'ano_firma', [333.855, 700.656228, 377.162, 716.041228], 1, 0),
+    (2, 'nombre_proveedor_firma', [34.362, 656.476228, 284.811, 668.104228], 1, 0),
+    (2, 'nombre_cliente_firma', [329.018, 658.302228, 576.445, 669.911228], 1, 0),
+    (2, 'nombre_deudor_firma', [182.376, 600.904, 427.774, 612.498], 1, 0),
+]
+TOTAL_SERVICE_CALIBRADO = [
+    (1, 'cliente_no', [226.26829134, 846.2512284, 305.76429134, 859.8532284], 0, 0),
+    (1, 'solicitud_no', [353.333, 846.9492284, 441.877, 860.6002284], 0, 0),
+    (1, 'proveedor', [157.451, 805.9612284, 299.26, 814.2112284], 0, 0),
+    (1, 'cliente_nombre', [41.859, 796.2262284, 170.596, 804.4072284], 0, 0),
+    (1, 'proveedor_declaracion', [93.445, 504.5292284, 247.272, 512.8382284], 0, 0),
+    (1, 'escritura', [183.953, 495.8842284, 214.141, 503.5422284], 0, 0),
+    (1, 'escritura_fecha', [255.325, 495.2462284, 327.73, 503.1272284], 0, 0),
+    (1, 'notario', [431.233, 496.1722284, 545.854, 504.2742284], 0, 0),
+    (1, 'notario_no', [102.569, 487.3482284, 140.799, 495.0492284], 0, 0),
+    (1, 'nacionalidad', [185.859, 59.49858273, 250.194, 67.32958273], 0, 0),
+    (1, 'correo', [150.734, 50.20058273, 271.333, 58.32758273], 0, 0),
+    (1, 'telefono', [306.466, 48.18493706, 405.965, 56.20093706], 0, 0),
+    (2, 'rfc', [291.87, 946.3022284, 396.497, 954.2112284], 0, 0),
+    (2, 'calle', [217.41, 936.8042284, 491.993, 945.3582284], 0, 0),
+    (2, 'numero', [529.16, 935.5862284, 545.288, 943.1592284], 0, 0),
+    (2, 'colonia', [56.472, 924.24093706, 169.136, 932.17993706], 0, 0),
+    (2, 'cp', [223.405, 922.82093706, 275.731, 930.53093706], 0, 0),
+    (2, 'municipio', [293.795, 926.9212284, 421.547, 934.9172284], 0, 0),
+    (2, 'estado', [429.551, 925.4292284, 547.248, 933.3872284], 0, 0),
+    (2, 'subtotal', [74.699, 707.1212284, 173.254, 720.6762284], 2, 0),
+    (2, 'iva', [207.364, 704.5782284, 308.943, 719.1582284], 2, 0),
+    (2, 'intereses', [354.103, 703.0182284, 452.671, 717.5872284], 2, 0),
+    (2, 'total', [488.78, 701.5472284, 573.286, 717.0762284], 2, 0),
+    (2, 'letra', [102.768, 687.3572284, 572.197, 702.3182284], 0, 0),
+    (3, 'ciudad_firma', [40.57, 210.19151974, 135.813, 217.92451974], 0, 0),
+    (3, 'estado_firma', [140.817, 204.7572284, 224.03, 212.4632284], 0, 0),
+    (3, 'dia_firma', [237.40070866, 207.83287407, 249.43670866, 215.37087407], 1, 0),
+    (3, 'mes_firma', [300.55770866, 206.96587407, 341.66470866, 214.57287407], 1, 0),
+    (3, 'ano_firma', [369.72770866, 207.12887407, 387.77870866, 214.68087407], 1, 0),
+    (3, 'nombre_proveedor_firma', [45.637, 155.2162284, 294.247, 165.9482284], 1, 0),
+    (3, 'nombre_cliente_firma', [319.299, 155.8592284, 567.906, 166.5902284], 1, 0),
+]
 for name, spec in expected.items():
     pdf=root/(name+'.pdf')
     r=PdfReader(pdf,strict=True)
@@ -61,6 +135,12 @@ for name, spec in expected.items():
     if name=='AF_PREVISION':
         assert actual==AF_APODACA, 'Calibración Apodaca: rectángulos exactos'
         print('PASS AF_PREVISION: 32 campos coinciden con PDF calibrado de Apodaca')
+    if name in ('LOTE','TOTAL_SERVICE'):
+        reference=LOTE_CALIBRADO if name=='LOTE' else TOTAL_SERVICE_CALIBRADO
+        assert actual==reference, (name,'rectángulos exactos del PDF de calibración')
+        print('PASS',name,len(reference),'campos coinciden con PDF calibrado')
+    if name=='TOTAL_SERVICE':
+        assert not r.pages[3].get('/Annots') and not r.pages[3].get_contents().get_data().strip(), 'TS página 4 en blanco'
     for campo,valor in spec['fechaAprobacion'].items():
         assert values[campo]==valor,(name,campo,values.get(campo),valor)
     assert values['solicitud_no']=='SV-2026-999999'
@@ -75,3 +155,47 @@ for name, spec in expected.items():
     subprocess.run(['pdftoppm','-f','1','-l',str(spec['pages']),'-r','100','-png',str(pdf),str(root/name)],check=True)
     print('PASS PDF editable / coordenadas / valores / render',name)
 print('PASS 6 PDFs, 16 paginas, 192 campos')
+
+# Caso de control: validar valores reales de los cuatro campos, no solo el SVG.
+for template, expected_fields in {'LOTE':{'cliente_no':'ORO-831-Q','subtotal':'$93,103.45','iva':'$14,896.55','intereses':'$36,064.35','total':'$144,064.35'},'AF_PREVISION':{'cliente_no':'VI-ATMETBA-4409','subtotal':'$25,689.66','iva':'$4,110.34','intereses':'$9,951.24','total':'$39,751.24'}}.items():
+    reader=PdfReader(root/('CONTROL_000071_'+template+'.pdf'),strict=True)
+    fields=reader.get_fields()
+    for key,value in expected_fields.items(): assert str(fields[key].get('/V',''))==value,(template,key,fields[key].get('/V'),value)
+    print('PASS CONTROL PDF 000071',template,expected_fields)
+
+# Casos calculados independientemente: precio por componente, interés con IVA
+# de financiamiento, y ajuste de centavos. Comprobar el formulario y el render.
+from decimal import Decimal
+def moneda(cents):
+    return f'${Decimal(cents)/100:,.2f}'
+cases={
+    3:(12214196,[
+        (5000000,800000,307095,6107095),
+        (2500000,400000,153550,3053550),
+        (2500000,400000,153551,3053551),
+    ]),
+    4:(10529485,[
+        (3448276,551724,211792,4211792),
+        (2586207,413793,158847,3158847),
+        (1724138,275862,105896,2105896),
+        (862069,137931,52950,1052950),
+    ]),
+}
+for count,(global_total,components) in cases.items():
+    actual_total=0
+    for i,row in enumerate(components,1):
+        pdf=root/f'MULTI_{count}_{i}.pdf'
+        r=PdfReader(pdf,strict=True)
+        fields=r.get_fields()
+        for key,num in zip(('subtotal','iva','intereses','total'),row):
+            assert str(fields[key]['/V'])==moneda(num),(count,i,key,fields[key]['/V'])
+        assert sum(row[:3])==row[3]
+        assert str(fields['total']['/V'])!=moneda(global_total)
+        assert fields['letra']['/V']
+        actual_total+=int(Decimal(str(fields['total']['/V']).replace('$','').replace(',',''))*100)
+        text=subprocess.check_output(['pdftotext','-layout',str(pdf),'-'],text=True)
+        for num in row:
+            assert moneda(num) in text,(count,i,num)
+        assert moneda(global_total) not in text
+    assert actual_total==global_total
+    print(f'PASS {count} PDFs financiados: campos, apariencia y suma individual exacta {moneda(global_total)}')

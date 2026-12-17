@@ -95,3 +95,13 @@ assert [line[5:] for line in fondo.stdout.splitlines() if line.startswith('PLAN 
 assert all((bundle/f).is_file() for f in expected_fondo)
 assert 'fondo_apodaca' in (root/'.github/workflows/publicar-solicitud-cpanel.yml').read_text()
 print('PASS alcance fondo Apodaca: exactamente un archivo de vista, sin FTP.')
+
+# Calibración y separación de importes: solo motor, mapa y visor.
+expected_contratos=["api/solicitud-venta/contratos-plantillas-v3.txt","api/solicitud-venta/contratos-procap.php","solicitud-venta/inicio/expedientes-aprobados.php"]
+contratos=subprocess.run(['bash',str(root/'tools/deploy_solicitud_ftps.sh')],cwd=bundle,
+    env={**os.environ,'SOLICITUD_DEPLOY_SCOPE':'contratos_calibrados','SOLICITUD_DEPLOY_DRY_RUN':'1'},
+    capture_output=True,text=True,check=True)
+assert [line[5:] for line in contratos.stdout.splitlines() if line.startswith('PLAN ')]==expected_contratos,contratos.stdout
+assert all((bundle/f).is_file() for f in expected_contratos)
+assert 'contratos_calibrados' in (root/'.github/workflows/publicar-solicitud-cpanel.yml').read_text()
+print('PASS alcance contratos calibrados: tres archivos exactos, sin FTP.')

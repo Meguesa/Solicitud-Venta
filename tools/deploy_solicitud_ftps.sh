@@ -16,6 +16,7 @@ case "$DEPLOY_SCOPE" in
   expedientes_aprobados) DEPLOY_SCOPE=expedientes_aprobados ;;
   af_apodaca) DEPLOY_SCOPE=af_apodaca ;;
   fondo_apodaca) DEPLOY_SCOPE=fondo_apodaca ;;
+  contratos_calibrados) DEPLOY_SCOPE=contratos_calibrados ;;
   sesion|session) DEPLOY_SCOPE=session ;;
   completo|full) DEPLOY_SCOPE=full ;;
   *) echo "Alcance invalido: $DEPLOY_SCOPE" >&2; exit 2 ;;
@@ -63,6 +64,11 @@ add_backend() {
   add_tree api/solicitud-venta
 }
 case "$DEPLOY_SCOPE" in
+  contratos_calibrados)
+    add_file api/solicitud-venta/contratos-plantillas-v3.txt
+    add_file api/solicitud-venta/contratos-procap.php
+    add_file solicitud-venta/inicio/expedientes-aprobados.php
+    ;;
   fondo_apodaca)
     add_file solicitud-venta/inicio/expedientes-aprobados.php
     ;;
@@ -272,6 +278,53 @@ if [[ "$DEPLOY_SCOPE" == fondo_apodaca ]]; then
     echo "PREVUELO BLOQUEADO: versión remota desconocida del visor" >&2; exit 1
   fi
   echo "PREVUELO visor anterior o candidato verificado"
+fi
+if [[ "$DEPLOY_SCOPE" == contratos_calibrados ]]; then
+  [[ "$COUNT" == 3 ]]
+  deps=(api/solicitud-venta/importes-venta.php api/solicitud-venta/contratos-corrida.php api/solicitud-venta/consulta-aprobadas.php api/solicitud-venta/notificar-expediente-final.php solicitud-venta/inicio/fondo.php)
+  for dep in "${deps[@]}"; do
+    if ! verify_existing "$dep"; then
+      echo "PREVUELO BLOQUEADO: dependencia remota diferente: $dep" >&2; exit 1
+    fi
+    echo "PREVUELO dependencia verificada: $dep"
+  done
+  batch=''
+  for file in "${FILES[@]}"; do
+    case "$file" in
+      api/solicitud-venta/contratos-plantillas-v3.txt) previous=d412a71b58c8b88fa8975aaf7efcbf4d9821d7fd ;;
+      api/solicitud-venta/contratos-procap.php) previous=988002504a54f9daf6fd2f7c437a1808c0f42d8e ;;
+      solicitud-venta/inicio/expedientes-aprobados.php) previous=cd78d2112d759cfa7a75d06ac4dd9d498abf70a2 ;;
+      *) exit 1 ;;
+    esac
+    rm -f "$download" "$TMP_DIR/.sv-upload-verify.bin"
+    remote_op "get '$file' -o '$download'"
+    if [[ "$(git hash-object --no-filters "$download")" != "$previous" ]] && ! cmp -s "$file" "$download"; then
+      echo "PREVUELO BLOQUEADO: versión remota desconocida: $file" >&2; exit 1
+    fi
+    cp "$download" "$TMP_DIR/${file##*/}"
+    batch+="put '$file' -o '$file'"$'\n'
+    echo "PREVUELO respaldo verificado: $file"
+  done
+  complete=1
+  if ! remote_op "$batch"; then complete=0; fi
+  for file in "${FILES[@]}" "${deps[@]}"; do
+    if ! verify_existing "$file"; then complete=0; else echo "VERIFICADO: $file"; fi
+  done
+  if [[ "$complete" != 1 ]]; then
+    restored=1
+    for file in "${FILES[@]}"; do
+      rm -f "$download" "$TMP_DIR/.sv-upload-verify.bin"
+      if ! remote_op "put '$TMP_DIR/${file##*/}' -o '$file'" || ! remote_op "get '$file' -o '$download'" || ! cmp -s "$TMP_DIR/${file##*/}" "$download"; then
+        echo "REVERSION INCOMPLETA: $file" >&2; restored=0
+      else
+        echo "REVERTIDO: $file"
+      fi
+    done
+    [[ "$restored" == 1 ]] && echo "REVERSIÓN VERIFICADA" >&2
+    exit 1
+  fi
+  echo "PUBLICACION_VERIFICADA total=3 verificados=3 contratos_calibrados"
+  exit 0
 fi
 if [[ "$DEPLOY_SCOPE" == af_apodaca ]]; then
   [[ "$COUNT" == 2 ]]

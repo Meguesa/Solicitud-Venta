@@ -49,12 +49,14 @@ for line in sys.stdin:
         if not p.is_file(): sys.exit(1)
         Path(target).write_bytes(p.read_bytes())
     elif op == "put":
-        assert source == target and not target.startswith("/") and ".." not in target
+        assert not target.startswith("/") and ".." not in target
+        assert source == target or (os.environ.get("SOLICITUD_DEPLOY_SCOPE") == "contratos_calibrados"
+            and Path(source).is_absolute() and Path(source).name == Path(target).name), (source,target)
         with log.open("a") as f: f.write(target + "\\n")
         if target == "api/solicitud-venta/importes-venta.php" and log.read_text().count(target) == 1:
             sys.exit(124)
         p = root / target
-        if os.environ.get("MOCK_CORRUPT") == target:
+        if os.environ.get("MOCK_CORRUPT") == target or (os.environ.get("MOCK_CORRUPT_ONCE") == target and log.read_text().splitlines().count(target) == 1):
             p.write_bytes(b"corrupt")
         else:
             p.write_bytes(Path(source).read_bytes())
@@ -111,3 +113,35 @@ for line in sys.stdin:
     result = run()
     assert result.returncode != 0 and not log.read_text(), result.stdout + result.stderr
     print("PASS FTPS: rechazar ruta insegura antes de cualquier transferencia")
+
+    # Tres archivos productivos: versión candidata ya instalada también se
+    # acepta, pero jamás se sobrescribe una versión remota desconocida.
+    invalid.unlink()
+    contratos = ["api/solicitud-venta/contratos-plantillas-v3.txt", "api/solicitud-venta/contratos-procap.php", "solicitud-venta/inicio/expedientes-aprobados.php"]
+    deps = ["api/solicitud-venta/importes-venta.php", "api/solicitud-venta/contratos-corrida.php", "api/solicitud-venta/consulta-aprobadas.php", "api/solicitud-venta/notificar-expediente-final.php", "solicitud-venta/inicio/fondo.php"]
+    for name in contratos+deps:
+        for root in (bundle,remote):
+            path=root/name
+            path.parent.mkdir(parents=True,exist_ok=True)
+            path.write_text("candidate:"+name)
+    log.write_text("")
+    result=run(SOLICITUD_DEPLOY_SCOPE="contratos_calibrados", SOLICITUD_DEPLOY_DRY_RUN="1")
+    assert result.returncode==0 and [line[5:] for line in result.stdout.splitlines() if line.startswith("PLAN ")]==contratos
+    assert not log.read_text()
+    result=run(SOLICITUD_DEPLOY_SCOPE="contratos_calibrados")
+    assert result.returncode==0 and "PUBLICACION_VERIFICADA total=3 verificados=3" in result.stdout, result.stdout+result.stderr
+    assert log.read_text().splitlines()==contratos
+    log.write_text("")
+    (remote/contratos[0]).write_text("unknown")
+    result=run(SOLICITUD_DEPLOY_SCOPE="contratos_calibrados")
+    assert result.returncode!=0 and "PREVUELO BLOQUEADO" in result.stderr and not log.read_text(), result.stdout+result.stderr
+    (remote/contratos[0]).write_bytes((bundle/contratos[0]).read_bytes())
+    (remote/deps[0]).write_text("unknown")
+    result=run(SOLICITUD_DEPLOY_SCOPE="contratos_calibrados")
+    assert result.returncode!=0 and "PREVUELO BLOQUEADO" in result.stderr and not log.read_text(), result.stdout+result.stderr
+    (remote/deps[0]).write_bytes((bundle/deps[0]).read_bytes())
+    result=run(SOLICITUD_DEPLOY_SCOPE="contratos_calibrados",MOCK_CORRUPT_ONCE=contratos[1])
+    assert result.returncode!=0 and "REVERSIÓN VERIFICADA" in result.stderr and "PUBLICACION_VERIFICADA" not in result.stdout, result.stdout+result.stderr
+    assert all((remote/name).read_bytes()==(bundle/name).read_bytes() for name in contratos+deps)
+    assert log.read_text().splitlines()==contratos+contratos
+    print("PASS FTPS contratos: alcance de tres archivos, preflight dependencias/versiones, reversión verificada")

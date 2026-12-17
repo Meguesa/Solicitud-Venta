@@ -133,6 +133,18 @@ jobs:
             done <<< "$cambios"
             alcance=fondo_apodaca
           fi
+          if [[ "$GITHUB_EVENT_NAME" == push && "$HEAD_MESSAGE" == *'[contratos-calibrados]'* ]]; then
+            git cat-file -e "$BEFORE^{commit}"
+            cambios="$(git diff --name-only "$BEFORE" "$GITHUB_SHA")"
+            test -n "$cambios"
+            while IFS= read -r archivo; do
+              case "$archivo" in
+                api/solicitud-venta/contratos-plantillas-v3.txt|api/solicitud-venta/contratos-procap.php|inicio/expedientes-aprobados.php|tests/qa/fondo_apodaca.php|tests/qa/sobreimpresion_contratos.php|tests/qa/validar_sobreimpresion.py|tests/qa/alcance_seguimiento.py|tests/qa/deploy_ftps.py|tools/deploy_solicitud_ftps.sh|.github/workflows/publicar-consentimiento-privacidad.yml|.github/workflows/publicar-solicitud-cpanel.yml|.github/workflows/qa-sobreimpresion-contratos.yml) ;;
+                *) echo "Cambio ajeno al alcance de contratos: $archivo" >&2; exit 1 ;;
+              esac
+            done <<< "$cambios"
+            alcance=contratos_calibrados
+          fi
           gh workflow run publicar-solicitud-cpanel.yml \
             --repo "${GITHUB_REPOSITORY}" \
             --ref main \
