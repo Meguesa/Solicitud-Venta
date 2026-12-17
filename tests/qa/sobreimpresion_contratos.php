@@ -8,8 +8,8 @@ $maps=svContratoMapas();
 $counts=['AF_PREVISION'=>32,'AF_UI'=>33,'CH_PREVISION'=>27,'CH_UI'=>33,'LOTE'=>36,'TOTAL_SERVICE'=>31];
 check(count($maps)===6&&array_sum(array_map(static fn($m)=>count($m['campos']),$maps))===192,'mapa V3 192 campos exactos (SHA-256)');
 $mapaCalibrado=file_get_contents(__DIR__.'/../../api/solicitud-venta/contratos-plantillas-v3.txt');
-$restoMapas=substr($mapaCalibrado,0,strpos($mapaCalibrado,'LOTE|2'));
-check(hash('sha256',$restoMapas)==='f4c81d42a29799e1aded0e0ad09f99e615595304b803a8b4319a2b242e48c077','AF_PREVISION, AF_UI, CH_PREVISION y CH_UI intactas byte a byte');
+$restoMapas=substr($mapaCalibrado,0,strpos($mapaCalibrado,'AF_UI|2')).substr($mapaCalibrado,strpos($mapaCalibrado,'CH_PREVISION|4'));
+check(hash('sha256',$restoMapas)==='20b481703bdf47e24accf767b321bbbe98f3dae731819927301bf6c426fe6c2f','otras cinco plantillas intactas byte a byte');
 function fixture(string $tipo,string $suc,string $op,int $i=1,int $n=1,int $monto=60000):array{
     global $folio;
     return ['id'=>(string)$i,'fields'=>['Title'=>$folio,'Solicitud_Grupo'=>$folio,'field_1'=>'APROBADA','VoBo_Estatus'=>'APROBADO','Cobranza_Estatus'=>'APROBADO','Cobranza_Fecha'=>'2026-12-15T02:30:00Z','Componente_Numero'=>$i,'Componente_Total'=>$n,'Tipo_Componente'=>$tipo,'field_49'=>$suc,'field_47'=>$op,'field_62'=>'CONTADO','field_63'=>$monto,'Monto_Componente'=>$monto,'field_8'=>'ÁLVARO QA','field_9'=>'MUÑOZ PÉREZ','Cliente_Apellido_Paterno'=>'MUÑOZ','Cliente_Apellido_Materno'=>'PÉREZ','Cliente_Nacionalidad'=>'MEXICANA','field_10'=>'1985-06-15','field_11'=>41,'field_15'=>'CALLE FICTICIA','field_16'=>'25','field_17'=>'CENTRO','field_18'=>'MONTERREY','field_19'=>'NUEVO LEÓN','field_20'=>'64000','field_21'=>'8100000000','field_22'=>'prueba@example.invalid','field_6'=>'TEST850615AA1','field_41'=>'SUSTITUTO FICTICIO','field_4'=>$tipo==='LOTE'?'ORO-10-A':'VC-ATMADLX-'.(9000+$i),'field_52'=>'CREMACION','field_53'=>'ATAUD MADERA DE LUJO','field_55'=>'12 HORAS','field_89'=>'FINADO FICTICIO','field_90'=>'QA','Propiedad_Subtipo'=>'LOTE JARDIN','field_57'=>'ORO','field_58'=>'A','field_59'=>'10','field_60'=>$tipo==='LOTE'?'ORO-10-A':'']];
@@ -277,3 +277,46 @@ $multipleA['fields']['field_63']=100000;
 $multipleB['fields']=array_replace($multipleB['fields'],['field_4'=>'PLATINO-1745-A2','field_60'=>'PLATINO-1745-A2','field_57'=>'PLATINO','field_58'=>'A2','field_59'=>'1745']);
 $multi=svContratoPlan($folio,[$multipleB,$multipleA]);
 check(svContratoValores($folio,$multi[0])['cliente_no']==='VC-ATMADLX-9001'&&svContratoValores($folio,$multi[1])['cliente_no']==='PLATINO-1745-A2','referencia del lote secundario no confunde componente principal');
+
+// Regresión de emisión completa: no basta conciliar el plan; generar N PDFs
+// y comprobar que cada vista coincide con su propio archivo de impresión.
+$cuatroA=fixture('SERVICIO','CHURUBUSCO','PREVISION',1,4,40000);
+$cuatroB=fixture('LOTE','PARQUE','PREVISION',2,4,30000);
+$cuatroC=fixture('SERVICIO','AGUA FRIA','PREVISION',3,4,20000);
+$cuatroD=fixture('SERVICIO','CHURUBUSCO','PREVISION',4,4,10000);
+$cuatroA['fields']=array_replace($cuatroA['fields'],['field_62'=>'CREDITO','field_63'=>100000,'field_64'=>20000,
+    'field_66'=>12,'field_73'=>12,'field_76'=>100000,'field_78'=>80000,'field_79'=>12,'field_80'=>'MENSUAL','field_81'=>0,'field_82'=>85294.85]);
+foreach([
+    [3,[$threeC,$threeA,$threeB],12214196,[6107095,3053550,3053551]],
+    [4,[$cuatroD,$cuatroB,$cuatroA,$cuatroC],10529485,[4211792,3158847,2105896,1052950]],
+] as [$n,$group,$global,$totales]){
+    // En SharePoint la fila principal contiene el total de la venta.
+    // Los componentes adicionales incluso pueden repetir ese importe.
+    $groupTotal=0;
+    foreach($group as $item)if($item['fields']['Componente_Numero']===1)$groupTotal=$item['fields']['field_63'];
+    foreach($group as &$item){
+        $item['fields']['field_62']='CREDITO';
+        $item['fields']['field_63']=$groupTotal;
+    }
+    unset($item);
+    $plan=svContratoPlan($folio,$group);
+    check(array_column($plan,'total')===$totales&&array_sum($totales)===$global,'crédito '.$n.' componentes, totales individuales al centavo');
+    $print=svContratoPrepararCorreo($folio,$group);
+    $view=svContratoPrepararCorreo($folio,$group,null,false,true);
+    check(count($print['adjuntos'])===$n&&count($view['adjuntos'])===$n,'crédito '.$n.' PDFs independientes');
+    foreach($print['adjuntos'] as $i=>$adjunto){
+        check($adjunto['numero']===$i+1&&$adjunto['contenidoLocal']===$view['adjuntos'][$i]['contenidoLocal'],'PDF y vista idénticos '.$n.'/'.($i+1));
+        $lineas=[];foreach($view['adjuntos'][$i]['vista'] as $lines)foreach($lines as $line)$lineas[$line['campo']]=$line['texto'];
+        foreach($plan[$i]['desglose'] as $campo=>$valor)check(($lineas[$campo]??'')===svContratoMoneda($valor),'importe propio '.$n.'/'.($i+1).' '.$campo);
+        check(($lineas['letra']??'')===svContratoLetra($totales[$i]),'letra individual '.$n.'/'.($i+1));
+        file_put_contents($dir.'/MULTI_'.$n.'_'.($i+1).'.pdf',$adjunto['contenidoLocal']);
+    }
+}
+
+// Cada campo de AF_UI debe renderear e imprimirse, incluso los campos cuya
+// información todavía no está disponible en una solicitud real.
+$valoresAFUI=[];
+foreach($maps['AF_UI']['campos'] as $i=>$c)$valoresAFUI[$c[1]]=sprintf('Q%02d',$i+1);
+$pruebaAFUI=svContratoRenderMapa('AF_UI',$valoresAFUI,false,true);
+check(!$pruebaAFUI['pendientes']&&array_sum(array_map('count',$pruebaAFUI['vista']))===33,'AF_UI 33 campos visibles con datos ficticios');
+file_put_contents($dir.'/AF_UI_33_CAMPOS_QA.pdf',$pruebaAFUI['pdf']);

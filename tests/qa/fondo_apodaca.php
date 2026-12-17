@@ -71,15 +71,50 @@ foreach(svContratoMapas()['AF_PREVISION']['campos'] as [$pg,$key,$x0,$y0,$x1,$y1
     $count++;
 }
 check($count===32,'32 campos');
-foreach(['CH_PREVISION','CH_UI','AF_UI'] as $tpl){
+foreach(['CH_PREVISION','CH_UI'] as $tpl){
     ob_start();svcaFondoContrato($tpl,1,'qa',$tpl);$html=ob_get_clean();
     check(str_contains($html,'<img class="sv-hoja-fondo"')&&!str_contains($html,'data-calibracion='),'fondo intacto '.$tpl);
 }
 check(str_contains($page,'.sv-hoja-fondo{display:none!important}'),'fondo oculto al imprimir');
-echo "PASS fondo AF_PREVISION: 32 centros y líneas base, 2 páginas completas, otras tres plantillas intactas\n";
+echo "PASS fondo AF_PREVISION: 32 centros y líneas base, 2 páginas completas, otras dos plantillas intactas\n";
 
-// Calibración 3408 V4 y TS 3410: posiciones originales antes de recibir los PDFs ajustados.
+// Calibración 3408 V4, TS 3410 y AP 0474 V3: posiciones originales antes de recibir los PDFs ajustados.
 $originales=[
+    'AF_UI'=>[
+        'cliente_no'=>[1,222.758,835.249,301.21,848.614],
+        'solicitud_no'=>[1,354.469,834.974,441.97,848.356],
+        'proveedor'=>[1,223.657,785.952,358.4,793.736],
+        'cliente_nombre'=>[1,41.651,775.144,169.356,782.913],
+        'proveedor_declaracion'=>[1,66.385,588.069,217.212,595.884],
+        'escritura'=>[1,144.785,577.919,211.158,585.568],
+        'escritura_fecha'=>[1,254.374,577.697,324.769,585.354],
+        'notario'=>[1,432.331,577.268,543.948,585.006],
+        'notario_no'=>[1,114.603,568.889,151.819,576.482],
+        'nacionalidad'=>[1,186.529,354.21,289.095,361.93],
+        'correo'=>[1,150.316,345.055,294.102,352.856],
+        'telefono'=>[1,330.28,344.793,427.819,352.504],
+        'rfc'=>[1,288.032,334.703,391.603,342.425],
+        'calle'=>[1,200.543,325.388,478.046,333.451],
+        'numero'=>[1,511.208,325.257,545.407,332.843],
+        'colonia'=>[1,53.74,317.848,177.418,325.609],
+        'cp'=>[1,228.677,317.649,278.962,325.267],
+        'municipio'=>[1,294.027,317.366,423.738,325.139],
+        'estado'=>[1,432.77,317.159,529.303,324.867],
+        'finado'=>[1,42.373,174.476,227.378,182.357],
+        'hora_servicio'=>[1,369.117,173.098,412.364,180.702],
+        'fecha_servicio'=>[1,455.579,172.823,553.117,180.533],
+        'subtotal'=>[1,74.46,135.209,250.427,147.747],
+        'iva'=>[1,280.561,134.943,386.152,147.343],
+        'total'=>[1,418.295,133.563,572.145,147.074],
+        'letra'=>[1,102.576,118.322,572.11,131.434],
+        'ciudad_firma'=>[2,41.763,256.436,162.466,264.005],
+        'estado_firma'=>[2,168.489,256.394,243.932,263.94],
+        'dia_firma'=>[2,267.053,256.373,283.156,263.888],
+        'mes_firma'=>[2,338.462,256.303,417.928,263.851],
+        'ano_firma'=>[2,448.09,256.273,476.261,263.794],
+        'nombre_proveedor_firma'=>[2,46.607,142.134,295.067,152.409],
+        'nombre_cliente_firma'=>[2,318.187,141.994,565.639,152.268],
+    ],
     'LOTE'=>[
         'cliente_no'=>[1,213.285,839.018,302.697,854.204],
         'solicitud_no'=>[1,357.894,839.018,441.274,854.204],
@@ -177,8 +212,8 @@ foreach($originales as $tpl=>$original){
         }
         $count++;
     }
-    check($count===($tpl==='LOTE'?36:31),'cantidad de campos '.$tpl);
-    for($pg=1;$pg<=($tpl==='LOTE'?2:3);$pg++){
+    check($count===match($tpl){'LOTE'=>36,'AF_UI'=>33,'TOTAL_SERVICE'=>31},'cantidad de campos '.$tpl);
+    for($pg=1;$pg<=($tpl==='TOTAL_SERVICE'?3:2);$pg++){
         $mesh=svcaFondoMalla($tpl,$pg);[$points,$tris]=$mesh;$area=0;$targetArea=0;
         foreach($tris as [$a,$b,$c]){
             $p=$points[$a];$q=$points[$b];$r=$points[$c];
