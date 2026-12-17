@@ -59,7 +59,7 @@ function svContratoMapas(): array {
     static $maps=null;
     if($maps!==null)return $maps;
     $raw=file_get_contents(__DIR__.'/contratos-plantillas-v3.txt');
-    if(!is_string($raw)||hash('sha256',$raw)!=='efea9ecf234958d5fadaf33ec69851f533b0753673ed445fde10f4b97d8cf0b2')
+    if(!is_string($raw)||hash('sha256',$raw)!=='e5e2ac6b4b6ecd101243304f5d9f3924bd7011a85fdcc38ab93ba8a3e0060132')
         throw new RuntimeException('Mapa V3 no coincide con los campos originales.');
     $data=[];$name='';
     foreach(explode("\n",trim($raw)) as $line){
@@ -410,8 +410,7 @@ function svContratoPendienteDetalle(string $campo): string {
         'entre_calles'=>'La solicitud actual no captura entrecalles.',
         'beneficiario_1','beneficiario_2'=>'La solicitud actual no captura beneficiarios designados; no equivale al titular sustituto.',
         'dia_firma','mes_firma','ano_firma'=>'No se encontró una fecha verificable de aprobación final de Cobranza. No se sustituye por fecha de captura, impresión o vencimiento.',
-        'ciudad_firma','estado_firma'=>'Lugar efectivo de firma no registrado; no equivale al domicilio del cliente.',
-        'escritura','escritura_fecha','notario','notario_no'=>'Datos del instrumento notarial del representante que deben confirmarse con documentación de la empresa.',
+        'escritura'=>'Número del instrumento notarial no confirmado; completar contra la documentación de la empresa.' ,
         'hora_servicio','fecha_servicio'=>'Fecha y hora de realización del servicio no capturadas en la solicitud; duración y fecha de solicitud no son equivalentes.',
         'deudor_nombre','deudor_parentesco','deudor_nacimiento','deudor_domicilio','nombre_deudor_firma'=>'Deudor solidario no registrado como tal; no sustituir por titular sustituto o referencias.',
         'cliente_no'=>'No se confirmó un identificador de cliente válido para este formato.',
@@ -502,6 +501,10 @@ function svContratoValores(string $folio,array $p): array {
         'cliente_no'=>$refServicio,
         'solicitud_no'=>$folio,'proveedor'=>$proveedor,'proveedor_declaracion'=>$proveedor,
         'cliente_nombre'=>$nombre,'nombres'=>$nombres,'paterno'=>$paterno,'materno'=>$materno,
+        // Datos fijos confirmados por la empresa; únicamente se incorporan
+        // al PDF si la plantilla tiene el campo correspondiente.
+        'escritura_fecha'=>'9-mayo-2018','notario'=>'Gustavo Escamilla Flores','notario_no'=>'No. 26',
+        'ciudad_firma'=>'Monterrey','estado_firma'=>'Nuevo Leon',
         'nacionalidad'=>$t('Cliente_Nacionalidad'),'correo'=>$t('field_22'),
         'telefono'=>svContratoTelefono($f),'rfc'=>$t('field_6'),
         'calle'=>$t('field_15'),'numero'=>$t('field_16'),'colonia'=>$t('field_17'),
@@ -568,8 +571,8 @@ function svContratoRenderMapa(string $plantilla,array $valores,bool $pruebaCalib
     $map=svContratoMapas()[$plantilla]??null;
     if(!$map)throw new RuntimeException('Plantilla sin confirmar.');
     // Conservar los rectángulos exactos de los archivos calibrados.
-    $precisa=in_array($plantilla,['AF_PREVISION','LOTE','TOTAL_SERVICE'],true);
-    $decimales=$plantilla==='TOTAL_SERVICE'?8:7;
+    $precisa=in_array($plantilla,['AF_PREVISION','AF_UI','LOTE','TOTAL_SERVICE'],true);
+    $decimales=in_array($plantilla,['AF_UI','TOTAL_SERVICE'],true)?8:7;
     $rectNum=$precisa
         ? static fn(float $n): string => rtrim(rtrim(sprintf('%.' . $decimales . 'F',$n),'0'),'.')?:'0'
         : 'svContratoPdfNum';

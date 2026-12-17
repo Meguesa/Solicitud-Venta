@@ -112,6 +112,43 @@ TOTAL_SERVICE_CALIBRADO = [
     (3, 'nombre_proveedor_firma', [45.637, 155.2162284, 294.247, 165.9482284], 1, 0),
     (3, 'nombre_cliente_firma', [319.299, 155.8592284, 567.906, 166.5902284], 1, 0),
 ]
+
+# AF_UI AP 0474 V3: rectángulos exactos del clipping y sus matrices cm.
+AF_UI_CALIBRADO = [
+    (1, 'cliente_no', [228.42729134, 849.4222284, 306.87929134, 862.7872284], 0, 0),
+    (1, 'solicitud_no', [360.13829134, 849.1472284, 447.63929134, 862.5292284], 0, 0),
+    (1, 'proveedor', [229.32629134, 800.1252284, 364.06929134, 807.9092284], 0, 0),
+    (1, 'cliente_nombre', [47.32029134, 789.3172284, 175.02529134, 797.0862284], 0, 0),
+    (1, 'proveedor_declaracion', [72.05429134, 605.07687407, 222.88129134, 612.89187407], 0, 0),
+    (1, 'escritura', [150.45429134, 594.92687407, 216.82729134, 602.57587407], 0, 0),
+    (1, 'escritura_fecha', [260.04329134, 594.70487407, 330.43829134, 602.36187407], 0, 0),
+    (1, 'notario', [438.00029134, 594.27587407, 549.61729134, 602.01387407], 0, 0),
+    (1, 'notario_no', [120.27229134, 585.89687407, 157.48829134, 593.48987407], 0, 0),
+    (1, 'nacionalidad', [192.19829134, 374.05251974, 294.76429134, 381.77251974], 0, 0),
+    (1, 'correo', [155.98529134, 364.89751974, 299.77129134, 372.69851974], 0, 0),
+    (1, 'telefono', [335.94929134, 364.63551974, 433.48829134, 372.34651974], 0, 0),
+    (1, 'rfc', [293.70129134, 354.54551974, 397.27229134, 362.26751974], 0, 0),
+    (1, 'calle', [206.21229134, 345.23051974, 483.71529134, 353.29351974], 0, 0),
+    (1, 'numero', [516.87729134, 345.09951974, 551.07629134, 352.68551974], 0, 0),
+    (1, 'colonia', [59.40929134, 337.69051974, 183.08729134, 345.45151974], 0, 0),
+    (1, 'cp', [234.34629134, 337.49151974, 284.63129134, 345.10951974], 0, 0),
+    (1, 'municipio', [299.69629134, 337.20851974, 429.40729134, 344.98151974], 0, 0),
+    (1, 'estado', [438.43929134, 337.00151974, 534.97229134, 344.70951974], 0, 0),
+    (1, 'finado', [48.04229134, 194.31851974, 233.04729134, 202.19951974], 0, 0),
+    (1, 'hora_servicio', [374.78629134, 192.94051974, 418.03329134, 200.54451974], 0, 0),
+    (1, 'fecha_servicio', [461.24829134, 192.66551974, 558.78629134, 200.37551974], 0, 0),
+    (1, 'subtotal', [74.46, 155.05151974, 250.427, 167.58951974], 2, 0),
+    (1, 'iva', [280.561, 154.78551974, 386.152, 167.18551974], 2, 0),
+    (1, 'total', [418.295, 153.40551974, 572.145, 166.91651974], 2, 0),
+    (1, 'letra', [102.576, 138.16451974, 572.110, 151.27651974], 0, 0),
+    (2, 'ciudad_firma', [44.59764567, 273.44387407, 165.30064567, 281.01287407], 0, 0),
+    (2, 'estado_firma', [171.32364567, 273.40187407, 246.76664567, 280.94787407], 0, 0),
+    (2, 'dia_firma', [269.88764567, 273.38087407, 285.99064567, 280.89587407], 1, 0),
+    (2, 'mes_firma', [341.29664567, 273.31087407, 420.76264567, 280.85887407], 1, 0),
+    (2, 'ano_firma', [450.92464567, 273.28087407, 479.09564567, 280.80187407], 1, 0),
+    (2, 'nombre_proveedor_firma', [46.607, 161.97651974, 295.067, 172.25151974], 1, 0),
+    (2, 'nombre_cliente_firma', [318.187, 161.83651974, 565.639, 172.11051974], 1, 0),
+]
 for name, spec in expected.items():
     pdf=root/(name+'.pdf')
     r=PdfReader(pdf,strict=True)
@@ -135,14 +172,24 @@ for name, spec in expected.items():
     if name=='AF_PREVISION':
         assert actual==AF_APODACA, 'Calibración Apodaca: rectángulos exactos'
         print('PASS AF_PREVISION: 32 campos coinciden con PDF calibrado de Apodaca')
-    if name in ('LOTE','TOTAL_SERVICE'):
-        reference=LOTE_CALIBRADO if name=='LOTE' else TOTAL_SERVICE_CALIBRADO
+    if name in ('AF_UI','LOTE','TOTAL_SERVICE'):
+        reference={'AF_UI':AF_UI_CALIBRADO,'LOTE':LOTE_CALIBRADO,'TOTAL_SERVICE':TOTAL_SERVICE_CALIBRADO}[name]
         assert actual==reference, (name,'rectángulos exactos del PDF de calibración')
         print('PASS',name,len(reference),'campos coinciden con PDF calibrado')
     if name=='TOTAL_SERVICE':
         assert not r.pages[3].get('/Annots') and not r.pages[3].get_contents().get_data().strip(), 'TS página 4 en blanco'
     for campo,valor in spec['fechaAprobacion'].items():
         assert values[campo]==valor,(name,campo,values.get(campo),valor)
+    # Datos confirmados en los campos existentes; el número de escritura
+    # no fue proporcionado y no se inventa.
+    fijos={'escritura_fecha':'9-mayo-2018','notario':'Gustavo Escamilla Flores',
+           'notario_no':'No. 26','ciudad_firma':'Monterrey','estado_firma':'Nuevo Leon'}
+    esperados={'AF_PREVISION':set(),'LOTE':set(),'CH_PREVISION':{'ciudad_firma','estado_firma'},
+               'AF_UI':set(fijos),'CH_UI':set(fijos),'TOTAL_SERVICE':set(fijos)}[name]
+    assert set(values)&set(fijos)==esperados
+    for campo in esperados:
+        assert values[campo]==fijos[campo],(name,campo,values[campo])
+    if 'escritura' in values: assert not values['escritura']
     assert values['solicitud_no']=='SV-2026-999999'
     assert values['total']=='$60,000.00'
     assert values['subtotal']=='$51,724.14' and values['iva']=='$8,275.86' and values['cliente_no']==spec['referencia']
@@ -152,6 +199,9 @@ for name, spec in expected.items():
     text=subprocess.check_output(['pdftotext','-layout',str(pdf),'-'],text=True)
     assert '60,000.00' in text and 'Guerra Meyer' in text and 'MUÑOZ' in text,(name,text)
     if spec['referencia']: assert spec['referencia'] in text,(name,text)
+    for campo in esperados:
+        assert fijos[campo] in text,(name,campo,'dato no visible en impresión')
+    print('PASS datos fijos contractuales',name,len(esperados),'campos existentes')
     subprocess.run(['pdftoppm','-f','1','-l',str(spec['pages']),'-r','100','-png',str(pdf),str(root/name)],check=True)
     print('PASS PDF editable / coordenadas / valores / render',name)
 print('PASS 6 PDFs, 16 paginas, 192 campos')
@@ -199,3 +249,22 @@ for count,(global_total,components) in cases.items():
         assert moneda(global_total) not in text
     assert actual_total==global_total
     print(f'PASS {count} PDFs financiados: campos, apariencia y suma individual exacta {moneda(global_total)}')
+
+# Comprobar los 33 campos en un formulario completo, sin datos de clientes.
+pdf=root/'AF_UI_33_CAMPOS_QA.pdf'
+reader=PdfReader(pdf,strict=True)
+assert len(reader.pages)==2 and len(reader.get_fields())==33
+printed=subprocess.check_output(['pdftotext','-layout',str(pdf),'-'],text=True)
+actual=[]
+for pg,page in enumerate(reader.pages,1):
+    assert not page.get_contents().get_data().strip()
+    for ref in page['/Annots']:
+        w=ref.get_object()
+        i=len(actual)+1
+        actual.append((pg,str(w['/T']),list(map(float,w['/Rect'])),int(w.get('/Q',0)),int(w.get('/Ff',0))))
+        valor=f'Q{i:02d}'
+        assert str(w['/V'])==valor and str(reader.get_fields()[w['/T']]['/V'])==valor
+        assert valor in printed and w['/AP']['/N'].get_data().strip()
+assert actual==AF_UI_CALIBRADO
+subprocess.run(['pdftoppm','-f','1','-l','2','-r','100','-png',str(pdf),str(root/'AF_UI_33_CAMPOS_QA')],check=True)
+print('PASS AF_UI AP 0474 V3: 33 campos editables, exactos y visibles; 2 páginas Legal sin fondo')

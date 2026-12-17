@@ -8,8 +8,8 @@ $maps=svContratoMapas();
 $counts=['AF_PREVISION'=>32,'AF_UI'=>33,'CH_PREVISION'=>27,'CH_UI'=>33,'LOTE'=>36,'TOTAL_SERVICE'=>31];
 check(count($maps)===6&&array_sum(array_map(static fn($m)=>count($m['campos']),$maps))===192,'mapa V3 192 campos exactos (SHA-256)');
 $mapaCalibrado=file_get_contents(__DIR__.'/../../api/solicitud-venta/contratos-plantillas-v3.txt');
-$restoMapas=substr($mapaCalibrado,0,strpos($mapaCalibrado,'LOTE|2'));
-check(hash('sha256',$restoMapas)==='f4c81d42a29799e1aded0e0ad09f99e615595304b803a8b4319a2b242e48c077','AF_PREVISION, AF_UI, CH_PREVISION y CH_UI intactas byte a byte');
+$restoMapas=substr($mapaCalibrado,0,strpos($mapaCalibrado,'AF_UI|2')).substr($mapaCalibrado,strpos($mapaCalibrado,'CH_PREVISION|4'));
+check(hash('sha256',$restoMapas)==='20b481703bdf47e24accf767b321bbbe98f3dae731819927301bf6c426fe6c2f','otras cinco plantillas intactas byte a byte');
 function fixture(string $tipo,string $suc,string $op,int $i=1,int $n=1,int $monto=60000):array{
     global $folio;
     return ['id'=>(string)$i,'fields'=>['Title'=>$folio,'Solicitud_Grupo'=>$folio,'field_1'=>'APROBADA','VoBo_Estatus'=>'APROBADO','Cobranza_Estatus'=>'APROBADO','Cobranza_Fecha'=>'2026-12-15T02:30:00Z','Componente_Numero'=>$i,'Componente_Total'=>$n,'Tipo_Componente'=>$tipo,'field_49'=>$suc,'field_47'=>$op,'field_62'=>'CONTADO','field_63'=>$monto,'Monto_Componente'=>$monto,'field_8'=>'ÁLVARO QA','field_9'=>'MUÑOZ PÉREZ','Cliente_Apellido_Paterno'=>'MUÑOZ','Cliente_Apellido_Materno'=>'PÉREZ','Cliente_Nacionalidad'=>'MEXICANA','field_10'=>'1985-06-15','field_11'=>41,'field_15'=>'CALLE FICTICIA','field_16'=>'25','field_17'=>'CENTRO','field_18'=>'MONTERREY','field_19'=>'NUEVO LEÓN','field_20'=>'64000','field_21'=>'8100000000','field_22'=>'prueba@example.invalid','field_6'=>'TEST850615AA1','field_41'=>'SUSTITUTO FICTICIO','field_4'=>$tipo==='LOTE'?'ORO-10-A':'VC-ATMADLX-'.(9000+$i),'field_52'=>'CREMACION','field_53'=>'ATAUD MADERA DE LUJO','field_55'=>'12 HORAS','field_89'=>'FINADO FICTICIO','field_90'=>'QA','Propiedad_Subtipo'=>'LOTE JARDIN','field_57'=>'ORO','field_58'=>'A','field_59'=>'10','field_60'=>$tipo==='LOTE'?'ORO-10-A':'']];
@@ -37,6 +37,22 @@ foreach([['SERVICIO','CHURUBUSCO','PREVISION','CH_PREVISION'],['SERVICIO','CHURU
     check(svContratoFechaAprobacionFinal(fixture($tipo,$suc,$op)['fields'],$template)===$fechaEsperada,'fecha final de Cobranza en Monterrey '.$template);
     $lineasFecha=[];foreach($preview['vista'] as $pageLines)foreach($pageLines as $line)$lineasFecha[$line['campo']]=$line['texto'];
     foreach($fechaEsperada as $campo=>$valor)check(($lineasFecha[$campo]??'')===$valor,'fecha en visualización con fondo '.$template.' '.$campo);
+    // Los datos notariales y de firma confirmados son únicos para todos los
+    // formatos; nunca confundir el lugar de firma con el domicilio del cliente.
+    $fijos=['escritura_fecha'=>'9-mayo-2018','notario'=>'Gustavo Escamilla Flores','notario_no'=>'No. 26',
+        'ciudad_firma'=>'Monterrey','estado_firma'=>'Nuevo Leon'];
+    $casoDomicilio=fixture($tipo,$suc,$op);
+    $casoDomicilio['fields']['field_18']='GUADALAJARA';
+    $casoDomicilio['fields']['field_19']='JALISCO';
+    $valoresFijos=svContratoValores($folio,svContratoPlan($folio,[$casoDomicilio])[0]);
+    check($valoresFijos['municipio']==='GUADALAJARA'&&$valoresFijos['estado']==='JALISCO','domicilio independiente del lugar de firma '.$template);
+    $camposDelFormato=array_column($maps[$template]['campos'],1);
+    foreach($fijos as $campo=>$valor){
+        check($valoresFijos[$campo]===$valor,'dato fijo contractual '.$template.' '.$campo);
+        if(in_array($campo,$camposDelFormato,true))check(($lineasFecha[$campo]??null)===$valor,'dato fijo visible '.$template.' '.$campo);
+        else check(!isset($lineasFecha[$campo]),'no inventar campo ajeno al formato '.$template.' '.$campo);
+    }
+    check(($valoresFijos['escritura']??'')==='','número de escritura no proporcionado '.$template);
     $expected[$template]=['pages'=>$maps[$template]['paginas'],'fields'=>$maps[$template]['campos'],'referencia'=>$tipo==='SERVICIO'?'VC-ATMADLX-9001':($tipo==='LOTE'?'ORO-10-A':''),'fechaAprobacion'=>$fechaEsperada];
 }
 // Calibración exclusivamente opt-in: no modificar ninguna plantilla oficial.
@@ -312,3 +328,11 @@ foreach([
         file_put_contents($dir.'/MULTI_'.$n.'_'.($i+1).'.pdf',$adjunto['contenidoLocal']);
     }
 }
+
+// Cada campo de AF_UI debe renderear e imprimirse, incluso los campos cuya
+// información todavía no está disponible en una solicitud real.
+$valoresAFUI=[];
+foreach($maps['AF_UI']['campos'] as $i=>$c)$valoresAFUI[$c[1]]=sprintf('Q%02d',$i+1);
+$pruebaAFUI=svContratoRenderMapa('AF_UI',$valoresAFUI,false,true);
+check(!$pruebaAFUI['pendientes']&&array_sum(array_map('count',$pruebaAFUI['vista']))===33,'AF_UI 33 campos visibles con datos ficticios');
+file_put_contents($dir.'/AF_UI_33_CAMPOS_QA.pdf',$pruebaAFUI['pdf']);
