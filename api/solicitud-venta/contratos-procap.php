@@ -59,7 +59,7 @@ function svContratoMapas(): array {
     static $maps=null;
     if($maps!==null)return $maps;
     $raw=file_get_contents(__DIR__.'/contratos-plantillas-v3.txt');
-    if(!is_string($raw)||hash('sha256',$raw)!=='66b585c6961858e1b6015ff7941b40841cd3d062250ca8827f92eb3106404ade')
+    if(!is_string($raw)||hash('sha256',$raw)!=='efea9ecf234958d5fadaf33ec69851f533b0753673ed445fde10f4b97d8cf0b2')
         throw new RuntimeException('Mapa V3 no coincide con los campos originales.');
     $data=[];$name='';
     foreach(explode("\n",trim($raw)) as $line){
@@ -567,6 +567,12 @@ function svContratoRenderMapa(string $plantilla,array $valores,bool $pruebaCalib
     if($pruebaCalibracion&&$plantilla!=='CH_PREVISION')throw new RuntimeException('Prueba de calibración no disponible para este contrato.');
     $map=svContratoMapas()[$plantilla]??null;
     if(!$map)throw new RuntimeException('Plantilla sin confirmar.');
+    // Conservar los rectángulos exactos de los archivos calibrados.
+    $precisa=in_array($plantilla,['AF_PREVISION','LOTE','TOTAL_SERVICE'],true);
+    $decimales=$plantilla==='TOTAL_SERVICE'?8:7;
+    $rectNum=$precisa
+        ? static fn(float $n): string => rtrim(rtrim(sprintf('%.' . $decimales . 'F',$n),'0'),'.')?:'0'
+        : 'svContratoPdfNum';
     $objects=[];$reserve=static function()use(&$objects):int{$objects[]='';return count($objects);};
     $set=static function(int $id,string $o)use(&$objects):void{$objects[$id-1]=$o;};
     $catalog=$reserve();$pages=$reserve();$font=$reserve();$acro=$reserve();$blank=$reserve();
@@ -586,16 +592,12 @@ function svContratoRenderMapa(string $plantilla,array $valores,bool $pruebaCalib
         elseif($v==='')$pending[]=$key;
         if($incluirVista){
             foreach(($appearance['vista']??[]) as $line){
-                $vista[$pg][]=['campo'=>$key,'x'=>(float)svContratoPdfNum($x0)+$line['x'],
-                    'y'=>1008-($plantilla==='AF_PREVISION'?$y0:(float)svContratoPdfNum($y0))-$line['y'],'size'=>$line['size'],'width'=>$line['width'],'texto'=>$line['texto']];
+                $vista[$pg][]=['campo'=>$key,'x'=>(float)$rectNum($x0)+$line['x'],
+                    'y'=>1008-((float)$rectNum($y0))-$line['y'],'size'=>$line['size'],'width'=>$line['width'],'texto'=>$line['texto']];
             }
         }
         $s=$appearance['stream'];$ap=$reserve();$widget=$reserve();$fieldIds[]=$widget.' 0 R';$pageWidgets[$pg][]=$widget.' 0 R';
         $set($ap,'<< /Type /XObject /Subtype /Form /FormType 1 /BBox [0 0 '.svContratoPdfNum($w).' '.svContratoPdfNum($h).'] /Resources << /Font << /Helv '.$font.' 0 R >> >> /Length '.strlen($s)." >>\nstream\n".$s."endstream");
-        // AF Previsión: conservar la precisión exacta del PDF calibrado de Apodaca.
-        $rectNum=$plantilla==='AF_PREVISION'
-            ? static fn(float $n): string => rtrim(rtrim(sprintf('%.7F',$n),'0'),'.')?:'0'
-            : 'svContratoPdfNum';
         $rect=implode(' ',array_map($rectNum,[$x0,$y0,$x1,$y1]));
         $da='/Helv '.svContratoPdfNum($appearance['size']).' Tf 0 g';
         $set($widget,'<< /Type /Annot /Subtype /Widget /FT /Tx /T ('.$key.') /TU '.svContratoPdfUnicode(str_replace('_',' ',$key)).
