@@ -149,6 +149,79 @@ AF_UI_CALIBRADO = [
     (2, 'nombre_proveedor_firma', [46.607, 161.97651974, 295.067, 172.25151974], 1, 0),
     (2, 'nombre_cliente_firma', [318.187, 161.83651974, 565.639, 172.11051974], 1, 0),
 ]
+
+# CH_UI 1025 V4: rectángulos de recorte transformados por cm global y cm local del PDF de referencia.
+CH_UI_CALIBRADO = [
+    (1, 'cliente_no', [227.34329134,849.13458268,307.81829134,863.69858268], 0, 0),
+    (1, 'solicitud_no', [355.413,848.77258268,442.925,863.35458268], 0, 0),
+    (1, 'proveedor', [229.25029134,801.40358268,364.01529134,809.33958268], 0, 0),
+    (1, 'cliente_nombre', [47.21529134,794.46622835,175.94829134,802.38622835], 0, 0),
+    (1, 'proveedor_declaracion', [406.208,612.92522835,562.112,620.91722835], 0, 0),
+    (1, 'escritura', [506.764,603.75122835,538.963,611.42622835], 0, 0),
+    (1, 'escritura_fecha', [53.152,595.58122835,125.583,603.35922835], 0, 0),
+    (1, 'notario', [221.113,595.04322835,334.778,602.92722835], 0, 0),
+    (1, 'notario_no', [412.207,595.77722835,448.43,603.46122835], 0, 0),
+    (1, 'nacionalidad', [186.456,392.62851969,251.857,400.39051969], 0, 0),
+    (1, 'correo', [151.228,383.34051969,271.955,391.24551969], 0, 0),
+    (1, 'telefono', [307.146,382.99351969,406.747,390.84451969], 0, 0),
+    (1, 'rfc', [290.025,373.78551969,395.663,381.65151969], 0, 0),
+    (1, 'calle', [217.578,364.30351969,491.207,372.60151969], 0, 0),
+    (1, 'numero', [524.57135433,364.16851969,540.68035433,371.80451969], 0, 0),
+    (1, 'colonia', [53.588,357.70816536,167.276,365.59516536], 0, 0),
+    (1, 'cp', [220.574,354.59951969,273.905,362.33051969], 0, 0),
+    (1, 'municipio', [293.002,354.22651969,418.76,362.14451969], 0, 0),
+    (1, 'estado', [428.804,353.90051969,545.508,361.79551969], 0, 0),
+    (1, 'finado', [42.15,197.49816536,200.119,205.50116536], 0, 0),
+    (1, 'hora_servicio', [346.16335433,193.19751969,368.31235433,200.85051969], 0, 0),
+    (1, 'fecha_servicio', [416.404,192.96151969,462.698,200.67751969], 0, 0),
+    (1, 'subtotal', [68.56270866,145.71751969,225.54370866,159.46651969], 2, 0),
+    (1, 'iva', [255.69770866,145.29251969,390.54270866,158.98551969], 2, 0),
+    (1, 'total', [422.71070866,144.83951969,566.60870866,158.55651969], 2, 0),
+    (1, 'letra', [96.69170866,126.36051969,566.57570866,141.94151969], 0, 0),
+    (2, 'ciudad_firma', [41.893,260.78416536,144.505,268.44816536], 0, 0),
+    (2, 'estado_firma', [151.537,260.71016536,241.072,268.36416536], 0, 0),
+    (2, 'dia_firma', [257.34135433,260.68616536,270.42635433,268.28116536], 1, 0),
+    (2, 'mes_firma', [319.70735433,260.63616536,335.81035433,268.23316536], 1, 0),
+    (2, 'ano_firma', [362.96135433,260.59916536,383.08735433,268.20016536], 1, 0),
+    (2, 'nombre_proveedor_firma', [45.801,163.45781103,294.28,173.89881103], 1, 0),
+    (2, 'nombre_cliente_firma', [319.418,163.24881103,566.89,173.68981103], 1, 0),
+]
+CH_UI_BASES = {
+    'cliente_no': (228.54329134, 153.62741732, 8, 'QA-990003'),
+    'solicitud_no': (356.613, 153.98041732, 8, 'SV-2026-990003'),
+    'proveedor': (230.45029134, 204.23841732, 6.3, 'Ana Ríos Demo'),
+    'cliente_nombre': (48.41529134, 211.18377165, 6.3, 'Elena Luna Prueba'),
+    'proveedor_declaracion': (407.408, 392.68877165, 6.3, 'Ana Ríos Demo'),
+    'escritura': (507.964, 402.02077165, 6.3, '24,680'),
+    'escritura_fecha': (54.352, 410.13977165, 6.3, '12/01/2024'),
+    'notario': (222.313, 410.62477165, 6.3, 'Mario Sol Demo'),
+    'notario_no': (413.407, 409.99077165, 6.3, '42'),
+    'nacionalidad': (187.656, 613.10048031, 6.3, 'Mexicana'),
+    'correo': (152.428, 622.31648031, 6.3, 'elena@example.com'),
+    'telefono': (308.346, 622.69048031, 6.3, '000 000 0000'),
+    'rfc': (291.225, 631.89148031, 6.3, 'XAXX010101000'),
+    'calle': (218.778, 641.15748031, 6.3, 'Paseo de Prueba'),
+    'numero': (525.77135433, 641.62348031, 6.3, '125'),
+    'colonia': (54.788, 647.95783464, 6.3, 'Colonia Demo'),
+    'cp': (221.774, 651.14448031, 6.3, '00000'),
+    'municipio': (294.202, 651.42448031, 6.3, 'Monterrey'),
+    'estado': (430.004, 651.76148031, 6.3, 'Nuevo León'),
+    'finado': (43.35, 808.10983464, 6.3, 'David Luna Demo'),
+    'hora_servicio': (347.36335433, 812.58548031, 6.3, '14:30'),
+    'fecha_servicio': (417.604, 812.79048031, 6.3, '28/12/2026'),
+    'subtotal': (184.31170866, 857.45248031, 8, '$25,000.00'),
+    'iva': (353.75870866, 857.90548031, 8, '$4,000.00'),
+    'total': (525.37670866, 858.34648031, 8, '$29,000.00'),
+    'letra': (97.89170866, 875.89248031, 8, 'VEINTINUEVE MIL PESOS 00/100 M.N.'),
+    'ciudad_firma': (43.093, 744.99383464, 6.3, 'Monterrey'),
+    'estado_firma': (152.737, 745.07283464, 6.3, 'Nuevo León'),
+    'dia_firma': (260.54835433, 745.04883464, 6, '16'),
+    'mes_firma': (324.64535433, 744.99583464, 5.6, '12'),
+    'ano_firma': (366.35235433, 745.13383464, 6, '2026'),
+    'nombre_proveedor_firma': (144.632, 841.16118897, 7.2, 'Ana Ríos Demo'),
+    'nombre_cliente_firma': (412.334, 841.37018897, 7.2, 'Elena Luna Prueba'),
+}
+
 for name, spec in expected.items():
     pdf=root/(name+'.pdf')
     r=PdfReader(pdf,strict=True)
@@ -172,8 +245,8 @@ for name, spec in expected.items():
     if name=='AF_PREVISION':
         assert actual==AF_APODACA, 'Calibración Apodaca: rectángulos exactos'
         print('PASS AF_PREVISION: 32 campos coinciden con PDF calibrado de Apodaca')
-    if name in ('AF_UI','LOTE','TOTAL_SERVICE'):
-        reference={'AF_UI':AF_UI_CALIBRADO,'LOTE':LOTE_CALIBRADO,'TOTAL_SERVICE':TOTAL_SERVICE_CALIBRADO}[name]
+    if name in ('AF_UI','CH_UI','LOTE','TOTAL_SERVICE'):
+        reference={'AF_UI':AF_UI_CALIBRADO,'CH_UI':CH_UI_CALIBRADO,'LOTE':LOTE_CALIBRADO,'TOTAL_SERVICE':TOTAL_SERVICE_CALIBRADO}[name]
         assert actual==reference, (name,'rectángulos exactos del PDF de calibración')
         print('PASS',name,len(reference),'campos coinciden con PDF calibrado')
     if name=='TOTAL_SERVICE':
@@ -268,3 +341,31 @@ for pg,page in enumerate(reader.pages,1):
 assert actual==AF_UI_CALIBRADO
 subprocess.run(['pdftoppm','-f','1','-l','2','-r','100','-png',str(pdf),str(root/'AF_UI_33_CAMPOS_QA')],check=True)
 print('PASS AF_UI AP 0474 V3: 33 campos editables, exactos y visibles; 2 páginas Legal sin fondo')
+
+# V4: 33 líneas base impresas y posiciones de la vista web reproducen la prueba ficticia.
+import re
+pdf=root/'CH_UI_33_CAMPOS_QA.pdf'
+reader=PdfReader(pdf,strict=True)
+assert len(reader.pages)==2 and len(reader.get_fields())==33
+vista=json.loads((root/'CH_UI_vista.json').read_text())
+lines={line['campo']:line for page in vista.values() for line in page}
+assert len(lines)==33
+actual=[]
+for pg,page in enumerate(reader.pages,1):
+    assert list(map(float,page.mediabox))==[0,0,612,1008]
+    assert not page.get_contents().get_data().strip()
+    for ref in page['/Annots']:
+        w=ref.get_object()
+        key=str(w['/T']); rect=list(map(float,w['/Rect']))
+        bx,by,size,text=CH_UI_BASES[key]
+        actual.append((pg,key,rect,int(w.get('/Q',0)),int(w.get('/Ff',0))))
+        assert str(w['/V'])==text and str(reader.get_fields()[key]['/V'])==text
+        ap=w['/AP']['/N'].get_data().decode('ascii')
+        coords=re.search(r'1 0 0 1 ([\d.]+) ([\d.]+) Tm',ap)
+        assert coords,(key,ap)
+        x=rect[0]+float(coords[1]); y=1008-rect[1]-float(coords[2])
+        assert abs(x-bx)<.002 and abs(y-by)<.002,(key,x,y,bx,by)
+        assert abs(lines[key]['x']-bx)<.002 and abs(lines[key]['y']-by)<.002 and lines[key]['size']==size and lines[key]['texto']==text, key
+assert actual==CH_UI_CALIBRADO
+subprocess.run(['pdftoppm','-f','1','-l','2','-r','100','-png',str(pdf),str(root/'CH_UI_33_CAMPOS_QA')],check=True)
+print('PASS CH_UI 1025 V4: 33 campos editables, coordenadas, líneas base PDF y vista exactas; 2 páginas Legal sin fondo')

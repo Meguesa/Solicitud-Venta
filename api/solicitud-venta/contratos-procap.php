@@ -59,7 +59,7 @@ function svContratoMapas(): array {
     static $maps=null;
     if($maps!==null)return $maps;
     $raw=file_get_contents(__DIR__.'/contratos-plantillas-v3.txt');
-    if(!is_string($raw)||hash('sha256',$raw)!=='e5e2ac6b4b6ecd101243304f5d9f3924bd7011a85fdcc38ab93ba8a3e0060132')
+    if(!is_string($raw)||hash('sha256',$raw)!=='fb51e6bdae35cf4cdf0e9957e64a5ad95da328c1616614459d0bdf60fd9d2d96')
         throw new RuntimeException('Mapa V3 no coincide con los campos originales.');
     $data=[];$name='';
     foreach(explode("\n",trim($raw)) as $line){
@@ -571,8 +571,8 @@ function svContratoRenderMapa(string $plantilla,array $valores,bool $pruebaCalib
     $map=svContratoMapas()[$plantilla]??null;
     if(!$map)throw new RuntimeException('Plantilla sin confirmar.');
     // Conservar los rectángulos exactos de los archivos calibrados.
-    $precisa=in_array($plantilla,['AF_PREVISION','AF_UI','LOTE','TOTAL_SERVICE'],true);
-    $decimales=in_array($plantilla,['AF_UI','TOTAL_SERVICE'],true)?8:7;
+    $precisa=in_array($plantilla,['AF_PREVISION','AF_UI','CH_UI','LOTE','TOTAL_SERVICE'],true);
+    $decimales=in_array($plantilla,['AF_UI','CH_UI','TOTAL_SERVICE'],true)?8:7;
     $rectNum=$precisa
         ? static fn(float $n): string => rtrim(rtrim(sprintf('%.' . $decimales . 'F',$n),'0'),'.')?:'0'
         : 'svContratoPdfNum';

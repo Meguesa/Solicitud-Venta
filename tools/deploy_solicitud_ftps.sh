@@ -298,9 +298,9 @@ if [[ "$DEPLOY_SCOPE" == contratos_calibrados ]]; then
   batch=''
   for file in "${FILES[@]}"; do
     case "$file" in
-      api/solicitud-venta/contratos-plantillas-v3.txt) previous=0effe944c196c74111b9c1b415df59d4a16ef3ba ;;
-      api/solicitud-venta/contratos-procap.php) previous=c3ed1d7a0e84b70aa5f1acb4339622547d493c55 ;;
-      solicitud-venta/inicio/expedientes-aprobados.php) previous=85dd1fc6b5306278800ef3a54759389d9b43abba ;;
+      api/solicitud-venta/contratos-plantillas-v3.txt) previous=d27fc17fa6c189c9ca6d187fece0465c14b6ef8c ;;
+      api/solicitud-venta/contratos-procap.php) previous=883b35feac91db7b212738572f0ad1d92f6afdb0 ;;
+      solicitud-venta/inicio/expedientes-aprobados.php) previous=2fb488049de56fa86ecce6c990a4f06b3b1a84cc ;;
       *) exit 1 ;;
     esac
     rm -f "$download" "$TMP_DIR/.sv-upload-verify.bin"

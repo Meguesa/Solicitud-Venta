@@ -8,8 +8,8 @@ $maps=svContratoMapas();
 $counts=['AF_PREVISION'=>32,'AF_UI'=>33,'CH_PREVISION'=>27,'CH_UI'=>33,'LOTE'=>36,'TOTAL_SERVICE'=>31];
 check(count($maps)===6&&array_sum(array_map(static fn($m)=>count($m['campos']),$maps))===192,'mapa V3 192 campos exactos (SHA-256)');
 $mapaCalibrado=file_get_contents(__DIR__.'/../../api/solicitud-venta/contratos-plantillas-v3.txt');
-$restoMapas=substr($mapaCalibrado,0,strpos($mapaCalibrado,'AF_UI|2')).substr($mapaCalibrado,strpos($mapaCalibrado,'CH_PREVISION|4'));
-check(hash('sha256',$restoMapas)==='20b481703bdf47e24accf767b321bbbe98f3dae731819927301bf6c426fe6c2f','otras cinco plantillas intactas byte a byte');
+$restoMapas=substr($mapaCalibrado,0,strpos($mapaCalibrado,'CH_UI|2')).substr($mapaCalibrado,strpos($mapaCalibrado,'LOTE|2'));
+check(hash('sha256',$restoMapas)==='1efa7858ad37c1110198ce765c472705dc30d834defc882a198e8a117f8c0deb','otras cinco plantillas intactas byte a byte');
 function fixture(string $tipo,string $suc,string $op,int $i=1,int $n=1,int $monto=60000):array{
     global $folio;
     return ['id'=>(string)$i,'fields'=>['Title'=>$folio,'Solicitud_Grupo'=>$folio,'field_1'=>'APROBADA','VoBo_Estatus'=>'APROBADO','Cobranza_Estatus'=>'APROBADO','Cobranza_Fecha'=>'2026-12-15T02:30:00Z','Componente_Numero'=>$i,'Componente_Total'=>$n,'Tipo_Componente'=>$tipo,'field_49'=>$suc,'field_47'=>$op,'field_62'=>'CONTADO','field_63'=>$monto,'Monto_Componente'=>$monto,'field_8'=>'ÁLVARO QA','field_9'=>'MUÑOZ PÉREZ','Cliente_Apellido_Paterno'=>'MUÑOZ','Cliente_Apellido_Materno'=>'PÉREZ','Cliente_Nacionalidad'=>'MEXICANA','field_10'=>'1985-06-15','field_11'=>41,'field_15'=>'CALLE FICTICIA','field_16'=>'25','field_17'=>'CENTRO','field_18'=>'MONTERREY','field_19'=>'NUEVO LEÓN','field_20'=>'64000','field_21'=>'8100000000','field_22'=>'prueba@example.invalid','field_6'=>'TEST850615AA1','field_41'=>'SUSTITUTO FICTICIO','field_4'=>$tipo==='LOTE'?'ORO-10-A':'VC-ATMADLX-'.(9000+$i),'field_52'=>'CREMACION','field_53'=>'ATAUD MADERA DE LUJO','field_55'=>'12 HORAS','field_89'=>'FINADO FICTICIO','field_90'=>'QA','Propiedad_Subtipo'=>'LOTE JARDIN','field_57'=>'ORO','field_58'=>'A','field_59'=>'10','field_60'=>$tipo==='LOTE'?'ORO-10-A':'']];
@@ -336,3 +336,44 @@ foreach($maps['AF_UI']['campos'] as $i=>$c)$valoresAFUI[$c[1]]=sprintf('Q%02d',$
 $pruebaAFUI=svContratoRenderMapa('AF_UI',$valoresAFUI,false,true);
 check(!$pruebaAFUI['pendientes']&&array_sum(array_map('count',$pruebaAFUI['vista']))===33,'AF_UI 33 campos visibles con datos ficticios');
 file_put_contents($dir.'/AF_UI_33_CAMPOS_QA.pdf',$pruebaAFUI['pdf']);
+
+// CH_UI 1025 V4: valores ficticios exclusivamente para contrastar las líneas base del PDF aportado.
+$valoresCHUI=[
+    'cliente_no'=>'QA-990003',
+    'solicitud_no'=>'SV-2026-990003',
+    'proveedor'=>'Ana Ríos Demo',
+    'cliente_nombre'=>'Elena Luna Prueba',
+    'proveedor_declaracion'=>'Ana Ríos Demo',
+    'escritura'=>'24,680',
+    'escritura_fecha'=>'12/01/2024',
+    'notario'=>'Mario Sol Demo',
+    'notario_no'=>'42',
+    'nacionalidad'=>'Mexicana',
+    'correo'=>'elena@example.com',
+    'telefono'=>'000 000 0000',
+    'rfc'=>'XAXX010101000',
+    'calle'=>'Paseo de Prueba',
+    'numero'=>'125',
+    'colonia'=>'Colonia Demo',
+    'cp'=>'00000',
+    'municipio'=>'Monterrey',
+    'estado'=>'Nuevo León',
+    'finado'=>'David Luna Demo',
+    'hora_servicio'=>'14:30',
+    'fecha_servicio'=>'28/12/2026',
+    'subtotal'=>'$25,000.00',
+    'iva'=>'$4,000.00',
+    'total'=>'$29,000.00',
+    'letra'=>'VEINTINUEVE MIL PESOS 00/100 M.N.',
+    'ciudad_firma'=>'Monterrey',
+    'estado_firma'=>'Nuevo León',
+    'dia_firma'=>'16',
+    'mes_firma'=>'12',
+    'ano_firma'=>'2026',
+    'nombre_proveedor_firma'=>'Ana Ríos Demo',
+    'nombre_cliente_firma'=>'Elena Luna Prueba',
+];
+$pruebaCHUI=svContratoRenderMapa('CH_UI',$valoresCHUI,false,true);
+check(!$pruebaCHUI['pendientes']&&array_sum(array_map('count',$pruebaCHUI['vista']))===33,'CH_UI 1025 V4 33 campos visibles con datos ficticios');
+file_put_contents($dir.'/CH_UI_33_CAMPOS_QA.pdf',$pruebaCHUI['pdf']);
+file_put_contents($dir.'/CH_UI_vista.json',json_encode($pruebaCHUI['vista'],JSON_UNESCAPED_UNICODE));
