@@ -360,14 +360,16 @@ if (!svQaAllowedEmail((string) ($user['email'] ?? ''))) {
     # Solo se incorpora al paquete QA, nunca al paquete ni al API de produccion.
     fixture = ROOT / "qa" / "registro-ui-qa.js"
     shutil.copy2(fixture, DEST / "solicitud-venta-qa" / "registro-ui-qa.js")
-    qa_form = DEST / "solicitud-venta-qa" / "index.php"
-    html_loader = qa_form.read_text(encoding="utf-8")
-    html_loader = exact_replace(
-        html_loader, "echo $source;",
-        "$source = str_replace('</body>', '<script src=\"registro-ui-qa.js?v=20261218-1\"></script></body>', $source);\necho $source;",
+    # Inyectar en la plantilla HTML antes de que index.php calcule los hashes
+    # de contenido. El cargador normal versiona este script igual que los demas.
+    qa_form = DEST / "solicitud-venta-qa" / "index.html"
+    html_source = qa_form.read_text(encoding="utf-8")
+    html_source = exact_replace(
+        html_source, "</body>",
+        '<script src="registro-ui-qa.js"></script>\n</body>',
         "QA registro UI prototype"
     )
-    qa_form.write_text(html_loader, encoding="utf-8")
+    qa_form.write_text(html_source, encoding="utf-8")
 
     # Checks que fallan antes de generar un paquete publicable.
     assert QA_SECRET_PATH in common.read_text(encoding="utf-8")

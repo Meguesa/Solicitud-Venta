@@ -13,6 +13,9 @@ on:
       - 'qa/registro-ui-20261218'
     paths:
       - '.github/workflows/publicar-solicitud-cpanel.yml'
+      - 'tools/build_solicitud_qa.py'
+      - 'qa/registro-ui-qa.js'
+      - 'tests/qa/registro_ui_qa.cjs'
       - 'docs/LIBERACION_CORRECCIONES_BORRADORES_20261210.md'
   workflow_dispatch:
     inputs:
