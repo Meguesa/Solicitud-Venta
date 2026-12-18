@@ -18,6 +18,8 @@ concurrency:
   cancel-in-progress: false
 jobs:
   validar:
+    # La publicación acotada de navegación usa el workflow canónico; no vuelve a preparar ni subir MP4.
+    if: github.event_name != 'push' || github.ref != 'refs/heads/main' || !contains(github.event.head_commit.message, '[homologar-submenus]')
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     steps:
@@ -61,12 +63,16 @@ jobs:
           function svSolicitudRequireAuthentication():void{
             if(($_SERVER['HTTP_X_TEST_AUTH']??'')!=='qa') {header('Location: /login.php');exit;}
           }
+          function svSolicitudUsuario():array{return ['name'=>'Usuario QA','email'=>'qa@example.invalid'];}
           PHP
           php -S 127.0.0.1:18745 -t /tmp/ayuda-local >/tmp/ayuda-php.log 2>&1 &
           pid=$!
           trap 'kill "$pid" 2>/dev/null || true; rm -rf /tmp/ayuda-local' EXIT
           for n in {1..30}; do curl -fsS -H 'X-Test-Auth: qa' http://127.0.0.1:18745/solicitud-venta/ayuda/ > /tmp/ayuda.html && break; sleep 1; done
           test "$(grep -c 'class="topic"' /tmp/ayuda.html)" = 10
+          grep -q 'class="secondary-link jdjp-portal-link" href="/"' /tmp/ayuda.html
+          grep -q 'class="account-menu-logout" href="/logout.php"' /tmp/ayuda.html
+          grep -q 'href="../inicio/">← Regresar a Mis solicitudes' /tmp/ayuda.html
           ! grep -q 'Video pendiente de publicación' /tmp/ayuda.html
           test "$(curl -s -o /dev/null -w '%{http_code}' 'http://127.0.0.1:18745/solicitud-venta/ayuda/video.php?v=servicio-01')" = 302
           test "$(curl -s -H 'X-Test-Auth: qa' -H 'Range: bytes=0-31' -o /tmp/video-range -w '%{http_code}' 'http://127.0.0.1:18745/solicitud-venta/ayuda/video.php?v=servicio-01')" = 206

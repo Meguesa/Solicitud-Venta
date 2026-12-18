@@ -157,6 +157,18 @@ jobs:
             done <<< "$cambios"
             alcance=actualizacion_version
           fi
+          if [[ "$GITHUB_EVENT_NAME" == push && "$HEAD_MESSAGE" == *'[homologar-submenus]'* ]]; then
+            git cat-file -e "${BEFORE}^{commit}"
+            cambios="$(git diff --name-only "$BEFORE" "$GITHUB_SHA")"
+            test -n "$cambios"
+            while IFS= read -r archivo; do
+              case "$archivo" in
+                inicio/cierre-operativo.php|inicio/expedientes-aprobados.php|ayuda/index.php|.github/workflows/publicar-ayuda.yml|.github/workflows/publicar-consentimiento-privacidad.yml|.github/workflows/publicar-solicitud-cpanel.yml|tools/deploy_solicitud_ftps.sh|tests/qa/alcance_seguimiento.py) ;;
+                *) echo "Cambio ajeno a navegación de submenús: $archivo" >&2; exit 1 ;;
+              esac
+            done <<< "$cambios"
+            alcance=submenus
+          fi
           gh workflow run publicar-solicitud-cpanel.yml \
             --repo "${GITHUB_REPOSITORY}" \
             --ref main \

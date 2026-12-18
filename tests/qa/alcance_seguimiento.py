@@ -120,3 +120,14 @@ version = subprocess.run(['bash', str(root/'tools/deploy_solicitud_ftps.sh')], c
 assert [line[5:] for line in version.stdout.splitlines() if line.startswith('PLAN ')] == expected_version, version.stdout
 assert 'actualizacion_version' in (root/'.github/workflows/publicar-solicitud-cpanel.yml').read_text()
 print('PASS alcance actualización de versión: cuatro archivos, dependencia primero, sin FTP.')
+
+
+# Homologación: exactamente las tres pantallas PHP, no API, videos ni otros recursos.
+expected_submenus=["solicitud-venta/inicio/expedientes-aprobados.php","solicitud-venta/inicio/cierre-operativo.php","solicitud-venta/ayuda/index.php"]
+submenus=subprocess.run(['bash',str(root/'tools/deploy_solicitud_ftps.sh')],cwd=bundle,
+    env={**os.environ,'SOLICITUD_DEPLOY_SCOPE':'submenus','SOLICITUD_DEPLOY_DRY_RUN':'1'},
+    capture_output=True,text=True,check=True)
+assert [line[5:] for line in submenus.stdout.splitlines() if line.startswith('PLAN ')]==expected_submenus,submenus.stdout
+assert all((bundle/f).is_file() for f in expected_submenus)
+assert 'submenus' in (root/'.github/workflows/publicar-solicitud-cpanel.yml').read_text()
+print('PASS alcance submenús: exactamente tres vistas PHP, sin FTP.')

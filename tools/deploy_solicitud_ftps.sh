@@ -18,6 +18,7 @@ case "$DEPLOY_SCOPE" in
   fondo_apodaca) DEPLOY_SCOPE=fondo_apodaca ;;
   contratos_calibrados) DEPLOY_SCOPE=contratos_calibrados ;;
   actualizacion_version) DEPLOY_SCOPE=actualizacion_version ;;
+  submenus) DEPLOY_SCOPE=submenus ;;
   sesion|session) DEPLOY_SCOPE=session ;;
   completo|full) DEPLOY_SCOPE=full ;;
   *) echo "Alcance invalido: $DEPLOY_SCOPE" >&2; exit 2 ;;
@@ -65,6 +66,11 @@ add_backend() {
   add_tree api/solicitud-venta
 }
 case "$DEPLOY_SCOPE" in
+  submenus)
+    add_file solicitud-venta/inicio/expedientes-aprobados.php
+    add_file solicitud-venta/inicio/cierre-operativo.php
+    add_file solicitud-venta/ayuda/index.php
+    ;;
   actualizacion_version)
     add_file api/solicitud-venta/version-herramienta.php
     add_file solicitud-venta/inicio/index.php
@@ -269,6 +275,60 @@ publish_file() {
   echo "PUBLICACION INCOMPLETA: $file; verificados=$VERIFIED/$COUNT" >&2
   return 1
 }
+if [[ "$DEPLOY_SCOPE" == submenus ]]; then
+  # El cambio reutiliza el CSS vigente. No actualizar archivos remotos desconocidos.
+  [[ "$COUNT" == 3 ]]
+  verify_existing solicitud-venta/inicio/inicio.css || { echo "PREVUELO BLOQUEADO: CSS de inicio distinto" >&2; exit 1; }
+  mkdir -p "$TMP_DIR/submenus-backup"
+  for file in "${FILES[@]}"; do
+    case "$file" in
+      solicitud-venta/inicio/expedientes-aprobados.php) previous=467fac8ec4c331b8ef63596813258cdb8e1cd8bb ;;
+      solicitud-venta/inicio/cierre-operativo.php) previous=5c8350febedae8a61478343747609c3e381c6463 ;;
+      solicitud-venta/ayuda/index.php) previous=ffb5faf3331f9d7ec141d414d02d13930b79b3cb ;;
+      *) exit 1 ;;
+    esac
+    rm -f "$download"
+    remote_op "get '$file' -o '$download'"
+    if [[ "$(git hash-object --no-filters "$download")" != "$previous" ]] && ! cmp -s "$file" "$download"; then
+      echo "PREVUELO BLOQUEADO: versión remota desconocida: $file" >&2; exit 1
+    fi
+    mkdir -p "$TMP_DIR/submenus-backup/$(dirname "$file")"
+    cp "$download" "$TMP_DIR/submenus-backup/$file"
+    echo "PREVUELO respaldo verificado: $file"
+  done
+  complete=1
+  attempted=()
+  for file in "${FILES[@]}"; do
+    attempted+=("$file")
+    if ! publish_file "$file"; then complete=0; break; fi
+  done
+  if [[ "$complete" == 1 ]]; then
+    for file in "${FILES[@]}"; do
+      verify_existing "$file" || complete=0
+    done
+    verify_existing solicitud-venta/inicio/inicio.css || complete=0
+  fi
+  if [[ "$complete" != 1 ]]; then
+    restored=1
+    for file in "${attempted[@]}"; do
+      rm -f "$download"
+      if ! remote_op "get '$file' -o '$download'"; then restored=0; continue; fi
+      if cmp -s "$TMP_DIR/submenus-backup/$file" "$download"; then continue; fi
+      # No sustituir una edición concurrente desconocida.
+      if ! cmp -s "$file" "$download"; then
+        echo "REVERSION REQUIERE REVISION: contenido no reconocido $file" >&2; restored=0; continue
+      fi
+      rm -f "$download"
+      if ! remote_op "put '$TMP_DIR/submenus-backup/$file' -o '$file'" || ! remote_op "get '$file' -o '$download'" || ! cmp -s "$TMP_DIR/submenus-backup/$file" "$download"; then
+        echo "REVERSION INCOMPLETA: $file" >&2; restored=0
+      fi
+    done
+    [[ "$restored" == 1 ]] && echo "REVERSIÓN VERIFICADA" >&2
+    exit 1
+  fi
+  echo "PUBLICACION_VERIFICADA total=3 verificados=3 submenus"
+  exit 0
+fi
 if [[ "$DEPLOY_SCOPE" == fondo_apodaca ]]; then
   # Verificar que el motor y el mapa exacto aprobado permanezcan en producción.
   for dep in api/solicitud-venta/contratos-plantillas-v3.txt api/solicitud-venta/contratos-procap.php solicitud-venta/inicio/fondo.php; do
