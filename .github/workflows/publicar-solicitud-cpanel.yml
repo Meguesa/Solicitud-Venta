@@ -15,6 +15,9 @@ on:
       - '.github/workflows/publicar-solicitud-cpanel.yml'
       - 'tools/build_solicitud_qa.py'
       - 'qa/registro-ui-qa.js'
+      - 'qa/registro-ui-consulta.php'
+      - 'qa/registro-ui-consulta-lib.php'
+      - 'tests/qa/registro_ui_consulta.php'
       - 'tests/qa/registro_ui_qa.cjs'
       - 'docs/LIBERACION_CORRECCIONES_BORRADORES_20261210.md'
   workflow_dispatch:
@@ -179,6 +182,9 @@ jobs:
           php tests/qa/cierre_operativo.php
           node --check qa/registro-ui-qa.js
           node tests/qa/registro_ui_qa.cjs
+          php -l qa/registro-ui-consulta.php
+          php -l qa/registro-ui-consulta-lib.php
+          php tests/qa/registro_ui_consulta.php
           node tests/qa/reglas_pago_ui.cjs
           php tests/qa/reglas_pago_ui.php
           php tests/qa/fondo_apodaca.php

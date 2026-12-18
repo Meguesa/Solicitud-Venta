@@ -284,7 +284,7 @@ exit;
     banner = (
         '<div role="status" style="padding:13px;text-align:center;'
         'background:#ffe5a1;color:#422800;font:700 15px system-ui">'
-        'ENTORNO DE PRUEBAS QA - SOLO DATOS FICTICIOS - NO ENVIAR CLIENTES REALES'
+        'ENTORNO DE PRUEBAS QA - OPERACIONES: SOLO LECTURA - NO ENVIAR SOLICITUDES REALES'
         '</div>'
     )
     for page in [
@@ -356,10 +356,13 @@ if (!svQaAllowedEmail((string) ($user['email'] ?? ''))) {
         qa_schema_adjust, encoding="utf-8"
     )
 
-    # Prototipo visual QA de recuperacion de registros de servicios.
+    # Consulta de registros de Operaciones de solo lectura, exclusivamente QA.
     # Solo se incorpora al paquete QA, nunca al paquete ni al API de produccion.
     fixture = ROOT / "qa" / "registro-ui-qa.js"
     shutil.copy2(fixture, DEST / "solicitud-venta-qa" / "registro-ui-qa.js")
+    for filename in ("registro-ui-consulta.php", "registro-ui-consulta-lib.php"):
+        shutil.copy2(ROOT / "qa" / filename, api / filename)
+        assert not (DEPLOY / "api" / "solicitud-venta" / filename).exists()
     # Inyectar en la plantilla HTML antes de que index.php calcule los hashes
     # de contenido. El cargador normal versiona este script igual que los demas.
     qa_form = DEST / "solicitud-venta-qa" / "index.html"

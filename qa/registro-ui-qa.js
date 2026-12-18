@@ -1,49 +1,56 @@
-/* Prototipo exclusivamente QA: registros ficticios con la forma de Eventos Capillas/Parque.
-   No llama a SharePoint, no escribe registros ni cambia el contrato del API existente. */
+/* Consulta de registros reales, exclusivamente QA. Escrituras de Operaciones prohibidas. */
 (() => {
   'use strict';
-  const fixtures = [
-    { area:'capillas', numeroReferencia:'QA-CAP-001', prevision:'Uso Inmediato',
-      servicio:'Cremación', codigoServicio:'VC', numeroServicio:'90001', ubicacion:'Churubusco',
-      tiempoCapillas:'12 Horas', tipoAtaud:'Ataud Metalico Basico', titular:'TITULAR PRUEBA CAPILLAS',
-      fallecido:'PERSONA PRUEBA CAPILLAS', sexo:'Masculino', motivo:'DATO FICTICIO DE PRUEBA',
-      fechaNacimiento:'1950-01-01', fechaDefuncion:'2026-12-01',
-      qaComponent:'SERVICIO', qaFinado:['PERSONA','PRUEBA CAPILLAS'], qaTitular:['TITULAR','PRUEBA','CAPILLAS'] },
-    { area:'parque', id:'QA-PAR-001', previsionUsoInmediato:'Uso Inmediato',
-      tipoServicio:'Inhumación', servicio:'Total Service', seccion:'ORO', manzana:'1', numLoteNicho:'99',
-      titular:'TITULAR PRUEBA PARQUE', fallecido:'PERSONA PRUEBA PARQUE', parentescoTitular:'PADRE',
-      fechaNacimiento:'1951-01-01', fechaDefuncion:'2026-12-02',
-      qaComponent:'LOTE', qaFinado:['PERSONA','PRUEBA PARQUE'], qaTitular:['TITULAR','PRUEBA','PARQUE'] },
-    { area:'parque', id:'QA-PAR-002', previsionUsoInmediato:'Uso Inmediato',
-      tipoServicio:'Depósito de cenizas', servicio:'Total Service', seccion:'SPN', manzana:'1', numLoteNicho:'98',
-      titular:'TITULAR PRUEBA NICHO', fallecido:'PERSONA PRUEBA NICHO', parentescoTitular:'MADRE',
-      fechaNacimiento:'1952-01-01', fechaDefuncion:'2026-12-03',
-      qaComponent:'NICHO', qaFinado:['PERSONA','PRUEBA NICHO'], qaTitular:['TITULAR','PRUEBA','NICHO'] }
-  ];
   const normalize = value => String(value || '').normalize('NFD').replace(/[\u0300-\u036f]/g,'').trim().toUpperCase().replace(/\s+/g,' ');
   const reference = record => record.area === 'capillas' ? record.numeroReferencia : record.id;
-  function lookup(area, key) {
-    const matches = fixtures.filter(record => record.area === area && normalize(reference(record)) === normalize(key) &&
-      normalize(record.prevision || record.previsionUsoInmediato) === 'USO INMEDIATO');
-    return matches.length === 1 ? matches[0] : null;
+  function referenceKey(area, key) {
+    const value = String(key || '').trim();
+    if (area === 'parque') return /^(?:PARQUE-)?[1-9][0-9]{0,9}$/i.test(value) ? value.replace(/^PARQUE-/i,'') : '';
+    return area === 'capillas' && /^[a-z0-9][a-z0-9 ._\/-]{0,63}$/i.test(value) ? value.toUpperCase() : '';
   }
+  function matchesReference(record, area, key) {
+    return record && record.area===area && referenceKey(area,key) !== '' &&
+      referenceKey(area,reference(record))===referenceKey(area,key) &&
+      normalize(record.prevision || record.previsionUsoInmediato)==='USO INMEDIATO';
+  }
+  const serviceTypes = {
+    VI:'VELACION E INHUMACION', VC:'VELACION Y CREMACION', CD:'CREMACION DIRECTA',
+    ID:'INHUMACION DIRECTA', RC:'RENTA DE CAPILLA'
+  };
+  const ataudTypes = {
+    ATMETBA:'ATAUD METALICO BASICO', ATMETEX:'ATAUD METALICO EXCLUSIVO', ATMADBA:'ATAUD MADERA BASICO',
+    ATMADEX:'ATAUD MADERA EXCLUSIVO', ATMADLX:'ATAUD MADERA DE LUJO'
+  };
+  const normalizeDuration = value => {
+    const m=normalize(value).match(/^(2|6|12|24)(?:\s*H(?:ORAS?)?)?$/);
+    return m ? m[1]+' HORAS' : '';
+  };
   function componentEntries(record, type) {
     if (record.qaComponent !== type) return [];
+    const code = normalize(record.codigoServicio);
+    const product = normalize(record.codigoAtaud);
+    const location = normalize(record.ubicacion);
+    const section = normalize(record.seccion);
+    const ataud = ataudTypes[product] || (Object.values(ataudTypes).includes(normalize(record.tipoAtaud)) ? normalize(record.tipoAtaud) : '');
+    const urn = ['URNABAS','CDURNABAS'].includes(product) || normalize(record.tipoAtaud)==='URNA MARMOL' ? 'URNA MARMOL' :
+      ['URNA INFANTIL','URNA ECOLOGICA'].includes(normalize(record.tipoAtaud)) ? normalize(record.tipoAtaud) : '';
     return record.area === 'capillas' ? [
-      ['.component-service-type', record.codigoServicio === 'VC' ? 'VELACION Y CREMACION' : ''],
-      ['.component-service-ataud', normalize(record.tipoAtaud)],
-      ['.component-service-duracion', normalize(record.tiempoCapillas)],
-      ['.component-sucursal', normalize(record.ubicacion)],
+      ['.component-service-type', serviceTypes[code] || ''],
+      ['.component-service-ataud', code==='CD' ? '' : ataud],
+      ['.component-service-urna', urn],
+      ['.component-service-duracion', normalizeDuration(record.tiempoCapillas)],
+      ['.component-sucursal', location==='APODACA' ? 'AGUA FRIA' : ['AGUA FRIA','CHURUBUSCO'].includes(location) ? location : ''],
       ['.component-service-numero', record.numeroServicio]
     ] : [
-      [type === 'LOTE' ? '.component-property-seccion-select' : '.component-property-seccion-input', normalize(record.seccion)],
+      [type === 'LOTE' ? '.component-property-seccion-select' : '.component-property-seccion-input', section],
+      ['.component-property-type', type==='NICHO' ? section : ''],
       ['.component-property-manzana', record.manzana],
       ['.component-property-numero', record.numLoteNicho]
     ];
   }
   function personalEntries(record, finado, titular) {
     const entries = [
-      ['#finadoNombres', finado[0]], ['#finadoApellidos', finado[1]],
+      ['#finadoNombres', finado?.[0]], ['#finadoApellidos', finado?.[1]],
       ['#finadoSexo', normalize(record.sexo)], ['#finadoCausaDefuncion', record.motivo],
       ['#finadoParentescoTitular', record.parentescoTitular]
     ];
@@ -56,6 +63,7 @@
       const value = String(supplied || '').trim();
       if (!value) continue;
       const control = get(selector);
+      if (control && normalize(control.value)===normalize(value)) continue;
       if (!control || control.disabled || control.readOnly || (control.options && !Array.from(control.options).some(o => o.value === value))) {
         result.unavailable++; continue;
       }
@@ -70,7 +78,7 @@
     return result;
   }
   if (typeof module !== 'undefined' && module.exports) {
-    module.exports = { lookup, componentEntries, personalEntries, normalize, fill };
+    module.exports = { referenceKey, matchesReference, componentEntries, personalEntries, normalize, fill };
     return;
   }
   if (location.pathname !== '/solicitud-venta-qa/' && !location.pathname.startsWith('/solicitud-venta-qa/')) return;
@@ -97,7 +105,7 @@
     const box = el('div',null,'qa-registro-ui');
     box.style.cssText = 'margin:16px 0;padding:16px;border:1px solid #c4d6e5;border-radius:10px;background:#f4f8fb;color:#17324a';
     const title = el('strong','Recuperar registro de servicio (QA)');
-    const description = el('p','Busca por referencia exacta. Los ejemplos son ficticios: no se consultan ni se modifican registros reales.');
+    const description = el('p','Busca el registro real de Operaciones por referencia exacta. Consulta de solo lectura; no enviar solicitudes reales desde QA.');
     const grid = el('div',null,'form-grid grid-2');
     const area = el('input'); area.type='text'; area.readOnly=true;
     const ref = input(); ref.maxLength=64; ref.placeholder='Referencia del registro';
@@ -108,37 +116,71 @@
     const preview = el('div'); preview.hidden=true;
     box.append(title,description,grid,example,el('p'),find,status,preview);
     anchor.before(box);
-    let activeRecord=null;
-    const reset = () => { activeRecord=null; preview.hidden=true; preview.replaceChildren(); status.textContent=''; };
+    let activeRecord=null, pendingKey='', requestVersion=0, requestController=null;
+    const reset = () => {
+      ++requestVersion; requestController?.abort(); requestController=null; pendingKey='';
+      activeRecord=null; preview.hidden=true; preview.replaceChildren(); status.textContent=''; find.disabled=false;
+    };
     const update = () => {
       const source = type.value === 'SERVICIO' ? 'Capillas' : ['LOTE','NICHO'].includes(type.value) ? 'Parque' : '';
       box.hidden = operation.value !== 'USO INMEDIATO' || !source;
       if (source !== area.value) { area.value=source; ref.value=''; reset(); }
-      const hint = type.value === 'SERVICIO' ? 'QA-CAP-001' : type.value === 'LOTE' ? 'QA-PAR-001' : 'QA-PAR-002';
-      example.textContent = 'Referencia de prueba: ' + hint;
+      example.textContent = type.value === 'SERVICIO'
+        ? 'Captura el Número de Referencia de Eventos Capillas (incluye ceros iniciales).'
+        : 'Captura el ID de Eventos Parque (no el número de lote ni de contrato).';
     };
     type.addEventListener('change', () => { reset(); update(); });
     operation.addEventListener('change', () => { reset(); update(); });
     ref.addEventListener('input', reset);
     ref.addEventListener('change', () => { if (!box.hidden && ref.value.trim()) find.click(); });
     ref.addEventListener('keydown', event => { if (event.key==='Enter') { event.preventDefault(); find.click(); } });
-    find.addEventListener('click', () => {
-      reset();
+    find.addEventListener('click', async () => {
       if (box.hidden) return;
-      const record = lookup(type.value==='SERVICIO'?'capillas':'parque', ref.value);
-      if (!record) { status.textContent='No se encontró un registro de prueba con esa referencia. Revisa el origen y el número.'; return; }
+      const selectedArea=type.value==='SERVICIO'?'capillas':'parque';
+      const key=referenceKey(selectedArea,ref.value);
+      const selectedType=type.value;
+      if (key && (pendingKey===selectedArea+'|'+key || matchesReference(activeRecord,selectedArea,key))) return;
+      reset();
+      if (!key) { status.textContent='Ingresa una referencia válida para el origen seleccionado.'; return; }
+      const version=requestVersion;
+      pendingKey=selectedArea+'|'+key;
+      requestController=new AbortController();
+      find.disabled=true;
+      status.textContent='Consultando registro de SharePoint…';
+      let record;
+      try {
+        const response=await fetch('/api/solicitud-venta-qa/registro-ui-consulta.php',{
+          method:'POST', credentials:'same-origin', cache:'no-store', signal:requestController.signal,
+          headers:{'Content-Type':'application/json'}, body:JSON.stringify({area:selectedArea,referencia:ref.value.trim()})
+        });
+        const data=await response.json();
+        if (requestVersion!==version) return;
+        if (!response.ok || !data.ok) {
+          status.textContent=data.message || 'No fue posible consultar SharePoint.';
+          return;
+        }
+        record=data.record;
+      } catch(error) {
+        if (requestVersion===version) status.textContent='No fue posible consultar el registro. Revisa la conexión y la sesión del portal.';
+        return;
+      } finally {
+        if (requestVersion===version) {pendingKey='';find.disabled=false;requestController=null;}
+      }
+      if (requestVersion!==version || box.hidden || type.value!==selectedType || !matchesReference(record,selectedArea,ref.value)) return;
+      if (!record.qaComponent) { status.textContent='No se identificó con certeza el tipo de propiedad. Revisa el registro de Parque; no se importaron datos.'; return; }
       if (record.qaComponent !== type.value) { status.textContent='La referencia corresponde a otro tipo de componente. No se importaron datos.'; return; }
       activeRecord=record;
-      status.textContent='Registro encontrado. Revisa los datos antes de incorporarlos.';
-      const header = el('strong','Vista previa · datos ficticios');
+      status.textContent='Registro real encontrado. Revisa los datos antes de incorporarlos.';
+      const header = el('strong','Vista previa · SharePoint (solo lectura)');
       const details = el('dl');
       for (const [key,value] of [
         ['Referencia',reference(record)], ['Operación',record.prevision || record.previsionUsoInmediato],
         ['Servicio',record.area==='capillas'?record.servicio:record.tipoServicio],
+        ['Modalidad operativa',record.area==='parque'?record.servicio:''],
         ['Ubicación',record.area==='capillas'?record.ubicacion:[record.seccion,record.manzana,record.numLoteNicho].join(' / ')],
         ['Fallecido',record.fallecido], ['Titular o responsable en el registro',record.titular],
         ['Sexo',record.sexo], ['Motivo de fallecimiento',record.motivo], ['Parentesco con titular',record.parentescoTitular],
-        ['Tiempo de capilla',record.tiempoCapillas], ['Tipo de ataúd',record.tipoAtaud], ['Número de servicio',record.numeroServicio],
+        ['Tiempo de capilla',record.tiempoCapillas], ['Tipo de ataúd o urna',record.tipoAtaud], ['Número de servicio',record.numeroServicio],
         ['Nacimiento del fallecido',record.fechaNacimiento], ['Defunción',record.fechaDefuncion]
       ]) {
         if (!value) continue;
@@ -146,26 +188,34 @@
         const dt=el('dt',key+':'); dt.style.fontWeight='600'; row.append(dt,el('dd',value)); details.append(row);
       }
       const finadoGrid=el('div',null,'form-grid grid-2');
-      const names=input(record.qaFinado[0]), last=input(record.qaFinado[1]);
+      const names=input(), last=input();
+      // SharePoint guarda el nombre completo; no inferir la separacion contractual.
+      const prior=[doc.querySelector('#finadoNombres')?.value||'',doc.querySelector('#finadoApellidos')?.value||''];
+      if (normalize(prior.join(' '))===normalize(record.fallecido)) {names.value=prior[0];last.value=prior[1];}
+      names.placeholder='Nombres según el registro'; last.placeholder='Apellidos según el registro';
+      finadoGrid.hidden=!record.fallecido;
       finadoGrid.append(label('Nombres del finado (confirma)',names),label('Apellidos del finado (confirma)',last));
       const check=el('input'); check.type='checkbox';
       const checkLabel=el('label',null,'check-line'); checkLabel.append(check,doc.createTextNode(' Confirmo que el titular o responsable del registro es el titular del contrato.'));
       const holderGrid=el('div',null,'form-grid grid-3');
-      const holder=record.qaTitular.map(input);
+      const holder=[input(),input(),input()];
+      const priorHolder=['#clienteNombres','#clienteApellidoPaterno','#clienteApellidoMaterno'].map(s=>doc.querySelector(s)?.value||'');
+      if (normalize(priorHolder.join(' '))===normalize(record.titular)) holder.forEach((n,i)=>n.value=priorHolder[i]);
+      check.disabled=!record.titular;
       holderGrid.append(label('Nombres titular',holder[0]),label('Apellido paterno',holder[1]),label('Apellido materno',holder[2]));
       holderGrid.hidden=true;
       check.addEventListener('change',()=>{holderGrid.hidden=!check.checked;});
-      const disclaimer=el('p','Solo se completan campos compatibles que estén vacíos. No se importan importes, pagos, documentos, identificación ni datos de titular sin tu confirmación. Verifica que la ubicación corresponda a la propiedad vendida.');
+      const disclaimer=el('p','SharePoint guarda el nombre completo: separa y confirma nombres y apellidos. Solo se completan campos compatibles y vacíos. No se importan importes, pagos, documentos, identificación ni datos de titular sin confirmación. Verifica que la propiedad corresponda a la venta; no envíes solicitudes reales desde QA.');
       const apply=button('Incorporar datos a la solicitud');
       apply.addEventListener('click', () => {
         if (activeRecord !== record || box.hidden || operation.value !== 'USO INMEDIATO' || record.qaComponent !== type.value ||
-            lookup(record.area,ref.value) !== record) return;
-        const finado=[names.value.trim(),last.value.trim()];
-        if (finado.some(v=>!v) || normalize(finado.join(' '))!==normalize(record.fallecido)) {
+            !matchesReference(record,record.area,ref.value)) return;
+        const finado=record.fallecido?[names.value.trim(),last.value.trim()]:null;
+        if (finado && (finado.some(v=>!v) || normalize(finado.join(' '))!==normalize(record.fallecido))) {
           status.textContent='Confirma los nombres y apellidos completos del fallecido tal y como están en el registro.'; return;
         }
         const existingNames=['#finadoNombres','#finadoApellidos'].map(s=>doc.querySelector(s)?.value||'');
-        if (existingNames.some((v,i)=>String(v).trim() && normalize(v)!==normalize(finado[i]))) {
+        if (finado && existingNames.some((v,i)=>String(v).trim() && normalize(v)!==normalize(finado[i]))) {
           status.textContent='Los datos del finado ya capturados no coinciden. Revisa la solicitud antes de importar otro registro.'; return;
         }
         const holderNames=check.checked?holder.map(n=>n.value.trim()):null;
@@ -176,7 +226,15 @@
         if (holderNames && existingHolder.some((v,i)=>String(v).trim() && normalize(v)!==normalize(holderNames[i]))) {
           status.textContent='El titular capturado no coincide con el registro. No se importaron datos.'; return;
         }
-        const component=componentEntries(record,type.value);
+        const component=componentEntries(record,type.value).map(([selector,value])=>{
+          // VI operativo no declara la opcion a cremacion; si el usuario ya
+          // eligio el paquete VI del catalogo, conservar ese dato compatible.
+          if (selector==='.component-service-type' && value==='VELACION E INHUMACION' &&
+              card.querySelector(selector)?.value==='VELACION E INHUMACION (CON OPCION A CREMACION)') {
+            return [selector,'VELACION E INHUMACION (CON OPCION A CREMACION)'];
+          }
+          return [selector,value];
+        });
         if (component.some(([selector,value])=>{
           const existing=card.querySelector(selector)?.value || '';
           return String(value||'').trim() && String(existing).trim() && normalize(existing)!==normalize(value);
