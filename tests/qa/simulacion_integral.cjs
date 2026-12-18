@@ -115,7 +115,7 @@ async function main(){
  assert(curlHeader.test(uploadCode),'No se localizó el transporte real de archivos.php');
  uploadCode=uploadCode.replace(curlHeader,m=>m+' return qaArchivosCurlRaw($url,$method,$headers,$body);');
  assert(uploadCode.includes('return qaArchivosCurlRaw('));fs.writeFileSync(fileEndpoint,uploadCode);
- fs.writeFileSync(path.join(api,'autorizacion.php'),"<?php require_once __DIR__.'/_common.php'; function svSolicitudRequireAuthentication(): void {} function svSolicitudUsuario(): array {$a=$_SERVER['HTTP_X_QA_ACTOR']??'vendedor'; return ['id'=>'oid-'.$a,'email'=>['impresion'=>'ventas.us@juanpablo.com.mx','sistemas'=>'sistemas@juanpablo.com.mx','gabriel'=>'gabriel.guerra@juanpablo.com.mx'][$a]??$a.'@example.invalid','name'=>'Usuario ficticio '.$a];} function svQaAllowedEmail(string $email): bool {return str_ends_with($email,'@example.invalid')||in_array($email,['ventas.us@juanpablo.com.mx','sistemas@juanpablo.com.mx','gabriel.guerra@juanpablo.com.mx'],true);} function svSolicitudEstaAutenticado(): bool {return ($_SERVER['HTTP_X_QA_ACTOR']??'vendedor')!=='sin-sesion';} function svSolicitudAuthorizationContext(): array {$a=$_SERVER['HTTP_X_QA_ACTOR']??'vendedor';$m=['comercial'=>['COORDINADOR'],'gerencia'=>['GERENCIA_COMERCIAL'],'cobranza'=>['COBRANZA'],'direccion'=>['DIRECCION'],'admin'=>['ADMINISTRADOR'],'asistente'=>['ASISTENTE_VENTAS'],'vendedor'=>['VENDEDOR']];return ['resolved'=>$a!=='sin-sesion'&&$a!=='sin-grupos','roles'=>$m[$a]??[]];} function svSolicitudCanVobo(): bool {return in_array(($_SERVER['HTTP_X_QA_ACTOR']??'vendedor'),['comercial','gerencia'],true);} function svSolicitudCanSeguimientoGerencial(): bool {return ($_SERVER['HTTP_X_QA_ACTOR']??'vendedor')==='gerencia';} function svSolicitudCanCobranzaVobo(): bool {return ($_SERVER['HTTP_X_QA_ACTOR']??'vendedor')==='cobranza';} function svSolicitudVoboRole(): string {return 'COMERCIAL';}");
+ fs.writeFileSync(path.join(api,'autorizacion.php'),"<?php require_once __DIR__.'/_common.php'; function svSolicitudRequireAuthentication(): void {if(str_contains($_SERVER['REQUEST_URI']??'','cierre-operativo.php')&&session_status()!==PHP_SESSION_ACTIVE)session_start();} function svSolicitudUsuario(): array {$a=$_SERVER['HTTP_X_QA_ACTOR']??'vendedor'; return ['id'=>'oid-'.$a,'email'=>['impresion'=>'ventas.us@juanpablo.com.mx','sistemas'=>'sistemas@juanpablo.com.mx','gabriel'=>'gabriel.guerra@juanpablo.com.mx'][$a]??$a.'@example.invalid','name'=>'Usuario ficticio '.$a];} function svQaAllowedEmail(string $email): bool {return str_ends_with($email,'@example.invalid')||in_array($email,['ventas.us@juanpablo.com.mx','sistemas@juanpablo.com.mx','gabriel.guerra@juanpablo.com.mx'],true);} function svSolicitudEstaAutenticado(): bool {return ($_SERVER['HTTP_X_QA_ACTOR']??'vendedor')!=='sin-sesion';} function svSolicitudAuthorizationContext(): array {$a=$_SERVER['HTTP_X_QA_ACTOR']??'vendedor';$m=['comercial'=>['COORDINADOR'],'gerencia'=>['GERENCIA_COMERCIAL'],'cobranza'=>['COBRANZA'],'direccion'=>['DIRECCION'],'admin'=>['ADMINISTRADOR'],'asistente'=>['ASISTENTE_VENTAS'],'vendedor'=>['VENDEDOR']];return ['resolved'=>$a!=='sin-sesion'&&$a!=='sin-grupos','roles'=>$m[$a]??[]];} function svSolicitudCanVobo(): bool {return in_array(($_SERVER['HTTP_X_QA_ACTOR']??'vendedor'),['comercial','gerencia'],true);} function svSolicitudCanSeguimientoGerencial(): bool {return ($_SERVER['HTTP_X_QA_ACTOR']??'vendedor')==='gerencia';} function svSolicitudCanCobranzaVobo(): bool {return ($_SERVER['HTTP_X_QA_ACTOR']??'vendedor')==='cobranza';} function svSolicitudVoboRole(): string {return 'COMERCIAL';}");
  fixture('SERVICIO','PREVISION','CREDITO');
  server=spawn('php',['-S','127.0.0.1:18742','-t',doc],{env:{...process.env,QA_FIXTURE_JSON:db},stdio:['ignore','ignore','pipe']});
  server.stderr.on('data',x=>{phpLogs=(phpLogs+x).slice(-18000)});
@@ -183,6 +183,48 @@ async function main(){
    assert.equal((await get(link)).status,409);const pendingList=await get();assert(!(await pendingList.text()).includes(folio));
    save(before);const inconsistent=read();inconsistent.items['74'].fields.Cobranza_Estatus='CORRECCION';save(inconsistent);
    assert.equal((await get(link)).status,409);assert.deepEqual(read(),inconsistent);
+ });
+ // Cierre operativo: UI real, permisos, protección CSRF y persistencia en el principal.
+ await runCase('Cierre: impresión y ProcaP por Ventas US/Cobranza, entrega por el vendedor',async()=>{
+   fixture('SERVICIO','PREVISION','CONTADO',{multi:true});
+   const s=read();for(const item of Object.values(s.items))Object.assign(item.fields,{field_1:'APROBADA',VoBo_Estatus:'APROBADO',Cobranza_Estatus:'APROBADO',Cobranza_Fecha:'2026-12-15T02:30:00Z',field_49:'CHURUBUSCO'});
+   save(s);
+   const url=base+'/solicitud-venta-qa/inicio/cierre-operativo.php';
+   const open=async(actor)=>{
+     const ctx=await browser.newContext({extraHTTPHeaders:{'X-QA-Actor':actor}});
+     await ctx.route('**/*',r=>r.request().url().startsWith(base+'/')?r.continue():r.abort());
+     const p=await ctx.newPage();assert.equal((await p.goto(url+'?folio='+folio)).status(),200);return p;
+   };
+   const admin=await open('sistemas');
+   await admin.getByRole('button',{name:'Activar almacenamiento de cierre'}).click();
+   await admin.getByText('Almacenamiento de cierre activado.',{exact:true}).waitFor();
+   assert.equal(read().cierreSchema,true);
+   const before=read();
+   const vendedor=await open('vendedor');assert.equal(await vendedor.locator('.cierre-card').count(),1);
+   assert.equal(await vendedor.locator('.cierre-button').count(),0);
+   const ajeno=await open('otro');assert.equal(await ajeno.locator('.cierre-card').count(),0);
+   const comercial=await open('comercial');assert.equal(await comercial.locator('.cierre-button').count(),0);
+   const ventas=await open('impresion');
+   assert.equal(await ventas.locator('.cierre-button').count(),2);
+   const csrfTest=await ventas.request.post(url,{form:{accion:'validar',folio,paso:'impreso',csrf:'incorrecto'}});
+   assert.equal(csrfTest.status(),403);assert.deepEqual(read(),before);
+   await ventas.getByRole('button',{name:'Confirmar impresión'}).click();
+   await ventas.getByText('Validación registrada correctamente.',{exact:true}).waitFor();
+   assert.equal(await ventas.locator('.cierre-step.done').count(),1);
+   const cobranza=await open('cobranza');
+   await cobranza.getByRole('button',{name:'Confirmar captura'}).click();
+   await cobranza.getByText('Validación registrada correctamente.',{exact:true}).waitFor();
+   assert.equal(await cobranza.locator('.cierre-step.done').count(),2);
+   await vendedor.reload();await vendedor.getByRole('button',{name:'Confirmar entrega'}).click();
+   await vendedor.getByText('CIERRE COMPLETO',{exact:true}).waitFor();
+   const after=read(),stored=JSON.parse(after.items['73'].fields.Cierre_Operativo);
+   assert.deepEqual(Object.keys(stored.pasos),['impreso','procap','entregado']);
+   assert.equal(stored.pasos.impreso.correo,'ventas.us@juanpablo.com.mx');
+   assert.equal(stored.pasos.procap.correo,'cobranza@example.invalid');
+   assert.equal(stored.pasos.entregado.correo,'vendedor@example.invalid');
+   assert.deepEqual(after.items['74'],before.items['74']);
+   delete after.items['73'].fields.Cierre_Operativo;delete after.items['73'].eTag;
+   assert.deepEqual(after,before);
  });
  // Regresion VoBo: la lectura usa los mismos importes que el PDF, sin editar expedientes.
  await runCase('VoBo Comercial y Cobranza: precio de lista y total real con intereses',async()=>{

@@ -132,7 +132,16 @@
       pdf.textContent = 'Ver PDF final';
       pdf.setAttribute('aria-label', `Ver PDF final de ${folio}`);
       pdf.addEventListener('click', (event) => event.stopPropagation());
-      card.appendChild(pdf);
+      const acciones = document.createElement('div');
+      acciones.className = 'request-actions';
+      const cierre = document.createElement('a');
+      cierre.className = 'request-pdf-button';
+      cierre.href = "./cierre-operativo.php?folio=" + encodeURIComponent(folio);
+      cierre.textContent = 'Cierre de contrato';
+      cierre.setAttribute('aria-label', 'Cierre de contrato ' + folio);
+      cierre.addEventListener('click', (event) => event.stopPropagation());
+      acciones.append(pdf, cierre);
+      card.appendChild(acciones);
     }
 
     if (vista==='pendientes' && item.puedeBorrar===true && /^SV-\d{4}-\d{6,}$/.test(folio) && item.revision) {
