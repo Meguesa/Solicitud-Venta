@@ -356,6 +356,19 @@ if (!svQaAllowedEmail((string) ($user['email'] ?? ''))) {
         qa_schema_adjust, encoding="utf-8"
     )
 
+    # Prototipo visual QA de recuperacion de registros de servicios.
+    # Solo se incorpora al paquete QA, nunca al paquete ni al API de produccion.
+    fixture = ROOT / "qa" / "registro-ui-qa.js"
+    shutil.copy2(fixture, DEST / "solicitud-venta-qa" / "registro-ui-qa.js")
+    qa_form = DEST / "solicitud-venta-qa" / "index.php"
+    html_loader = qa_form.read_text(encoding="utf-8")
+    html_loader = exact_replace(
+        html_loader, "echo $source;",
+        "$source = str_replace('</body>', '<script src=\"registro-ui-qa.js?v=20261218-1\"></script></body>', $source);\necho $source;",
+        "QA registro UI prototype"
+    )
+    qa_form.write_text(html_loader, encoding="utf-8")
+
     # Checks que fallan antes de generar un paquete publicable.
     assert QA_SECRET_PATH in common.read_text(encoding="utf-8")
     assert PROD_CONFIG_PATH in common.read_text(encoding="utf-8"), (

@@ -10,6 +10,7 @@ on:
     branches:
       - 'qa/aislamiento-solicitud-venta-20261110'
       - 'qa/cierre-operativo-20261218'
+      - 'qa/registro-ui-20261218'
     paths:
       - '.github/workflows/publicar-solicitud-cpanel.yml'
       - 'docs/LIBERACION_CORRECCIONES_BORRADORES_20261210.md'
@@ -49,7 +50,7 @@ concurrency:
 
 jobs:
   qa:
-    if: github.event_name == 'pull_request' || (github.ref == 'refs/heads/main' && (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.alcance != 'qa_integral'))) || (github.ref == 'refs/heads/qa/aislamiento-solicitud-venta-20261110' && (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.alcance == 'qa_integral'))) || (github.ref == 'refs/heads/qa/cierre-operativo-20261218' && github.event_name == 'push') || ((github.ref == 'refs/heads/qa/estabilidad-solicitud-20261208' || github.ref == 'refs/heads/qa/hotfix-navegacion-20261208' || github.ref == 'refs/heads/qa/seguimiento-gerencial-20261214') && github.event_name == 'workflow_dispatch' && inputs.alcance == 'qa_integral')
+    if: github.event_name == 'pull_request' || (github.ref == 'refs/heads/main' && (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.alcance != 'qa_integral'))) || (github.ref == 'refs/heads/qa/aislamiento-solicitud-venta-20261110' && (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.alcance == 'qa_integral'))) || (github.ref == 'refs/heads/qa/cierre-operativo-20261218' && github.event_name == 'push') || (github.ref == 'refs/heads/qa/registro-ui-20261218' && github.event_name == 'push') || ((github.ref == 'refs/heads/qa/estabilidad-solicitud-20261208' || github.ref == 'refs/heads/qa/hotfix-navegacion-20261208' || github.ref == 'refs/heads/qa/seguimiento-gerencial-20261214') && github.event_name == 'workflow_dispatch' && inputs.alcance == 'qa_integral')
     name: Verificación aislada (sin publicar)
     runs-on: ubuntu-latest
     timeout-minutes: 20
@@ -173,6 +174,8 @@ jobs:
           php tests/qa/borrador_cancelacion.php
           php tests/qa/version_herramienta.php
           php tests/qa/cierre_operativo.php
+          node --check qa/registro-ui-qa.js
+          node tests/qa/registro_ui_qa.cjs
           php tests/qa/fondo_apodaca.php
           php tests/qa/sobreimpresion_contratos.php qa-contratos
 
@@ -302,7 +305,7 @@ jobs:
     concurrency:
       group: deploy-solicitud-venta-qa
       cancel-in-progress: false
-    if: (github.ref == 'refs/heads/qa/aislamiento-solicitud-venta-20261110' && (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.alcance == 'qa_integral'))) || (github.ref == 'refs/heads/qa/cierre-operativo-20261218' && github.event_name == 'push') || ((github.ref == 'refs/heads/qa/estabilidad-solicitud-20261208' || github.ref == 'refs/heads/qa/hotfix-navegacion-20261208' || github.ref == 'refs/heads/qa/seguimiento-gerencial-20261214') && github.event_name == 'workflow_dispatch' && inputs.alcance == 'qa_integral')
+    if: (github.ref == 'refs/heads/qa/aislamiento-solicitud-venta-20261110' && (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.alcance == 'qa_integral'))) || (github.ref == 'refs/heads/qa/cierre-operativo-20261218' && github.event_name == 'push') || (github.ref == 'refs/heads/qa/registro-ui-20261218' && github.event_name == 'push') || ((github.ref == 'refs/heads/qa/estabilidad-solicitud-20261208' || github.ref == 'refs/heads/qa/hotfix-navegacion-20261208' || github.ref == 'refs/heads/qa/seguimiento-gerencial-20261214') && github.event_name == 'workflow_dispatch' && inputs.alcance == 'qa_integral')
     runs-on: ubuntu-latest
     timeout-minutes: 25
     steps:
