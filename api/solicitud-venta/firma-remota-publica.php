@@ -8,6 +8,7 @@ header('X-Content-Type-Options: nosniff');
 header('X-Robots-Tag: noindex, nofollow, noarchive');
 
 require_once __DIR__ . '/_common.php';
+require_once __DIR__ . '/reglas-pago-ui.php';
 require_once __DIR__ . '/folio.php';
 require_once __DIR__ . '/evidencias-venta.php';
 require_once __DIR__ . '/notificaciones-flujo.php';
@@ -106,6 +107,8 @@ try {
             svResponderError(409, 'GROUP_NOT_PENDING_SIGNATURE', 'Uno de los componentes ya no se encuentra pendiente de firma.');
         }
     }
+
+    svUiPagoExigir($principalFields, $items);
 
     $firmaItem = frpSubirArchivo($graphToken, $driveId, $folio, 'FIRMA_CLIENTE.png', 'image/png', $firmaBinaria);
     frpActualizarMetadataFirma($graphToken, $firmaItem, $folio, $snapshot);
@@ -248,7 +251,7 @@ function frpObtenerPrincipal(string $token, string $siteId, string $listId, stri
 /** @param array<string,mixed> $principal @return array<int,array<string,mixed>> */
 function frpObtenerItemsGrupo(string $token, string $siteId, string $listId, string $grupo, array $principal): array
 {
-    $campos = 'Title,field_1,Solicitud_Grupo,Componente_Numero,Componente_Total';
+    $campos = 'Title,field_1,Solicitud_Grupo,Componente_Numero,Componente_Total,Tipo_Componente,Tipo_Solicitud,field_47,Monto_Componente';
     $items = [];
     $url = 'https://graph.microsoft.com/v1.0/sites/' . rawurlencode($siteId) . '/lists/' . rawurlencode($listId)
         . '/items?$expand=fields($select=' . $campos . ')&$top=200';

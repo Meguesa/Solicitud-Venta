@@ -179,6 +179,8 @@ jobs:
           php tests/qa/cierre_operativo.php
           node --check qa/registro-ui-qa.js
           node tests/qa/registro_ui_qa.cjs
+          node tests/qa/reglas_pago_ui.cjs
+          php tests/qa/reglas_pago_ui.php
           php tests/qa/fondo_apodaca.php
           php tests/qa/sobreimpresion_contratos.php qa-contratos
 

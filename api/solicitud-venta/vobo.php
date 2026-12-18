@@ -8,6 +8,7 @@ header('X-Content-Type-Options: nosniff');
 
 require_once rtrim((string) ($_SERVER['DOCUMENT_ROOT'] ?? ''), '/') . '/api/solicitud-venta/autorizacion.php';
 require_once __DIR__ . '/_common.php';
+require_once __DIR__ . '/reglas-pago-ui.php';
 require_once __DIR__ . '/notificaciones-flujo.php';
 require_once __DIR__ . '/correcciones-seguimiento.php';
 require_once __DIR__ . '/importes-venta.php';
@@ -334,6 +335,7 @@ try {
 $labels = voboMapaEtiquetas($columnas);
 
 if ($accion === 'aprobar' || $accion === 'correccion') {
+    if ($accion === 'aprobar') svUiPagoExigir($principalFields, $grupo);
     voboProcesarDecision($accion, $etapa, $folio, $grupo, $payload, $graphToken, $config, $columnas);
 }
 

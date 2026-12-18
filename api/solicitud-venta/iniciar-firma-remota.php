@@ -7,6 +7,7 @@ header('Cache-Control: no-store');
 header('X-Content-Type-Options: nosniff');
 
 require_once __DIR__ . '/_common.php';
+require_once __DIR__ . '/reglas-pago-ui.php';
 require_once __DIR__ . '/folio.php';
 require_once __DIR__ . '/evidencias-venta.php';
 require_once __DIR__ . '/importes-venta.php';
@@ -62,6 +63,8 @@ try {
         $fb = is_array($b['fields'] ?? null) ? $b['fields'] : [];
         return ((int) ($fa['Componente_Numero'] ?? 0)) <=> ((int) ($fb['Componente_Numero'] ?? 0));
     });
+
+    svUiPagoExigir($principalFields, $items);
 
     $snapshot = frCrearSnapshot($folio, $grupo, $principalFields, $items);
     $snapshot['condicionesEnganche'] = svCondicionesEnganche();

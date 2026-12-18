@@ -2,6 +2,7 @@
 declare(strict_types=1);
 require_once __DIR__ . '/importes-venta.php';
 require_once __DIR__ . '/contratos-corrida.php';
+require_once __DIR__ . '/reglas-pago-ui.php';
 
 /**
  * Generador AcroForm a partir de los 192 campos de las seis plantillas
@@ -239,12 +240,30 @@ function svContratoConciliarComponentes(array $plan,array $principal,int $venta,
     // No introducir intereses por redondeo en un crédito a tasa 0.
     if($tasa==0.0&&$global!==$venta)throw new RuntimeException('Tasa cero con diferencia en total autorizado.');
     $pesos=array_column($plan,'monto','numero');
-    $enganches=svContratoRepartirCentavos($enganche,$pesos);
-    $anualidades=svContratoRepartirCentavos($anualidad,$pesos);
+    $regla=svUiPagoEvaluar($principal,array_map(static fn($p)=>['fields'=>$p['campos']],$plan));
+    if($regla['activa']){
+        if(!$regla['ok'])throw new RuntimeException($regla['message']);
+        $minimos=[];$disponibles=[];
+        foreach($plan as $p){
+            $n=$p['numero'];
+            $minimos[$n]=$regla['componentes'][$n]['minimo'];
+            $disponibles[$n]=$p['monto']-$minimos[$n];
+        }
+        $extra=svContratoRepartirCentavos($enganche-array_sum($minimos),$disponibles);
+        $enganches=[];$saldos=[];
+        foreach($plan as $p){
+            $n=$p['numero'];$enganches[$n]=$minimos[$n]+$extra[$n];
+            $saldos[$n]=$p['monto']-$enganches[$n];
+        }
+        $anualidades=svContratoRepartirCentavos($anualidad,$saldos);
+    }else{
+        $enganches=svContratoRepartirCentavos($enganche,$pesos);
+        $anualidades=svContratoRepartirCentavos($anualidad,$pesos);
+    }
     $individuales=[];$intereses=[];
     foreach($plan as $p){
         $n=$p['numero'];$m=$p['monto'];
-        if(!$m||$tasa==0.0){$individuales[$n]=$m;$intereses[$n]=0;continue;}
+        if(!$m||$tasa==0.0||$enganches[$n]===$m){$individuales[$n]=$m;$intereses[$n]=0;continue;}
         $r=svContratoCorridaIndividual($m,$enganches[$n],$meses,$tasa,$anualidades[$n],$indices);
         $individuales[$n]=$r['total'];
         // Un redondeo de la corrida individual no debe producir intereses negativos.
@@ -264,6 +283,10 @@ function svContratoConciliarComponentes(array $plan,array $principal,int $venta,
         $interes=$intereses[$n]+$ajuste;
         if($interes<0)throw new RuntimeException('Intereses negativos.');
         $p['total']=$m+$interes;$p['interes']=$interes;
+        if($regla['activa']){
+            $p['enganche']=$enganches[$n];$p['saldoFinanciado']=$m-$enganches[$n];
+            if($regla['componentes'][$n]['capilla'])$p['credito']=false;
+        }
         $p['desglose']=svContratoDesgloseIndividual($m,$p['total']);
         $p['totalIndividual']=$individuales[$n];$p['ajusteIntereses']=$p['total']-$individuales[$n];
         $sum+=$p['total'];
@@ -627,7 +650,7 @@ function svContratoPrepararCorreo(string $folio,array $grupo,?string $corridaPdf
             catch(Throwable $error){$avisos[]='No se confirmó el desglose de IVA e intereses en la corrida adjunta. Completar únicamente contra el PDF autorizado antes de imprimir.';}
         }
         $plan=svContratoPlan($folio,$grupo,$desglose,$corridaPdf);
-        if(count($plan)>1&&$plan[0]['credito']){
+        if(count($plan)>1&&svImportesVenta($rows[1])['credito']){
             foreach($plan as $p)if($p['total']===null||$p['desglose']===null){
                 return ['adjuntos'=>[],'avisos'=>['No se generaron sobreimpresiones financiadas: no fue posible conciliar cada componente con el total aprobado. '.($p['errorConciliacion']??'Faltan condiciones de la corrida.')]];
             }

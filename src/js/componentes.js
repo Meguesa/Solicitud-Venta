@@ -517,6 +517,7 @@
       tipo: obtenerDistribucion(),
       promocionNombre: document.getElementById('promocionNombreUI')?.value?.trim() || ''
     };
+    window.svReglasPagoUI?.actualizar();
   }
 
   function obtenerPayloadComponentes() {

@@ -67,7 +67,7 @@
         return { ok: false, message: 'Captura el nombre de la promoción para una distribución manual.' };
       }
 
-      return { ok: true };
+      return window.svReglasPagoUI?.validar() || { ok: true };
     };
   }
 

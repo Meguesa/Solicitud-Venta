@@ -1,0 +1,17 @@
+const assert=require('node:assert/strict');
+const {evaluate}=require('../../src/js/reglas-pago-ui.js');
+const cap={tipoSolicitud:'SERVICIO',tipoOperacion:'USO INMEDIATO',montoComponente:30000};
+const lote={tipoSolicitud:'LOTE',tipoOperacion:'USO INMEDIATO',montoComponente:100000};
+assert.equal(evaluate([cap],30000,30000,'CREDITO').creditAllowed,false);
+assert.equal(evaluate([cap],30000,29999.99,'CONTADO').code,'UI_PAGO_INICIAL_INSUFICIENTE');
+assert.equal(evaluate([cap],30000,30000,'CONTADO').ok,true);
+assert.equal(evaluate([lote],100000,39999.99,'CREDITO').ok,false);
+assert.equal(evaluate([lote],100000,40000,'CREDITO').ok,true);
+assert.equal(evaluate([cap,lote],130000,69999.99,'CREDITO').ok,false);
+assert.equal(evaluate([cap,lote],130000,70000,'CREDITO').ok,true);
+assert.equal(evaluate([lote,cap],130000,70000,'CREDITO').minimum,7000000);
+assert.equal(evaluate([{...cap,tipoOperacion:'PREVISION'}],30000,100,'CREDITO').ok,true);
+assert.equal(evaluate([{...lote,montoComponente:100.01}],100.01,40,'CREDITO').ok,false);
+assert.equal(evaluate([{...lote,montoComponente:100.01}],100.01,40.01,'CREDITO').ok,true);
+assert.equal(evaluate([{...lote,tipoSolicitud:'NICHO'}],100000,0,'CREDITO').ok,true);
+console.log('QA reglas de pago UI: 100%, 40%, mixto y centavos OK.');

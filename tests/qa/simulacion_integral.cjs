@@ -20,8 +20,8 @@ const save=s=>fs.writeFileSync(db,JSON.stringify(s));
 const file=(s,n)=>JSON.parse(Buffer.from(s.files[folio][n],'base64').toString());
 const wait=ms=>new Promise(r=>setTimeout(r,ms));
 function fixture(tipo,operacion,pago,opts={}){
-  const credito=pago==='CREDITO',enganche=credito?20000:100000;
-  const main={Title:folio,field_1:'BORRADOR',field_2:'2026-11-30',Vendedor_Correo:'vendedor@example.invalid',Vendedor_Nombre:'Vendedor ficticio',Solicitud_Grupo:folio,Componente_Numero:1,Componente_Total:opts.multi?2:1,Es_Principal:true,Tipo_Componente:tipo,Tipo_Solicitud:tipo,field_47:operacion,field_48:tipo+' '+operacion,field_6:'RFC-FICTICIO',field_8:'CLIENTE QA',field_9:'FICTICIO',field_18:'APODACA',field_62:pago,field_63:100000,field_64:enganche,field_65:100000-enganche,field_69:'TRANSFERENCIA',field_76:credito?100000:null,field_82:credito?(opts.anual?102000:96000):null,field_81:opts.anual?2:0,field_78:credito?80000:0,field_66:24,field_67:4000,field_103:'PENDIENTE',field_102:'PENDIENTE',Precio_Base_Componente:opts.multi?60000:100000,Monto_Componente:opts.multi?60000:100000};
+  const credito=pago==='CREDITO',enganche=credito?(tipo==='LOTE'&&operacion==='USO INMEDIATO'?40000:20000):100000;
+  const main={Title:folio,field_1:'BORRADOR',field_2:'2026-11-30',Vendedor_Correo:'vendedor@example.invalid',Vendedor_Nombre:'Vendedor ficticio',Solicitud_Grupo:folio,Componente_Numero:1,Componente_Total:opts.multi?2:1,Es_Principal:true,Tipo_Componente:tipo,Tipo_Solicitud:tipo,field_47:operacion,field_48:tipo+' '+operacion,field_6:'RFC-FICTICIO',field_8:'CLIENTE QA',field_9:'FICTICIO',field_18:'APODACA',field_62:pago,field_63:100000,field_64:enganche,field_65:100000-enganche,field_69:'TRANSFERENCIA',field_76:credito?100000:null,field_82:credito?((opts.anual?122000:116000)-enganche):null,field_81:opts.anual?2:0,field_78:credito?100000-enganche:0,field_66:24,field_67:4000,field_103:'PENDIENTE',field_102:'PENDIENTE',Precio_Base_Componente:opts.multi?60000:100000,Monto_Componente:opts.multi?60000:100000};
   // Reproducir SharePoint: los IDs no guardan relación con el consecutivo anual.
   const items={'73':{id:'73',fields:main}};
   if(opts.multi)items['74']={id:'74',fields:{...main,Title:folio+'-02',Componente_Numero:2,Es_Principal:false,Tipo_Componente:'NICHO',Tipo_Solicitud:'NICHO',Precio_Base_Componente:40000,Monto_Componente:40000}};
@@ -332,6 +332,41 @@ async function main(){
  assert.match(await summary.textContent(),/122,000/);assert.match(await summary.textContent(),/Anualidad/);
  assert.equal(jsErrors.length,0,jsErrors.join('\n'));
  });
+ await runCase('Reglas UI reales en DOM: crédito Capillas y mínimos individuales/mixtos',async()=>{
+   const ctx=await browser.newContext({viewport:{width:1280,height:900}});
+   await ctx.route('**/*',route=>{
+     const url=route.request().url();
+     if(!url.startsWith(base+'/'))return route.abort();
+     if(url.includes('/api/'))return route.fulfill({status:200,contentType:'application/json',body:'{"ok":true,"items":[],"solicitudes":[]}'});
+     return route.continue();
+   });
+   const page=await ctx.newPage();
+   await page.goto(base+'/solicitud-venta-qa/');
+   await page.locator('.component-card').first().waitFor({state:'attached',timeout:10000});
+   await page.locator('#svReglasPagoUiAviso').waitFor({state:'attached',timeout:10000});
+   const got=await page.evaluate(()=>{
+     const set=(el,v,event='change')=>{el.value=v;el.dispatchEvent(new Event(event,{bubbles:true}));};
+     const card=document.querySelector('.component-card');
+     const forma=document.getElementById('formaPago'), abono=document.getElementById('enganche'), precio=document.getElementById('precioTotal');
+     set(card.querySelector('.component-type'),'SERVICIO');set(card.querySelector('.component-operation'),'USO INMEDIATO');
+     set(card.querySelector('.component-base'),'30000','input');set(precio,'30000','input');set(forma,'CONTADO');
+     set(abono,'29999.99','input');
+     const literal={creditAbsent:!Array.from(forma.options).some(o=>o.value==='CREDITO'),invalid:!abono.checkValidity()};
+     set(abono,'30000','input');literal.valid=abono.checkValidity();
+     document.getElementById('btnAgregarComponente').click();
+     const second=document.querySelectorAll('.component-card')[1];
+     set(second.querySelector('.component-type'),'LOTE');set(second.querySelector('.component-operation'),'USO INMEDIATO');
+     set(second.querySelector('.component-base'),'100000','input');set(precio,'130000','input');
+     set(forma,'CREDITO');set(abono,'69999.99','input');
+     literal.creditPresent=Array.from(forma.options).some(o=>o.value==='CREDITO');literal.mixedInvalid=!abono.checkValidity();
+     literal.notice=document.getElementById('svReglasPagoUiAviso').textContent;
+     set(abono,'70000','input');literal.mixedValid=window.svReglasPagoUI.validar().ok&&abono.checkValidity();
+     return literal;
+   });
+   assert(got.creditAbsent&&got.invalid&&got.valid&&got.creditPresent&&got.mixedInvalid&&got.mixedValid,JSON.stringify(got));
+   assert.match(got.notice,/70,000/);
+   await ctx.close();
+ });
  await runCase('Estabilidad: versión remota y distinción entre selección y documento confirmado',async()=>{
  const ctx=await browser.newContext({viewport:{width:1280,height:900}});
  await ctx.route('**/*',route=>{
@@ -561,6 +596,7 @@ async function main(){
    const credito=pago==='CREDITO',anual=credito&&tipo==='NICHO',multi=tipo==='LOTE';
    await runCase('Firma remota real + API + Graph simulado: '+tipo+' / '+operacion+' / '+pago+(multi?' / múltiple':'')+(anual?' / anualidades':''),async()=>{
      fixture(tipo,operacion,pago,{anual,multi});
+     if(tipo==='SERVICIO'&&operacion==='USO INMEDIATO'&&credito){await no('iniciar-firma-remota.php',{folio},'UI_CAPILLAS_CREDITO_NO_PERMITIDO');checkState('BORRADOR');return;}
      const token=await remoteStart();
      const snap=await ok('firma-remota-publica.php',{accion:'cargar',token});
      assert.equal(snap.snapshot.componentes.length,multi?2:1);assert.equal(snap.snapshot.venta.valorTotalConIntereses,credito?(anual?122000:116000):100000);
@@ -571,6 +607,20 @@ async function main(){
      await approveWorkflow();
    });
  }
+ await runCase('Uso inmediato: servidor rechaza pago insuficiente y acepta mínimo combinado',async()=>{
+   fixture('LOTE','USO INMEDIATO','CREDITO');
+   let s=read();s.items['73'].fields.field_64=39999.99;save(s);
+   await no('iniciar-firma-remota.php',{folio},'UI_PAGO_INICIAL_INSUFICIENTE');checkState('BORRADOR');
+   fixture('SERVICIO','USO INMEDIATO','CREDITO',{multi:true});
+   s=read();s.items['74'].fields.Tipo_Componente='LOTE';s.items['74'].fields.Tipo_Solicitud='LOTE';
+   for(const item of Object.values(s.items))Object.assign(item.fields,{field_64:75999.99,field_65:24000.01,field_78:24000.01,field_82:30000.01});
+   save(s);
+   await no('iniciar-firma-remota.php',{folio},'UI_PAGO_INICIAL_INSUFICIENTE');checkState('BORRADOR');
+   s=read();for(const item of Object.values(s.items))Object.assign(item.fields,{field_64:76000,field_65:24000,field_78:24000,field_82:30000});save(s);
+   const token=await remoteStart();assert(token);
+   const snap=await ok('firma-remota-publica.php',{accion:'cargar',token});
+   assert.equal(snap.snapshot.venta.enganche,76000);
+ });
  // API real: errores de autorización, vínculo, expiración, versión y evidencia.
  await runCase('Rechazar vendedor ajeno y sesión ausente',async()=>{
    fixture('SERVICIO','PREVISION','CREDITO');await no('iniciar-firma-remota.php',{folio},'DRAFT_FORBIDDEN','otro');await no('iniciar-firma-remota.php',{folio},'SESSION_REQUIRED','sin-sesion');checkState('BORRADOR');
@@ -623,6 +673,7 @@ async function main(){
    const crypto=require('node:crypto');
    assert.equal(e.firmaClienteSha256,crypto.createHash('sha256').update(Buffer.from(firma.split(',')[1],'base64')).digest('hex'));
    assert.equal(s.items['73'].fields.field_102,'FIRMADO');
+   if(tipo==='SERVICIO'&&operacion==='USO INMEDIATO'&&pago==='CREDITO'){await no('validar.php',{folio},'UI_CAPILLAS_CREDITO_NO_PERMITIDO');checkState('BORRADOR');return;}
    const result=await ok('validar.php',{folio});checkState('PENDIENTE VOBO');authCheck();
    assert.equal(result.pdfPreliminar?.generado,true,JSON.stringify(result));
    assert(read().files[folio]['SOLICITUD_PRELIMINAR_'+folio+'.pdf']);

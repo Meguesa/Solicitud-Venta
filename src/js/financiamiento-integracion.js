@@ -267,6 +267,8 @@
       return;
     }
 
+    const regla = window.svReglasPagoUI?.validar();
+    if (regla && !regla.ok) { mostrarMensajeLocal(regla.message, 'error'); return; }
     const total = numero('precioTotal');
     if (!(total > 0)) {
       mostrarMensajeLocal('Captura primero el Precio total de la venta.', 'error');
