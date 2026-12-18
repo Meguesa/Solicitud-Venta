@@ -131,3 +131,13 @@ assert [line[5:] for line in submenus.stdout.splitlines() if line.startswith('PL
 assert all((bundle/f).is_file() for f in expected_submenus)
 assert 'submenus' in (root/'.github/workflows/publicar-solicitud-cpanel.yml').read_text()
 print('PASS alcance submenús: exactamente tres vistas PHP, sin FTP.')
+
+# Estatus del cierre: dependencia de lectura primero, vista al final. No escrituras a SharePoint.
+expected_estatus_cierre=["api/solicitud-venta/cierre-operativo.php","solicitud-venta/inicio/expedientes-aprobados.php"]
+estatus_cierre=subprocess.run(['bash',str(root/'tools/deploy_solicitud_ftps.sh')],cwd=bundle,
+    env={**os.environ,'SOLICITUD_DEPLOY_SCOPE':'estatus_cierre','SOLICITUD_DEPLOY_DRY_RUN':'1'},
+    capture_output=True,text=True,check=True)
+assert [line[5:] for line in estatus_cierre.stdout.splitlines() if line.startswith('PLAN ')]==expected_estatus_cierre,estatus_cierre.stdout
+assert all((bundle/f).is_file() for f in expected_estatus_cierre)
+assert 'estatus_cierre' in (root/'.github/workflows/publicar-solicitud-cpanel.yml').read_text()
+print('PASS alcance estatus cierre: dependencia PHP y vista; exactamente dos archivos, sin FTP.')

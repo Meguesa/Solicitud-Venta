@@ -35,6 +35,7 @@ on:
           - contratos_calibrados
           - actualizacion_version
           - submenus
+          - estatus_cierre
           - sesion
           - completo
           - qa_integral

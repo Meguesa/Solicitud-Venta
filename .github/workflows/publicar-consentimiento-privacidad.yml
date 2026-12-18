@@ -169,6 +169,18 @@ jobs:
             done <<< "$cambios"
             alcance=submenus
           fi
+          if [[ "$GITHUB_EVENT_NAME" == push && "$HEAD_MESSAGE" == *'[estatus-cierre]'* ]]; then
+            git cat-file -e "${BEFORE}^{commit}"
+            cambios="$(git diff --name-only "$BEFORE" "$GITHUB_SHA")"
+            test -n "$cambios"
+            while IFS= read -r archivo; do
+              case "$archivo" in
+                api/solicitud-venta/cierre-operativo.php|inicio/expedientes-aprobados.php|tests/qa/cierre_operativo.php|.github/workflows/publicar-solicitud-cpanel.yml|.github/workflows/publicar-consentimiento-privacidad.yml|tools/deploy_solicitud_ftps.sh|tests/qa/alcance_seguimiento.py) ;;
+                *) echo "Cambio ajeno al estatus de cierre: $archivo" >&2; exit 1 ;;
+              esac
+            done <<< "$cambios"
+            alcance=estatus_cierre
+          fi
           gh workflow run publicar-solicitud-cpanel.yml \
             --repo "${GITHUB_REPOSITORY}" \
             --ref main \

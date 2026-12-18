@@ -7,6 +7,7 @@ header('X-Frame-Options: DENY');
 header("Content-Security-Policy: default-src 'none'; style-src 'self' 'unsafe-inline'; img-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'");
 require_once rtrim((string)($_SERVER['DOCUMENT_ROOT']??''),'/').'/api/solicitud-venta/autorizacion.php';
 require_once rtrim((string)($_SERVER['DOCUMENT_ROOT']??''),'/').'/api/solicitud-venta/consulta-aprobadas.php';
+require_once rtrim((string)($_SERVER['DOCUMENT_ROOT']??''),'/').'/api/solicitud-venta/cierre-operativo.php';
 svSolicitudRequireAuthentication();
 if(!svSolicitudEstaAutenticado()){http_response_code(401);exit('Inicia sesión.');}
 $user=svSolicitudUsuario();
@@ -16,6 +17,9 @@ if(($_SERVER['REQUEST_METHOD']??'')!=='GET'){http_response_code(405);exit('Méto
 function svcaEsc(string $v):string{return htmlspecialchars($v,ENT_QUOTES|ENT_SUBSTITUTE,'UTF-8');}
 function svcaParam(string $name):string{$v=$_GET[$name]??'';return is_string($v)?trim($v):'';}
 function svcaLink(array $params=[]):string{return './expedientes-aprobados.php'.($params?'?'.http_build_query($params,'','&',PHP_QUERY_RFC3986):'');}
+function svcaMostrarCierre(array $status):void{?>
+    <div class="consulta-cierre-status"><span class="status-badge consulta-cierre-<?=svcaEsc($status['tone'])?>"><?=svcaEsc($status['label'])?></span><small><?=svcaEsc($status['detail'])?></small></div>
+<?php }
 function svcaEnviar(string $name,string $mime,string $bytes,bool $download=false):void{
     header('Content-Type: '.$mime);
     header("Content-Disposition: ".($download?'attachment':'inline')."; filename*=UTF-8''".rawurlencode($name));
@@ -33,13 +37,27 @@ $page=max(1,min(200,(int)svcaParam('pagina')));
 $error='';$result=[];$summary=[];$files=[];$contracts=['adjuntos'=>[],'avisos'=>[]];$calibrados=['adjuntos'=>[],'avisos'=>[]];$vistaSeleccionada='';$total=0;
 try{
     $cfg=svConfig();$token=svGraphToken($cfg['tenantId'],$cfg['clientId'],$cfg['clientSecret']);
-    $groups=svConsultaAprobadasListarGrupos($token,$cfg);
+    // Reutilizar la consulta de Cierre Operativo: una sola lectura paginada de los folios.
+    // Los PDF y documentos directos conservan su ruta previa y no requieren consultar el estado.
+    $groups=null;$cierreSchema='no-verificado';
+    if(in_array($accion,['consulta','vista'],true)){
+        try{
+            $cierreSchema=svCierreEsquema($token,$cfg);
+            if($cierreSchema==='listo')$groups=svCierreListarGrupos($token,$cfg);
+        }catch(Throwable $e){
+            $cierreSchema='no-verificado';
+            error_log('Solicitud Venta: estado de cierre no verificable en expedientes aprobados.');
+        }
+    }
+    if($groups===null)$groups=svConsultaAprobadasListarGrupos($token,$cfg);
     if($folio===''){
         $all=svConsultaAprobadasBandeja($groups,$buscar);$total=count($all);
         $page=min($page,max(1,(int)ceil($total/40)));$result=array_slice($all,($page-1)*40,40);
+        foreach($result as $i=>$r)$result[$i]['cierre']=svCierreEstatusConsulta($r['folio'],$groups[$r['folio']],$cierreSchema);
     }else{
         $grupo=svConsultaAprobadasLeerGrupo($token,$cfg,$folio,$groups);
         $summary=svConsultaAprobadasResumen($folio,svConsultaAprobadasValidar($folio,$grupo));
+        if(in_array($accion,['consulta','vista'],true))$summary['cierre']=svCierreEstatusConsulta($folio,$grupo,$cierreSchema);
         $drive=svConsultaAprobadasDrive($token,$cfg);
         $files=svConsultaAprobadasArchivos($token,$drive,$folio);
         if($accion==='archivo'){
@@ -1205,7 +1223,7 @@ header('Content-Type: text/html; charset=utf-8');
 @media(max-width:720px){.sv-help-link{width:44px;min-width:44px;padding:0}.sv-help-link>span:last-child{display:none}}
 </style>
 <style>.seller-tool-return{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:0 0 16px}.seller-tool-return .secondary-link{display:inline-flex;min-height:44px;align-items:center;justify-content:center}.seller-tool-return .secondary-link:focus-visible{outline:3px solid #225b8a;outline-offset:2px}</style>
-<style>.consulta-toolbar{display:flex;align-items:end;gap:12px;flex-wrap:wrap;margin:16px 0}.consulta-toolbar label{flex:1;min-width:180px;display:grid;gap:5px;font-size:.85rem;font-weight:700}.consulta-toolbar input{padding:12px;border:1px solid #d8cec3;border-radius:9px;font:inherit;width:100%}.consulta-section{margin-top:18px}.consulta-table-wrap{overflow-x:auto}.consulta-table{width:100%;border-collapse:collapse;text-align:left;font-size:.9rem}.consulta-table th,.consulta-table td{padding:12px;border-bottom:1px solid #eee5dd;vertical-align:middle}.consulta-table th{background:#faf6f1}.consulta-card{border:1px solid #e7ded6;border-radius:12px;padding:14px;margin:10px 0;display:flex;flex-wrap:wrap;justify-content:space-between;gap:12px;align-items:center}.consulta-card h3{margin:0 0 5px}.consulta-card small,.consulta-muted{color:#706259;overflow-wrap:anywhere}.consulta-actions{display:flex;flex-wrap:wrap;gap:8px;align-items:center}.consulta-warning{border-left:3px solid #dca12b;padding:10px 14px;background:#fffaf0;line-height:1.5}.consulta-warning ul{padding-left:20px}.consulta-pagination{display:flex;gap:10px;align-items:center;justify-content:flex-end;margin-top:15px}@media(max-width:650px){.consulta-card{align-items:stretch}.consulta-actions{width:100%}.consulta-actions a{flex:1;text-align:center}.consulta-table{min-width:660px}}.sv-vista{width:100%;border-top:1px solid #e7ded6;padding-top:9px}.sv-vista-boton{cursor:pointer;font-weight:800;color:#215574;padding:8px 2px;width:max-content;max-width:100%}.sv-vista[open] .sv-vista-boton{margin-bottom:8px}.sv-vista-contenido{padding:12px;background:#eee7dd;border-radius:10px}.sv-vista-barra{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px;position:sticky;top:0;z-index:2;background:#f8f3ec;padding:10px;border:1px solid #e4d8c9;border-radius:8px}.sv-hoja-etiqueta{text-align:center;color:#706259;font-size:.83rem;font-weight:700;margin:15px 0 6px}.sv-hoja{position:relative;aspect-ratio:612/1008;max-width:920px;width:100%;margin:0 auto 18px;background:white;box-shadow:0 2px 10px #0003;overflow:hidden}.sv-hoja-fondo,.sv-hoja-datos{position:absolute;inset:0;width:100%;height:100%;display:block}.sv-hoja-fondo{object-fit:fill}.sv-hoja-datos{pointer-events:none}.sv-print-aviso{display:none}@media print{body>*:not(.sv-print-aviso){display:none!important}.sv-hoja-fondo{display:none!important}.sv-print-aviso{display:block!important;color:#000;background:#fff;font:12pt Arial,sans-serif}}</style></head>
+<style>.consulta-cierre-status{display:grid;justify-items:start;gap:5px;min-width:140px;max-width:240px}.consulta-cierre-status .status-badge{white-space:normal;line-height:1.25}.consulta-cierre-status small{font-size:.76rem;color:#615b55;line-height:1.35;max-width:220px}.consulta-cierre-pending.status-badge{background:#eaf4fb;color:#17577e}.consulta-cierre-partial.status-badge{background:#fff1d5;color:#775012}.consulta-cierre-ready.status-badge{background:#e1f1f7;color:#205971}.consulta-cierre-closed.status-badge{background:#e5f4e9;color:#176d3e}.consulta-cierre-unknown.status-badge{background:#fbe9e3;color:#913e24}.panel-heading>.consulta-cierre-status{justify-items:end;text-align:right}@media(max-width:560px){.panel-heading{align-items:flex-start;gap:10px;flex-wrap:wrap}.panel-heading>.consulta-cierre-status{justify-items:start;text-align:left}}.consulta-toolbar{display:flex;align-items:end;gap:12px;flex-wrap:wrap;margin:16px 0}.consulta-toolbar label{flex:1;min-width:180px;display:grid;gap:5px;font-size:.85rem;font-weight:700}.consulta-toolbar input{padding:12px;border:1px solid #d8cec3;border-radius:9px;font:inherit;width:100%}.consulta-section{margin-top:18px}.consulta-table-wrap{overflow-x:auto}.consulta-table{width:100%;border-collapse:collapse;text-align:left;font-size:.9rem}.consulta-table th,.consulta-table td{padding:12px;border-bottom:1px solid #eee5dd;vertical-align:middle}.consulta-table th{background:#faf6f1}.consulta-card{border:1px solid #e7ded6;border-radius:12px;padding:14px;margin:10px 0;display:flex;flex-wrap:wrap;justify-content:space-between;gap:12px;align-items:center}.consulta-card h3{margin:0 0 5px}.consulta-card small,.consulta-muted{color:#706259;overflow-wrap:anywhere}.consulta-actions{display:flex;flex-wrap:wrap;gap:8px;align-items:center}.consulta-warning{border-left:3px solid #dca12b;padding:10px 14px;background:#fffaf0;line-height:1.5}.consulta-warning ul{padding-left:20px}.consulta-pagination{display:flex;gap:10px;align-items:center;justify-content:flex-end;margin-top:15px}@media(max-width:650px){.consulta-card{align-items:stretch}.consulta-actions{width:100%}.consulta-actions a{flex:1;text-align:center}.consulta-table{min-width:660px}}.sv-vista{width:100%;border-top:1px solid #e7ded6;padding-top:9px}.sv-vista-boton{cursor:pointer;font-weight:800;color:#215574;padding:8px 2px;width:max-content;max-width:100%}.sv-vista[open] .sv-vista-boton{margin-bottom:8px}.sv-vista-contenido{padding:12px;background:#eee7dd;border-radius:10px}.sv-vista-barra{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px;position:sticky;top:0;z-index:2;background:#f8f3ec;padding:10px;border:1px solid #e4d8c9;border-radius:8px}.sv-hoja-etiqueta{text-align:center;color:#706259;font-size:.83rem;font-weight:700;margin:15px 0 6px}.sv-hoja{position:relative;aspect-ratio:612/1008;max-width:920px;width:100%;margin:0 auto 18px;background:white;box-shadow:0 2px 10px #0003;overflow:hidden}.sv-hoja-fondo,.sv-hoja-datos{position:absolute;inset:0;width:100%;height:100%;display:block}.sv-hoja-fondo{object-fit:fill}.sv-hoja-datos{pointer-events:none}.sv-print-aviso{display:none}@media print{body>*:not(.sv-print-aviso){display:none!important}.sv-hoja-fondo{display:none!important}.sv-print-aviso{display:block!important;color:#000;background:#fff;font:12pt Arial,sans-serif}}</style></head>
 <body><header class="seller-header">
     <div class="seller-shell seller-header-inner">
       <div class="seller-header-left">
@@ -1238,7 +1256,7 @@ header('Content-Type: text/html; charset=utf-8');
   </header>
 <main class="seller-shell seller-main">
 <nav class="seller-tool-return" aria-label="Navegación de la herramienta"><a class="secondary-link" href="./">← Regresar a Mis solicitudes</a><a class="secondary-link" href="./cierre-operativo.php<?=$folio!==''?'?folio='.rawurlencode($folio):''?>">Cierre de contratos</a></nav>
-<section class="intro-card"><div><span class="seller-pill">CONSULTA AUTORIZADA</span><h2><?= $folio===''?'Solicitudes aprobadas':svcaEsc($folio) ?></h2><p>Consulta los expedientes con aprobación final. No permite editar, autorizar, reenviar correos ni cambiar estatus.</p></div>
+<section class="intro-card"><div><span class="seller-pill">CONSULTA AUTORIZADA</span><h2><?= $folio===''?'Solicitudes aprobadas':svcaEsc($folio) ?></h2><p>Consulta los expedientes aprobados y su avance de cierre. El estatus se actualiza con las validaciones de Cierre de contratos; esta consulta no modifica solicitudes.</p></div>
 <?php if($folio!==''):?><a class="secondary-link" href="<?=svcaEsc(svcaLink())?>">← Regresar a aprobadas</a><?php endif;?></section>
 <?php if($error!==''):?><div class="message" role="alert"><?=svcaEsc($error)?></div>
 <?php elseif($folio===''):?>
@@ -1246,12 +1264,12 @@ header('Content-Type: text/html; charset=utf-8');
 <p class="consulta-muted"><?= $total ?> solicitud(es) aprobada(s) · página <?= $page ?></p>
 <?php if(!$result):?><p class="empty-state">No hay solicitudes aprobadas que coincidan.</p><?php else:?>
 <div class="consulta-table-wrap"><table class="consulta-table"><thead><tr><th>Folio / fecha</th><th>Cliente</th><th>Asesor</th><th>Tipo de contrato</th><th>Estatus</th><th>Expediente</th></tr></thead><tbody>
-<?php foreach($result as $r):?><tr><td><strong><?=svcaEsc($r['folio'])?></strong><br><small><?=svcaEsc(substr($r['fecha'],0,10))?></small></td><td><?=svcaEsc($r['cliente'])?></td><td><?=svcaEsc($r['vendedor'])?></td><td><?=svcaEsc($r['tipos'])?></td><td><span class="status-badge approved">APROBADA</span></td><td><a class="request-pdf-button" href="<?=svcaEsc(svcaLink(['folio'=>$r['folio']]))?>">Consultar</a></td></tr><?php endforeach;?>
+<?php foreach($result as $r):?><tr><td><strong><?=svcaEsc($r['folio'])?></strong><br><small><?=svcaEsc(substr($r['fecha'],0,10))?></small></td><td><?=svcaEsc($r['cliente'])?></td><td><?=svcaEsc($r['vendedor'])?></td><td><?=svcaEsc($r['tipos'])?></td><td><?php svcaMostrarCierre($r['cierre']);?></td><td><a class="request-pdf-button" href="<?=svcaEsc(svcaLink(['folio'=>$r['folio']]))?>">Consultar</a></td></tr><?php endforeach;?>
 </tbody></table></div>
 <div class="consulta-pagination"><?php if($page>1):?><a class="secondary-link" href="<?=svcaEsc(svcaLink(['buscar'=>$buscar,'pagina'=>$page-1]))?>">Anterior</a><?php endif;?><span><?= $page ?> / <?= max(1,(int)ceil($total/40)) ?></span><?php if($page*40<$total):?><a class="secondary-link" href="<?=svcaEsc(svcaLink(['buscar'=>$buscar,'pagina'=>$page+1]))?>">Siguiente</a><?php endif;?></div>
 <?php endif;?></section>
 <?php else:?>
-<section class="panel consulta-section"><div class="panel-heading"><div><h2><?=svcaEsc($summary['cliente'])?></h2><p><?=svcaEsc($summary['vendedor'])?> · <?=svcaEsc(substr($summary['fecha'],0,10))?></p></div><span class="status-badge approved">APROBADA</span></div>
+<section class="panel consulta-section"><div class="panel-heading"><div><h2><?=svcaEsc($summary['cliente'])?></h2><p><?=svcaEsc($summary['vendedor'])?> · <?=svcaEsc(substr($summary['fecha'],0,10))?></p></div><?php svcaMostrarCierre($summary['cierre']);?></div>
 <h2>Sobreimpresión de contratos</h2>
 <p class="consulta-muted">PDF editables regenerados a partir de la solicitud aprobada y su corrida financiera guardada, sin firmas ni fondo. Las ediciones manuales realizadas fuera del portal no se recuperan. Revisar el tipo de contrato y campos pendientes antes de imprimir.</p>
 <?php if(!$contracts['adjuntos']):?><p class="consulta-warning">No hay un formato de sobreimpresión confirmado para este expediente. Contacta a Sistemas; no utilizar otro contrato como sustituto.</p><?php endif;?>

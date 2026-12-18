@@ -19,6 +19,7 @@ case "$DEPLOY_SCOPE" in
   contratos_calibrados) DEPLOY_SCOPE=contratos_calibrados ;;
   actualizacion_version) DEPLOY_SCOPE=actualizacion_version ;;
   submenus) DEPLOY_SCOPE=submenus ;;
+  estatus_cierre) DEPLOY_SCOPE=estatus_cierre ;;
   sesion|session) DEPLOY_SCOPE=session ;;
   completo|full) DEPLOY_SCOPE=full ;;
   *) echo "Alcance invalido: $DEPLOY_SCOPE" >&2; exit 2 ;;
@@ -66,6 +67,10 @@ add_backend() {
   add_tree api/solicitud-venta
 }
 case "$DEPLOY_SCOPE" in
+  estatus_cierre)
+    add_file api/solicitud-venta/cierre-operativo.php
+    add_file solicitud-venta/inicio/expedientes-aprobados.php
+    ;;
   submenus)
     add_file solicitud-venta/inicio/expedientes-aprobados.php
     add_file solicitud-venta/inicio/cierre-operativo.php
@@ -275,14 +280,17 @@ publish_file() {
   echo "PUBLICACION INCOMPLETA: $file; verificados=$VERIFIED/$COUNT" >&2
   return 1
 }
-if [[ "$DEPLOY_SCOPE" == submenus ]]; then
-  # El cambio reutiliza el CSS vigente. No actualizar archivos remotos desconocidos.
-  [[ "$COUNT" == 3 ]]
+if [[ "$DEPLOY_SCOPE" == submenus || "$DEPLOY_SCOPE" == estatus_cierre ]]; then
+  # Los dos alcances reutilizan el CSS vigente. No actualizar archivos desconocidos.
+  if [[ "$DEPLOY_SCOPE" == submenus ]]; then [[ "$COUNT" == 3 ]]; else [[ "$COUNT" == 2 ]]; fi
   verify_existing solicitud-venta/inicio/inicio.css || { echo "PREVUELO BLOQUEADO: CSS de inicio distinto" >&2; exit 1; }
   mkdir -p "$TMP_DIR/submenus-backup"
   for file in "${FILES[@]}"; do
     case "$file" in
-      solicitud-venta/inicio/expedientes-aprobados.php) previous=467fac8ec4c331b8ef63596813258cdb8e1cd8bb ;;
+      api/solicitud-venta/cierre-operativo.php) previous=3c673260eb207fff410d9f8f8f6207e46615c8cf ;;
+      solicitud-venta/inicio/expedientes-aprobados.php)
+        if [[ "$DEPLOY_SCOPE" == estatus_cierre ]]; then previous=e13d1264c888b2de193cb26fdd226cbaac97f422; else previous=467fac8ec4c331b8ef63596813258cdb8e1cd8bb; fi
+        ;;
       solicitud-venta/inicio/cierre-operativo.php) previous=5c8350febedae8a61478343747609c3e381c6463 ;;
       solicitud-venta/ayuda/index.php) previous=ffb5faf3331f9d7ec141d414d02d13930b79b3cb ;;
       *) exit 1 ;;
@@ -326,7 +334,7 @@ if [[ "$DEPLOY_SCOPE" == submenus ]]; then
     [[ "$restored" == 1 ]] && echo "REVERSIÓN VERIFICADA" >&2
     exit 1
   fi
-  echo "PUBLICACION_VERIFICADA total=3 verificados=3 submenus"
+  echo "PUBLICACION_VERIFICADA total=$COUNT verificados=$COUNT $DEPLOY_SCOPE"
   exit 0
 fi
 if [[ "$DEPLOY_SCOPE" == fondo_apodaca ]]; then

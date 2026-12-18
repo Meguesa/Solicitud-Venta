@@ -109,6 +109,31 @@ function svCierreEstado(string $folio,array $group): array {
     if(isset($data['pasos']['entregado'])&&(!isset($data['pasos']['impreso'])||!isset($data['pasos']['procap'])))throw new DomainException('ESTADO');
     return $data;
 }
+/** Estado de solo lectura para la bandeja aprobada; nunca escribe ni modifica Vo.Bo.
+ * No presentar datos ilegibles, antiguos o de un esquema no verificado como pendientes reales. */
+function svCierreEstatusConsulta(string $folio,array $group,string $schema): array {
+    if($schema!=='listo'){
+        $detail=match($schema){
+            'faltante'=>'Seguimiento de cierre sin configurar.',
+            'incompatible'=>'El almacenamiento del cierre requiere revisión.',
+            default=>'No fue posible verificar el seguimiento de cierre.',
+        };
+        return ['label'=>'CIERRE NO VERIFICADO','detail'=>$detail,'tone'=>'unknown'];
+    }
+    try{$pasos=svCierreEstado($folio,$group)['pasos'];}
+    catch(Throwable $e){return ['label'=>'REVISAR CIERRE','detail'=>'Validaciones no verificables para la aprobación vigente.','tone'=>'unknown'];}
+    $impreso=isset($pasos['impreso']);$procap=isset($pasos['procap']);$entregado=isset($pasos['entregado']);
+    if($impreso&&$procap&&$entregado)
+        return ['label'=>'CERRADA','detail'=>'Impresión, ProcaP y entrega confirmados.','tone'=>'closed'];
+    if($impreso&&$procap)
+        return ['label'=>'LISTA PARA ENTREGA','detail'=>'Contrato impreso y capturado en ProcaP.','tone'=>'ready'];
+    if($impreso)
+        return ['label'=>'IMPRESA','detail'=>'Pendiente captura en ProcaP y entrega.','tone'=>'partial'];
+    if($procap)
+        return ['label'=>'CAPTURADA EN PROCAP','detail'=>'Pendiente impresión y entrega.','tone'=>'partial'];
+    return ['label'=>'APROBADA','detail'=>'Pendiente impresión, ProcaP y entrega.','tone'=>'pending'];
+}
+
 function svCierreDisponible(string $paso,array $permisos,array $estado): bool {
     if(empty($permisos['ver'])||empty($permisos[$paso])||!isset(SV_CIERRE_PASOS[$paso])||isset($estado['pasos'][$paso]))return false;
     return $paso!=='entregado'||(isset($estado['pasos']['impreso'])&&isset($estado['pasos']['procap']));
