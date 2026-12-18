@@ -105,3 +105,18 @@ assert [line[5:] for line in contratos.stdout.splitlines() if line.startswith('P
 assert all((bundle/f).is_file() for f in expected_contratos)
 assert 'contratos_calibrados' in (root/'.github/workflows/publicar-solicitud-cpanel.yml').read_text()
 print('PASS alcance contratos calibrados: tres archivos exactos, sin FTP.')
+
+
+# Aviso de versión y caché: solo helper y tres pantallas de entrada.
+expected_version = [
+    'api/solicitud-venta/version-herramienta.php',
+    'solicitud-venta/inicio/index.php',
+    'solicitud-venta/vobo/index.php',
+    'solicitud-venta/index.php',
+]
+version = subprocess.run(['bash', str(root/'tools/deploy_solicitud_ftps.sh')], cwd=bundle,
+    env={**os.environ, 'SOLICITUD_DEPLOY_SCOPE':'actualizacion_version', 'SOLICITUD_DEPLOY_DRY_RUN':'1'},
+    capture_output=True, text=True, check=True)
+assert [line[5:] for line in version.stdout.splitlines() if line.startswith('PLAN ')] == expected_version, version.stdout
+assert 'actualizacion_version' in (root/'.github/workflows/publicar-solicitud-cpanel.yml').read_text()
+print('PASS alcance actualización de versión: cuatro archivos, dependencia primero, sin FTP.')

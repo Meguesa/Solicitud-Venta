@@ -145,8 +145,21 @@ jobs:
             done <<< "$cambios"
             alcance=contratos_calibrados
           fi
+          if [[ "$GITHUB_EVENT_NAME" == push && "$HEAD_MESSAGE" == *'[actualizacion-version]'* ]]; then
+            git cat-file -e "${BEFORE}^{commit}"
+            cambios="$(git diff --name-only "$BEFORE" "$GITHUB_SHA")"
+            [[ -n "$cambios" ]]
+            while IFS= read -r archivo; do
+              case "$archivo" in
+                index.php|inicio/index.php|vobo/index.php|api/solicitud-venta/version-herramienta.php|tests/qa/version_herramienta.php|tests/qa/alcance_seguimiento.py|tests/qa/simulacion_integral.cjs|tools/deploy_solicitud_ftps.sh|.github/workflows/publicar-solicitud-cpanel.yml|.github/workflows/publicar-consentimiento-privacidad.yml) ;;
+                *) echo "Cambio ajeno a la actualización de versión: $archivo" >&2; exit 1 ;;
+              esac
+            done <<< "$cambios"
+            alcance=actualizacion_version
+          fi
           gh workflow run publicar-solicitud-cpanel.yml \
             --repo "${GITHUB_REPOSITORY}" \
             --ref main \
             -f alcance="$alcance"
           echo "Despliegue de Solicitud solicitado: $alcance."
+

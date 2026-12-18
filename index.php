@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 require_once rtrim((string) ($_SERVER['DOCUMENT_ROOT'] ?? ''), '/') . '/api/solicitud-venta/autorizacion.php';
+require_once rtrim((string) ($_SERVER['DOCUMENT_ROOT'] ?? ''), '/') . '/api/solicitud-venta/version-herramienta.php';
 svSolicitudRequireAuthentication();
 
 $user = svSolicitudUsuario();
@@ -39,7 +40,7 @@ $source = preg_replace_callback(
     $source
 ) ?? $source;
 ksort($assetHashes);
-$releaseVersion = substr(hash('sha256', hash_file('sha256', __FILE__) . $source . json_encode($assetHashes)), 0, 24);
+$releaseVersion = svVersionHerramienta(__DIR__);
 if (($_GET['sv_version'] ?? '') === '1') {
     header('Content-Type: application/json; charset=utf-8');
     header('Cache-Control: private, no-store, max-age=0');
@@ -354,7 +355,7 @@ if (strpos($source, '</head>') !== false) {
 }
 
 if (strpos($source, '<body>') !== false) {
-    $source = str_replace('<body>', '<body>' . "\n" . $toolbar, $source);
+    $source = str_replace('<body>', '<body>' . "\n" . $toolbar . "\n" . svVersionAviso($releaseVersion), $source);
 }
 
 header('Content-Type: text/html; charset=utf-8');

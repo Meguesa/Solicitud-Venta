@@ -341,6 +341,21 @@ async function main(){
  assert.equal(response.status,200);
  assert.match(response.cache,/no-store/);
  assert.equal(response.json.version,version);
+ const avisoVigente=page.locator('#svAvisoVersionVigente');
+ assert.equal(await avisoVigente.getAttribute('data-version'),version);
+ assert.equal(await avisoVigente.isVisible(),true,'Aviso a usuarios que abren por primera vez');
+ const antesDeEntendido=page.url();
+ await page.getByRole('button',{name:'Entendido',exact:true}).click();
+ assert.equal(await avisoVigente.isVisible(),false);
+ assert.equal(page.url(),antesDeEntendido,'Entendido no recarga la captura');
+ const inicio=await ctx.newPage();
+ const inicioResponse=await inicio.goto(base+'/solicitud-venta-qa/inicio/');
+ assert.match(inicioResponse.headers()['cache-control'],/no-store/);
+ assert.equal(await inicio.locator('#svAvisoVersionVigente').getAttribute('data-version'),version);
+ assert.equal(await inicio.locator('#svAvisoVersionVigente').isVisible(),false,'Una confirmación por versión y entorno');
+ assert.match(await inicio.locator('script[src*="inicio.js"]').getAttribute('src'),/\?v=[a-f0-9]{20}$/);
+ await inicio.close();
+
  const assets=await page.locator('script[src],link[rel="stylesheet"][href]').evaluateAll(nodes=>nodes.map(n=>n.getAttribute('src')||n.getAttribute('href')).filter(s=>/^(?:[a-zA-Z0-9_-]+)\.(js|css)\?/.test(s)));
  assert(assets.length>10,'Faltan recursos versionados');
  assert(assets.every(s=>/\?v=[0-9a-f]{20}$/.test(s)),'Recursos propios sin hash de contenido');
@@ -692,3 +707,4 @@ async function main(){
  if(failures.length)process.exitCode=1;
 }
 main().catch(e=>{console.error(e.stack||e);console.error('PHP local logs:',phpLogs);process.exitCode=1}).finally(async()=>{if(browser)await browser.close();if(server)server.kill();fs.rmSync(root,{recursive:true,force:true})});
+

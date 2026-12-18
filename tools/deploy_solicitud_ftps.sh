@@ -17,6 +17,7 @@ case "$DEPLOY_SCOPE" in
   af_apodaca) DEPLOY_SCOPE=af_apodaca ;;
   fondo_apodaca) DEPLOY_SCOPE=fondo_apodaca ;;
   contratos_calibrados) DEPLOY_SCOPE=contratos_calibrados ;;
+  actualizacion_version) DEPLOY_SCOPE=actualizacion_version ;;
   sesion|session) DEPLOY_SCOPE=session ;;
   completo|full) DEPLOY_SCOPE=full ;;
   *) echo "Alcance invalido: $DEPLOY_SCOPE" >&2; exit 2 ;;
@@ -64,6 +65,12 @@ add_backend() {
   add_tree api/solicitud-venta
 }
 case "$DEPLOY_SCOPE" in
+  actualizacion_version)
+    add_file api/solicitud-venta/version-herramienta.php
+    add_file solicitud-venta/inicio/index.php
+    add_file solicitud-venta/vobo/index.php
+    add_file solicitud-venta/index.php
+    ;;
   contratos_calibrados)
     add_file api/solicitud-venta/contratos-plantillas-v3.txt
     add_file api/solicitud-venta/contratos-procap.php
@@ -383,3 +390,4 @@ if [[ "$DEPLOY_SCOPE" == fondo_apodaca ]]; then
   done
 fi
 echo "PUBLICACION_VERIFICADA total=$COUNT verificados=$VERIFIED actualizados=$UPLOADED coincidentes=$MATCHED"
+

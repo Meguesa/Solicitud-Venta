@@ -32,6 +32,7 @@ on:
           - af_apodaca
           - fondo_apodaca
           - contratos_calibrados
+          - actualizacion_version
           - sesion
           - completo
           - qa_integral
@@ -167,6 +168,7 @@ jobs:
         run: |
           php tests/qa/correcciones_seguimiento.php
           php tests/qa/borrador_cancelacion.php
+          php tests/qa/version_herramienta.php
           php tests/qa/fondo_apodaca.php
           php tests/qa/sobreimpresion_contratos.php qa-contratos
 
@@ -465,3 +467,4 @@ jobs:
           cd _deploy
           bash ../tools/deploy_solicitud_ftps.sh
 # publicar fix consistencia componentes y VoBo 20261109
+

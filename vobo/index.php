@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 require_once rtrim((string) ($_SERVER['DOCUMENT_ROOT'] ?? ''), '/') . '/api/solicitud-venta/autorizacion.php';
+require_once rtrim((string) ($_SERVER['DOCUMENT_ROOT'] ?? ''), '/') . '/api/solicitud-venta/version-herramienta.php';
 
 $etapa = strtolower(trim((string) ($_GET['etapa'] ?? '')));
 if ($etapa === '') {
@@ -56,8 +57,8 @@ $approveLabel = $isCobranza ? 'Aprobar Cobranza' : 'Aprobar Vo.Bo. Comercial';
   <meta name="theme-color" content="#ffffff">
   <title><?= htmlspecialchars($pageTitle, ENT_QUOTES, 'UTF-8') ?> | Jardines de Juan Pablo</title>
   <link rel="stylesheet" href="/assets/css/account-menu.css">
-  <link rel="stylesheet" href="./vobo.css?v=20261214-historial-1">
-  <link rel="stylesheet" href="./vobo-expediente.css?v=20260903-expediente-1">
+  <link rel="stylesheet" href="./vobo.css?v=<?= svVersionRecurso(__DIR__ . '/vobo.css') ?>">
+  <link rel="stylesheet" href="./vobo-expediente.css?v=<?= svVersionRecurso(__DIR__ . '/vobo-expediente.css') ?>">
 <style id="svHelpLinkStyle">
 .sv-help-link{box-sizing:border-box;display:inline-flex;align-items:center;justify-content:center;gap:6px;flex:none;min-height:44px;padding:0 11px;color:#19496f;background:#fff;border:1px solid #c9dbea;border-radius:10px;font:700 13px/1.2 "Segoe UI",Arial,sans-serif;text-decoration:none;white-space:nowrap}
 .sv-help-link>span:first-child{display:grid;place-items:center;border:1.5px solid currentColor;border-radius:50%;width:18px;height:18px;font-size:13px}
@@ -96,6 +97,7 @@ $approveLabel = $isCobranza ? 'Aprobar Cobranza' : 'Aprobar Vo.Bo. Comercial';
       </div>
     </div>
   </header>
+  <?= svVersionAviso(svVersionHerramienta(dirname(__DIR__))) ?>
 
   <main class="vobo-shell vobo-main">
     <section class="intro-card">
@@ -185,7 +187,7 @@ $approveLabel = $isCobranza ? 'Aprobar Cobranza' : 'Aprobar Vo.Bo. Comercial';
       };
     })();
   </script>
-  <script src="./vobo.js?v=20261214-historial-1"></script>
-  <script src="./vobo-expediente.js?v=20260903-expediente-1"></script>
+  <script src="./vobo.js?v=<?= svVersionRecurso(__DIR__ . '/vobo.js') ?>"></script>
+  <script src="./vobo-expediente.js?v=<?= svVersionRecurso(__DIR__ . '/vobo-expediente.js') ?>"></script>
 </body>
 </html>
