@@ -9,7 +9,8 @@ require_once rtrim((string)($_SERVER['DOCUMENT_ROOT']??''),'/').'/api/solicitud-
 require_once rtrim((string)($_SERVER['DOCUMENT_ROOT']??''),'/').'/api/solicitud-venta/consulta-aprobadas.php';
 svSolicitudRequireAuthentication();
 if(!svSolicitudEstaAutenticado()){http_response_code(401);exit('Inicia sesión.');}
-$permisos=svConsultaAprobadasPermisos(svSolicitudUsuario());
+$user=svSolicitudUsuario();
+$permisos=svConsultaAprobadasPermisos($user);
 if(!$permisos['consulta']){http_response_code(403);exit('Tu cuenta no tiene autorización para consultar expedientes aprobados de otros vendedores.');}
 if(($_SERVER['REQUEST_METHOD']??'')!=='GET'){http_response_code(405);exit('Método no permitido.');}
 function svcaEsc(string $v):string{return htmlspecialchars($v,ENT_QUOTES|ENT_SUBSTITUTE,'UTF-8');}
@@ -1195,12 +1196,50 @@ header('Content-Type: text/html; charset=utf-8');
 ?>
 <!doctype html>
 <html lang="es-MX"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Expedientes aprobados | Jardines de Juan Pablo</title>
-<link rel="stylesheet" href="./inicio.css?v=20261210-borradores-1">
+<link rel="stylesheet" href="./inicio.css?v=<?=svcaEsc(substr((string)hash_file('sha256',__DIR__.'/inicio.css'),0,20))?>">
+<link rel="stylesheet" href="/assets/css/account-menu.css">
+<style id="svHelpLinkStyle">
+.sv-help-link{box-sizing:border-box;display:inline-flex;align-items:center;justify-content:center;gap:6px;flex:none;min-height:44px;padding:0 11px;color:#19496f;background:#fff;border:1px solid #c9dbea;border-radius:10px;font:700 13px/1.2 "Segoe UI",Arial,sans-serif;text-decoration:none;white-space:nowrap}
+.sv-help-link>span:first-child{display:grid;place-items:center;border:1.5px solid currentColor;border-radius:50%;width:18px;height:18px;font-size:13px}
+.sv-help-link:hover{background:#eef5fb}.sv-help-link:focus-visible{outline:3px solid #225b8a;outline-offset:2px}
+@media(max-width:720px){.sv-help-link{width:44px;min-width:44px;padding:0}.sv-help-link>span:last-child{display:none}}
+</style>
+<style>.seller-tool-return{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:0 0 16px}.seller-tool-return .secondary-link{display:inline-flex;min-height:44px;align-items:center;justify-content:center}.seller-tool-return .secondary-link:focus-visible{outline:3px solid #225b8a;outline-offset:2px}</style>
 <style>.consulta-toolbar{display:flex;align-items:end;gap:12px;flex-wrap:wrap;margin:16px 0}.consulta-toolbar label{flex:1;min-width:180px;display:grid;gap:5px;font-size:.85rem;font-weight:700}.consulta-toolbar input{padding:12px;border:1px solid #d8cec3;border-radius:9px;font:inherit;width:100%}.consulta-section{margin-top:18px}.consulta-table-wrap{overflow-x:auto}.consulta-table{width:100%;border-collapse:collapse;text-align:left;font-size:.9rem}.consulta-table th,.consulta-table td{padding:12px;border-bottom:1px solid #eee5dd;vertical-align:middle}.consulta-table th{background:#faf6f1}.consulta-card{border:1px solid #e7ded6;border-radius:12px;padding:14px;margin:10px 0;display:flex;flex-wrap:wrap;justify-content:space-between;gap:12px;align-items:center}.consulta-card h3{margin:0 0 5px}.consulta-card small,.consulta-muted{color:#706259;overflow-wrap:anywhere}.consulta-actions{display:flex;flex-wrap:wrap;gap:8px;align-items:center}.consulta-warning{border-left:3px solid #dca12b;padding:10px 14px;background:#fffaf0;line-height:1.5}.consulta-warning ul{padding-left:20px}.consulta-pagination{display:flex;gap:10px;align-items:center;justify-content:flex-end;margin-top:15px}@media(max-width:650px){.consulta-card{align-items:stretch}.consulta-actions{width:100%}.consulta-actions a{flex:1;text-align:center}.consulta-table{min-width:660px}}.sv-vista{width:100%;border-top:1px solid #e7ded6;padding-top:9px}.sv-vista-boton{cursor:pointer;font-weight:800;color:#215574;padding:8px 2px;width:max-content;max-width:100%}.sv-vista[open] .sv-vista-boton{margin-bottom:8px}.sv-vista-contenido{padding:12px;background:#eee7dd;border-radius:10px}.sv-vista-barra{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px;position:sticky;top:0;z-index:2;background:#f8f3ec;padding:10px;border:1px solid #e4d8c9;border-radius:8px}.sv-hoja-etiqueta{text-align:center;color:#706259;font-size:.83rem;font-weight:700;margin:15px 0 6px}.sv-hoja{position:relative;aspect-ratio:612/1008;max-width:920px;width:100%;margin:0 auto 18px;background:white;box-shadow:0 2px 10px #0003;overflow:hidden}.sv-hoja-fondo,.sv-hoja-datos{position:absolute;inset:0;width:100%;height:100%;display:block}.sv-hoja-fondo{object-fit:fill}.sv-hoja-datos{pointer-events:none}.sv-print-aviso{display:none}@media print{body>*:not(.sv-print-aviso){display:none!important}.sv-hoja-fondo{display:none!important}.sv-print-aviso{display:block!important;color:#000;background:#fff;font:12pt Arial,sans-serif}}</style></head>
-<body><header class="seller-header"><div class="seller-shell seller-header-inner"><div class="seller-header-left"><img class="seller-header-logo" src="/mapa/assets/logo.jpg" alt="Jardines de Juan Pablo"><div class="seller-header-title"><h1>Expedientes aprobados</h1><p>Portal Interno JdJP · Consulta e impresión</p></div></div><div class="seller-header-context">Solo lectura · Vo.Bo. Comercial y Cobranza</div><div class="seller-header-actions"><a class="secondary-link" href="./cierre-operativo.php<?=$folio!==''?'?folio='.rawurlencode($folio):''?>">Cierre de contratos</a><a class="secondary-link" href="./">Mis solicitudes</a></div></div></header>
+<body><header class="seller-header">
+    <div class="seller-shell seller-header-inner">
+      <div class="seller-header-left">
+        <img class="seller-header-logo" src="/mapa/assets/logo.jpg" alt="Jardines de Juan Pablo">
+        <div class="seller-header-title">
+          <h1>Expedientes aprobados</h1>
+          <p>Portal Interno JdJP · Jardines de Juan Pablo</p>
+        </div>
+      </div>
+
+      <div class="seller-header-context">Solo lectura · Vo.Bo. Comercial y Cobranza</div>
+
+      <div class="seller-header-actions">
+        <a class="secondary-link jdjp-portal-link" href="/" aria-label="Regresar al portal" title="Regresar al portal"><svg class="jdjp-portal-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M3 10.5 12 3l9 7.5M5.5 9.5V21h13V9.5M9.5 21v-7h5v7"></path></svg><span class="jdjp-portal-label" aria-hidden="true">Portal</span></a>
+        <a class="sv-help-link" href="/solicitud-venta/ayuda/" target="_blank" rel="noopener" aria-label="Ayuda: videoinstructivos (nueva pestaña)" title="Ayuda: videoinstructivos"><span aria-hidden="true">?</span><span>Ayuda</span></a>
+        <details class="account-menu">
+          <summary class="account-trigger" aria-label="Abrir menu de usuario" title="<?= svcaEsc((string) ($user['name'] ?? 'Usuario')) ?>">
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <circle cx="12" cy="8" r="4" fill="currentColor" />
+              <path d="M4 20c0-4.1 3.6-6 8-6s8 1.9 8 6v1H4z" fill="currentColor" />
+            </svg>
+          </summary>
+          <div class="account-menu-panel">
+            <div class="account-menu-info"><strong><?= svcaEsc((string) ($user['name'] ?? 'Usuario')) ?></strong><span><?= svcaEsc((string) ($user['email'] ?? '')) ?></span></div>
+            <a class="account-menu-logout" href="/logout.php">Cerrar sesión</a>
+          </div>
+        </details>
+      </div>
+    </div>
+  </header>
 <main class="seller-shell seller-main">
+<nav class="seller-tool-return" aria-label="Navegación de la herramienta"><a class="secondary-link" href="./">← Regresar a Mis solicitudes</a><a class="secondary-link" href="./cierre-operativo.php<?=$folio!==''?'?folio='.rawurlencode($folio):''?>">Cierre de contratos</a></nav>
 <section class="intro-card"><div><span class="seller-pill">CONSULTA AUTORIZADA</span><h2><?= $folio===''?'Solicitudes aprobadas':svcaEsc($folio) ?></h2><p>Consulta los expedientes con aprobación final. No permite editar, autorizar, reenviar correos ni cambiar estatus.</p></div>
-<?php if($folio!==''):?><a class="secondary-link" href="<?=svcaEsc(svcaLink())?>">Volver a aprobadas</a><?php endif;?></section>
+<?php if($folio!==''):?><a class="secondary-link" href="<?=svcaEsc(svcaLink())?>">← Regresar a aprobadas</a><?php endif;?></section>
 <?php if($error!==''):?><div class="message" role="alert"><?=svcaEsc($error)?></div>
 <?php elseif($folio===''):?>
 <section class="panel consulta-section"><form class="consulta-toolbar" method="get" action="./expedientes-aprobados.php"><label>Buscar folio, cliente, asesor o contrato<input type="search" name="buscar" value="<?=svcaEsc($buscar)?>" maxlength="100"></label><button class="secondary-button" type="submit">Buscar</button><a class="secondary-link" href="<?=svcaEsc(svcaLink())?>">Actualizar / limpiar</a></form>
