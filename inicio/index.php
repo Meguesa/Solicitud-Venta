@@ -96,6 +96,10 @@ try {
         <span class="menu-icon">✓</span>
         <div><strong>Solicitudes aprobadas</strong><span><b id="countAprobadas">0</b> con aprobación final.</span></div>
       </button>
+      <a class="menu-card" href="./cierre-operativo.php">
+        <span class="menu-icon" aria-hidden="true">✓</span>
+        <div><strong>Cierre de contratos</strong><span>Validar impresión, captura en ProcaP y entrega de solicitudes aprobadas.</span></div>
+      </a>
       <?php if ($consultaAprobadas): ?>
       <a class="menu-card menu-card-vobo" href="./expedientes-aprobados.php">
         <span class="menu-icon" aria-hidden="true">✓</span>

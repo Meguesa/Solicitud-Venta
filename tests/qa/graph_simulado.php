@@ -43,7 +43,15 @@ function svCurlJson(string $url,string $method,array $headers,?string $body=null
     if ($path==='/v1.0/sites/site-fixture/drives' && $method==='GET') return ['value'=>[['id'=>'drive-fixture','name'=>'Expedientes_Ventas'],['id'=>'drive-history','name'=>'Historial_Correcciones_Ventas']]];
     if ($path==='/v1.0/sites/site-fixture/lists/list-fixture/columns' && $method==='GET') {
         $names=['Title','field_1','field_102','field_103','VoBo_Estatus','VoBo_Por','VoBo_Fecha','VoBo_Motivo_Correccion','Cobranza_Estatus','Cobranza_Por','Cobranza_Fecha','Cobranza_Motivo_Correccion','Documento_ID_Titular','Documento_ID_Sustituto','Documento_Comprobante_Domicilio','Documento_Comprobante_Pago'];
-        return ['value'=>array_map(static fn($name)=>['name'=>$name,'displayName'=>$name,'readOnly'=>false],$names)];
+        $cols=array_map(static fn($name)=>['name'=>$name,'displayName'=>$name,'readOnly'=>false],$names);
+        if(!empty($s['cierreSchema']))$cols[]=['name'=>'Cierre_Operativo','displayName'=>'Cierre_Operativo','readOnly'=>false,'text'=>['allowMultipleLines'=>true,'appendChangesToExistingText'=>false,'textType'=>'plain']];
+        return ['value'=>$cols];
+    }
+    if ($path==='/v1.0/sites/site-fixture/lists/list-fixture/columns' && $method==='POST') {
+        $col=json_decode((string)$body,true,512,JSON_THROW_ON_ERROR);
+        if(($col['name']??'')!=='Cierre_Operativo'||empty($col['text']['allowMultipleLines']))throw new RuntimeException('Columna inesperada');
+        if(!empty($s['cierreSchema']))throw new RuntimeException('HTTP 409');
+        $s['cierreSchema']=true;fixtureWrite($s);return $col;
     }
     if(str_starts_with($path,'/v1.0/drives/drive-history/'))return qaHistGraph($path,$method,$body,$s);
     $base='/v1.0/sites/site-fixture/lists/list-fixture/items';
