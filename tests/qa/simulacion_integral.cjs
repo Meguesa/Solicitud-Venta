@@ -606,8 +606,38 @@ async function main(){
    assert.equal((await upload('FIRMA_CLIENTE',pdfFalso,{mime:'application/pdf'})).error,'INVALID_SIGNATURE');
    assert.equal(read().items['73'].fields.field_102,'PENDIENTE');assert(!read().files[folio]);checkState('BORRADOR');
  });
+ // 02B: Graph conserva una copia independiente de la corrida al guardar el borrador.
+ function corridaQA(){
+   const s=read(), f=s.items['73'].fields;
+   Object.assign(f,{field_68:15,field_75:'2026-12-15',field_77:0,field_79:12,field_80:'MENSUAL'});
+   const datos={formaPago:'CREDITO',financiamientoIntegrado:'CALCULADO',
+     precioTotal:100000,enganche:20000,mensualidades:24,importeMensual:4000,diaPago:15,
+     fechaPrimerVencimiento:'2026-12-15',precioLista:100000,bonificacion:0,montoFinanciar:80000,
+     interesFinanciamiento:12,periodoPagos:'MENSUAL',pagosAnuales:0,totalPagar:96000};
+   const controles=Object.fromEntries(Object.entries(datos).map(([k,valor])=>[k,{valor}]));
+   const doc={version:2,folio,itemId:'73',usuario:'vendedor@example.invalid',estado:{controles}};
+   s.files[folio]??={};
+   s.files[folio]['_ESTADO_BORRADOR.json']=Buffer.from(JSON.stringify(doc)).toString('base64');
+   save(s);
+ }
+ for(const caso of ['sin copia','enganche distinto','otro expediente','revision pendiente']){
+   await runCase('02B: bloquear credito con '+caso,async()=>{
+     fixture('SERVICIO','PREVISION','CREDITO');
+     if(caso!=='sin copia'){
+       corridaQA();
+       const s=read(), nombre='_ESTADO_BORRADOR.json', doc=file(s,nombre);
+       if(caso==='enganche distinto')s.items['73'].fields.field_64=21000;
+       if(caso==='otro expediente')doc.itemId='900';
+       if(caso==='revision pendiente')doc.estado.revision2D=true;
+       s.files[folio][nombre]=Buffer.from(JSON.stringify(doc)).toString('base64');
+       save(s);
+     }
+     const r=await no('validar.php',{folio},'FINANCE_INTEGRITY_PENDING');
+     assert.equal(r.status,409);checkState('BORRADOR');
+   });
+ }
  await runCase('Rechazar firma marcada sin evidencia o con evidencia alterada',async()=>{
-   fixture('SERVICIO','PREVISION','CREDITO');let s=read();s.items['73'].fields.field_102='FIRMADO';s.files[folio]={'FIRMA_CLIENTE.png':firma.split(',')[1]};save(s);
+   fixture('SERVICIO','PREVISION','CREDITO');let s=read();s.items['73'].fields.field_102='FIRMADO';s.files[folio]={'FIRMA_CLIENTE.png':firma.split(',')[1]};save(s);corridaQA();
    await no('validar.php',{folio},'ENGANCHE_CONSENT_REQUIRED');checkState('BORRADOR');
    const uploadOk=await upload('FIRMA_CLIENTE',firma);assert.equal(uploadOk.ok,true,JSON.stringify(uploadOk));
    s=read();const e=file(s,'_CONDICIONES_ENGANCHE.json');e.texto+=' ALTERADO';s.files[folio]['_CONDICIONES_ENGANCHE.json']=Buffer.from(JSON.stringify(e)).toString('base64');save(s);
@@ -616,7 +646,7 @@ async function main(){
  // Presencial: probar carga multipart y validar.php reales con firma ficticia.
  for(const tipo of ['SERVICIO','LOTE','NICHO'])for(const operacion of ['PREVISION','USO INMEDIATO'])for(const pago of ['CONTADO','CREDITO']){
    await runCase('Presencial: validación PHP real, autorización y PDF preliminar: '+tipo+' / '+operacion+' / '+pago,async()=>{
-   fixture(tipo,operacion,pago,{multi:tipo==='LOTE'});
+   fixture(tipo,operacion,pago,{multi:tipo==='LOTE'});if(pago==='CREDITO')corridaQA();
    const cargada=await upload('FIRMA_CLIENTE',firma);assert.equal(cargada.ok,true,JSON.stringify(cargada));
    const s=read(),e=file(s,'_CONDICIONES_ENGANCHE.json');
    assert.equal(e.version,version);assert.equal(e.metodo,'PRESENCIAL');assert.equal(e.aceptado,true);
@@ -630,7 +660,7 @@ async function main(){
    });
  }
  await runCase('Corrección comercial y rechazo de aprobaciones indebidas',async()=>{
-   fixture('SERVICIO','PREVISION','CREDITO',{multi:true});const cargada=await upload('FIRMA_CLIENTE',firma);assert.equal(cargada.ok,true,JSON.stringify(cargada));await ok('validar.php',{folio});
+   fixture('SERVICIO','PREVISION','CREDITO',{multi:true});corridaQA();const cargada=await upload('FIRMA_CLIENTE',firma);assert.equal(cargada.ok,true,JSON.stringify(cargada));await ok('validar.php',{folio});
    await no('vobo.php?etapa=comercial',{accion:'correccion',folio,motivo:'no'},'CORRECTION_REASON_REQUIRED','comercial');
    await ok('vobo.php?etapa=comercial',{accion:'correccion',folio,motivo:'Prueba ficticia de corrección'},'comercial');checkState('CORRECCION');
    await no('vobo.php?etapa=comercial',{accion:'aprobar',folio},'INVALID_STATUS','comercial');
