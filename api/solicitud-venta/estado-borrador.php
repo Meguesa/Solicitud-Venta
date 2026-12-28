@@ -7,6 +7,8 @@ header('Cache-Control: no-store');
 header('X-Content-Type-Options: nosniff');
 
 require_once __DIR__ . '/_common.php';
+define('SV_COMPARAR',true);
+require_once __DIR__ . '/_integridad-financiera.php';
 require_once __DIR__ . '/folio.php';
 
 if (($_SERVER['REQUEST_METHOD'] ?? '') !== 'POST') {
@@ -57,6 +59,27 @@ try {
             svResponderError(400, 'STATE_REQUIRED', 'No se recibio el estado del borrador.');
         }
 
+        $tag=''; $rev=$payload['revision2D']??null;
+        unset($estado['revision2D']);
+        $pase=qaPaseValido($payload['paseFin']??null,$config['clientSecret'],$folio,$itemId,$correoUsuario,$fields);
+        if ($rev!==null) {
+            $driveId=obtenerDriveExpedientes($graphToken,$config['siteId']);
+            $tag=qa2Tag($graphToken,$driveId,$folio);
+            $old=qaLeer($graphToken,$driveId,$folio);
+            qa2Validar($config['clientSecret'],$old,$folio,$itemId,$correoUsuario,$rev);
+            if (!empty($payload['resolver2D'])) {
+                $fin=$payload['paseFin']['fin2D']??'';
+                if (!$pase || !hash_equals(qa2Firma($config['clientSecret'],'final',$old,$payload['paseFin']['firma']),$fin)
+                    || qaComparar($fields,$estado)['estado']!=='COINCIDE'
+                    || empty($estado['controles']['financiamientoPdfNombre']['valor'])) qaDenegar();
+            } else {
+                if (!qa2Apto($fields,$old)) qaDenegar();
+                $estado=qa2Fusion($old['estado'],$estado);
+            }
+        } else {
+            if (qaBloqueado(qaComparar($fields,$estado))) qaDenegar();
+            if (!$pase) qaVerificarAntes($graphToken,$config['siteId'],$fields,$folio,$itemId,$correoUsuario);
+        }
         $documento = [
             'version' => 2,
             'folio' => $folio,
@@ -74,11 +97,17 @@ try {
         }
 
         $etapa = 'LOCALIZAR_EXPEDIENTES';
-        $driveId = obtenerDriveExpedientes($graphToken, $config['siteId']);
+        if ($rev===null) $driveId = obtenerDriveExpedientes($graphToken, $config['siteId']);
         $etapa = 'CREAR_CARPETA';
         asegurarCarpetaFolio($graphToken, $driveId, $folio);
         $etapa = 'GUARDAR_ESTADO';
-        guardarEstadoGraph($graphToken, $driveId, $folio, $contenido);
+        guardarEstadoGraph($graphToken, $driveId, $folio, $contenido,$tag);
+        $nuevoPermiso=null;
+        if ($rev!==null) {
+            $leido=qaLeer($graphToken,$driveId,$folio);
+            if ($leido!==json_decode($contenido,true)) qaDenegar();
+            if (empty($payload['resolver2D'])) $nuevoPermiso=qa2Firma($config['clientSecret'],'revision',$leido);
+        }
 
         http_response_code(200);
         echo json_encode([
@@ -86,6 +115,7 @@ try {
             'folio' => $folio,
             'itemId' => $itemId,
             'guardadoUtc' => $documento['guardadoUtc'],
+            'permiso2D'=>$nuevoPermiso,
         ], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
         exit;
     }
@@ -95,6 +125,9 @@ try {
         $driveId = obtenerDriveExpedientes($graphToken, $config['siteId']);
         $etapa = 'CARGAR_ESTADO';
         $documento = cargarEstadoGraph($graphToken, $driveId, $folio);
+        if (!qaDocumento($documento,$folio,$itemId,$correoUsuario)) {
+            throw new RuntimeException('Identidad del documento no verificada.');
+        }
         $usuarioEstado = strtolower(trim((string) ($documento['usuario'] ?? '')));
         $folioEstado = strtoupper(trim((string) ($documento['folio'] ?? '')));
         $estado = $documento['estado'] ?? null;
@@ -103,8 +136,17 @@ try {
         if ($usuarioEstado === '' || !hash_equals($usuarioEstado, $correoUsuario)) throw new RuntimeException('El estado guardado pertenece a otro usuario.');
         if (!is_array($estado)) throw new RuntimeException('El estado guardado no contiene datos validos.');
 
+        $integridad=qaComparar($fields,$estado);
+        if (qaBloqueado($integridad)) {
+            if (qa2Apto($fields,$documento) && !empty($registro['eTag']??$registro['@odata.etag']??'')) {
+                $integridad['condiciones']=qa2Datos($fields);
+                $integridad['permiso']=qa2Firma($config['clientSecret'],'revision',$documento);
+                $estado=qa2Preparar($estado,$integridad['condiciones']);
+            } else $estado=[];
+        }
         http_response_code(200);
         echo json_encode([
+            'integridadFinanciera'=>$integridad,
             'ok' => true,
             'folio' => $folio,
             'itemId' => $itemId,
@@ -119,7 +161,8 @@ try {
     }
 
     $etapa = 'RECONSTRUIR_SHAREPOINT';
-    $estado = reconstruirEstadoDesdeFields($fields);
+    $integridad=qaActiva($fields)?qaIncierto():['estado'=>'NO_APLICA','diferencias'=>[]];
+    $estado = qaBloqueado($integridad)?[]:reconstruirEstadoDesdeFields($fields);
 
     http_response_code(200);
     echo json_encode([
@@ -129,6 +172,7 @@ try {
         'guardadoUtc' => '',
         'revision' => (string) ($registro['eTag'] ?? $registro['@odata.etag'] ?? ''),
         'estado' => $estado,
+        'integridadFinanciera'=>$integridad,
         'recuperacion' => 'SHAREPOINT_FALLBACK',
         'warning' => 'El borrador fue reconstruido desde SharePoint porque no habia un estado reanudable completo. Los campos que nunca fueron persistidos deben completarse nuevamente.',
     ], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
@@ -506,12 +550,13 @@ function asegurarCarpetaFolio(string $token, string $driveId, string $folio): vo
     ], $body);
 }
 
-function guardarEstadoGraph(string $token, string $driveId, string $folio, string $contenido): void
+function guardarEstadoGraph(string $token, string $driveId, string $folio, string $contenido,string $tag=''): void
 {
     $path = rawurlencode($folio) . '/_ESTADO_BORRADOR.json';
     $url = 'https://graph.microsoft.com/v1.0/drives/' . rawurlencode($driveId)
         . '/root:/' . $path . ':/content';
     svCurlJson($url, 'PUT', [
+        ...($tag!==''?['If-Match: '.$tag]:[]),
         'Authorization: Bearer ' . $token,
         'Accept: application/json',
         'Content-Type: application/json; charset=utf-8',

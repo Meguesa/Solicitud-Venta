@@ -7,6 +7,9 @@ header('Cache-Control: no-store');
 header('X-Content-Type-Options: nosniff');
 
 require_once __DIR__ . '/_common.php';
+define('SV_COMPARAR',true);
+require_once __DIR__ . '/_integridad-financiera.php';
+require_once __DIR__ . '/reglas-pago-ui.php';
 require_once __DIR__ . '/folio.php';
 require_once __DIR__ . '/evidencias-venta.php';
 require_once __DIR__ . '/notificaciones-flujo.php';
@@ -47,6 +50,9 @@ try {
 
     $principalFields = is_array($principal['fields'] ?? null) ? $principal['fields'] : [];
     validarPrincipal($principalFields, $folio, $correoUsuario);
+    // Una captura provisional no constituye una solicitud lista para Vo.Bo.
+    if (!empty($payload['revision2D']) || !empty($payload['resolver2D'])) qaDenegar();
+    qaVerificarAntes($graphToken,$config['siteId'],$principalFields,$folio,$itemIdPrincipal,$correoUsuario);
     svValidarIdentificacionPrincipal($principalFields);
 
     $solicitudGrupo = strtoupper(trim((string) ($principalFields['Solicitud_Grupo'] ?? '')));
@@ -142,6 +148,8 @@ try {
         $fb = is_array($b['fields'] ?? null) ? $b['fields'] : [];
         return ((int) ($fa['Componente_Numero'] ?? 0)) <=> ((int) ($fb['Componente_Numero'] ?? 0));
     });
+
+    svUiPagoExigir($principalFields, $items);
 
     // field_2 conserva la fecha/hora efectiva en la que el vendedor envia la
     // solicitud al flujo de Vo.Bo. Antes solo recibia la fecha del formulario,
@@ -342,7 +350,7 @@ function obtenerItemsGrupo(
     string $grupo,
     array $principal
 ): array {
-    $campos = 'Title,field_1,Vendedor_Correo,Solicitud_Grupo,Componente_Numero,Componente_Total';
+    $campos = 'Title,field_1,Vendedor_Correo,Solicitud_Grupo,Componente_Numero,Componente_Total,Tipo_Componente,Tipo_Solicitud,field_47,Monto_Componente';
 
     // Lectura determinista. La consulta anterior intentaba primero un filtro
     // sobre Solicitud_Grupo con HonorNonIndexedQueriesWarningMayFailRandomly.
