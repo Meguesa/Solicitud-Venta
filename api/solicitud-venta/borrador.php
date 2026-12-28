@@ -7,6 +7,8 @@ header('Cache-Control: no-store');
 header('X-Content-Type-Options: nosniff');
 
 require_once __DIR__ . '/_common.php';
+define('SV_COMPARAR',true);
+require_once __DIR__ . '/_integridad-financiera.php';
 require_once __DIR__ . '/folio.php';
 
 if (($_SERVER['REQUEST_METHOD'] ?? '') !== 'POST') {
@@ -307,6 +309,8 @@ if (($payload['accion'] ?? '') === 'guardar_borrador') {
     agregarValorSiColumnaExiste($fields, $mapaColumnas, ['Cobranza_Informacion_Validada'], false);
 
     try {
+        $final2D=null; $provisional=false;
+        if (isset($payload['revision2D']) && $itemId==='') qaDenegar();
         if ($itemId === '') {
             $temporal = 'SV-PENDIENTE-' . gmdate('YmdHis') . '-' . substr(bin2hex(random_bytes(3)), 0, 6);
             $fieldsCrear = array_merge(['Title' => $temporal], $fields);
@@ -327,7 +331,25 @@ if (($payload['accion'] ?? '') === 'guardar_borrador') {
             $status = 201;
             $mensaje = 'Borrador creado correctamente.';
         } else {
-            verificarBorradorUsuario($graphToken, $sharePointSiteId, $sharePointListId, $itemId, $usuario['correo'], $folio);
+            $previo=verificarBorradorUsuario($graphToken, $sharePointSiteId, $sharePointListId, $itemId, $usuario['correo'], $folio);
+            if (isset($payload['revision2D'])) {
+                $doc2D=qaLeer($graphToken,qaDrive($graphToken,$sharePointSiteId),$folio);
+                qa2Validar($backendClientSecret,$doc2D,$folio,$itemId,$usuario['correo'],$payload['revision2D']);
+                if (!qa2Apto($previo,$doc2D) || ($fields['field_62']??'')!=='CREDITO') qaDenegar();
+                if (!empty($payload['pdf2D'])) {
+                    if (!hash_equals(qa2Firma($backendClientSecret,'pdf',$doc2D,$revisionEsperada),$payload['pdf2D'])
+                        || !qa2Datos(array_merge($fields,['field_1'=>'BORRADOR']))) qaDenegar();
+                    $final2D=$doc2D;
+                } else {
+                    $provisional=true;
+                    foreach (range(62,82) as $col) if ($col!==69) unset($fields['field_'.$col]);
+                    foreach (['Monto_Componente','Precio_Base_Componente','Financiamiento_Conformidad'] as $k) unset($fields[$k]);
+                }
+            } else {
+                qaVerificarAntes($graphToken,$sharePointSiteId,$previo,$folio,$itemId,$usuario['correo']);
+                if (qaActiva($previo) && ($fields['field_62']??'')==='CREDITO' && !qaActiva($fields))
+                    svResponderError(409,'RECALCULATE_REQUIRED','Vuelve a calcular la corrida antes de guardar los nuevos importes.');
+            }
             if ($solicitudGrupo === '' && $folio !== '') $fields['Solicitud_Grupo'] = $folio;
             actualizarCamposItemSharePoint($graphToken, $sharePointSiteId, $sharePointListId, $itemId, $fields, $revisionEsperada);
             if ($folio === '') $folio = 'SV-' . gmdate('Y') . '-' . str_pad($itemId, 6, '0', STR_PAD_LEFT);
@@ -346,8 +368,12 @@ if (($payload['accion'] ?? '') === 'guardar_borrador') {
     $revisionActual = versionItemSharePoint($graphToken, $sharePointSiteId, $sharePointListId, $itemId);
     if ($revisionActual === '') responderError(502, 'DRAFT_REVISION_UNAVAILABLE', 'Se guardo el borrador, pero no fue posible recuperar su version.');
 
+    $vence=time()+120;
+    $pase=$provisional?null:['vence'=>$vence,'firma'=>qaPase($backendClientSecret,$folio,$itemId,$usuario['correo'],$vence,$fields)];
+    if ($final2D) $pase['fin2D']=qa2Firma($backendClientSecret,'final',$final2D,$pase['firma']);
     http_response_code($status);
     echo json_encode([
+        'paseFin'=>$pase,
         'ok' => true,
         'message' => $mensaje,
         'folio' => $folio,
@@ -610,12 +636,12 @@ function actualizarCamposItemSharePoint(string $graphToken, string $siteId, stri
     ejecutarCurlJson($url, 'PATCH', $headers, $body);
 }
 
-function verificarBorradorUsuario(string $graphToken, string $siteId, string $listId, string $itemId, string $correoUsuario, string $folio): void
+function verificarBorradorUsuario(string $graphToken, string $siteId, string $listId, string $itemId, string $correoUsuario, string $folio): array
 {
     $url = 'https://graph.microsoft.com/v1.0/sites/' . rawurlencode($siteId)
         . '/lists/' . rawurlencode($listId)
         . '/items/' . rawurlencode($itemId)
-        . '?$expand=fields($select=Title,field_1,Vendedor_Correo,Solicitud_Grupo)';
+        . '?$expand=fields';
 
     $item = ejecutarCurlJson($url, 'GET', ['Authorization: Bearer ' . $graphToken, 'Accept: application/json']);
     $fields = is_array($item['fields'] ?? null) ? $item['fields'] : [];
@@ -633,6 +659,7 @@ function verificarBorradorUsuario(string $graphToken, string $siteId, string $li
     if ($correoBorrador === '' || $correoUsuario === '' || !hash_equals($correoBorrador, $correoUsuario)) {
         throw new RuntimeException('El borrador no pertenece al usuario autenticado.');
     }
+    return $fields;
 }
 
 function ejecutarCurlJson(string $url, string $method, array $headers, ?string $body = null): array

@@ -173,11 +173,15 @@
         const folio = obtenerFolioActual();
         if (!folio) return false;
         if (guardar) guardar.disabled = true;
-        await guardarSucursales(folio);
+        const medir = window.solicitudFinanciamientoMedir ?? ((etapa, mensaje, operacion) => operacion());
+        await medir('Sucursales', 'Sincronizando sucursales...',
+          () => guardarSucursales(folio));
         // La sincronización de componentes y sucursales puede modificar
         // el item principal después del guardado inicial. Refrescar ETag.
         if (typeof window.solicitudVentaRefrescarRevision === 'function') {
-          await window.solicitudVentaRefrescarRevision(folio, String(borradorActual?.itemId || ''));
+          const medir = window.solicitudFinanciamientoMedir ?? ((etapa, mensaje, operacion) => operacion());
+          await medir('Actualización de versión', 'Finalizando operación...',
+            () => window.solicitudVentaRefrescarRevision(folio, String(borradorActual?.itemId || '')));
         }
         return resultado;
       } catch (error) {

@@ -2,12 +2,14 @@
   const STORAGE_PREFIX = 'solicitudVenta:borradorActivo:v1:';
   let inicializado = false;
   let restaurando = false;
+  window.__sdvEstadoRestauracion = 'INICIALIZANDO';
   let estadoOriginalCorreccion = null;
   const esCorreccion = () => new URLSearchParams(location.search).get('correccion') === '1';
   let cambios = 0, confirmado = 0, firmaPendiente = false, temporizador;
   const esperaAutoguardado = 25000;
 
   function editable() {
+    if (window.__sdvRecuperacionPendiente) return false;
     const params = new URLSearchParams(location.search);
     const estatus = String(document.body.dataset.solicitudEstatus || document.querySelector('.status-pill')?.textContent || 'BORRADOR').trim().toUpperCase();
     return !params.has('resumen') && (!esCorreccion() || window.__svCorreccionLista === true) && estatus === 'BORRADOR';
@@ -95,7 +97,7 @@
       estadoCaptura('');
     }, true);
     window.addEventListener('beforeunload', event => {
-      if (!pendiente() && !ocupado() && !corridaAbierta()) return;
+      if ((window.__sdvRecuperacionPendiente && !pendiente()) || (!pendiente() && !ocupado() && !corridaAbierta())) return;
       event.preventDefault(); event.returnValue = '';
     });
   }
@@ -178,7 +180,9 @@
     actualizarSeccionesPorComponentes();
     instalarProteccion(form);
     instalarActualizacion(form);
-    if (!new URLSearchParams(location.search).has('resumen') && !new URLSearchParams(location.search).has('correccion')) restaurarBorradorActivo();
+    const ruta = new URLSearchParams(location.search);
+    if (ruta.has('resumen')) window.__sdvEstadoRestauracion = 'ERROR';
+    else if (!esCorreccion()) restaurarBorradorActivo();
   }
 
   if (document.readyState === 'loading') {
@@ -193,6 +197,7 @@
 
     window.guardarBorrador = async function (...args) {
       if (esCorreccion() && window.__svCorreccionLista !== true) return false;
+      if (window.__sdvRecuperacionPendiente || restaurando) return false;
       const resultado = await guardarAnterior.apply(this, args);
       if (restaurando) return resultado;
 
@@ -209,20 +214,25 @@
       if (principalGuardado) guardarBorradorActivoLocal(folio, itemId);
       // Un guardado principal parcial conserva su referencia, pero nunca
       // se anuncia como guardado integral ni escribe un estado confirmado.
-      if (resultado !== true || !principalGuardado) return resultado;
+      const aplicandoFinanciamiento = window.__solicitudFinanciamientoEnCurso === true;
+      if (resultado !== true || !principalGuardado) {
+        return aplicandoFinanciamiento ? false : resultado;
+      }
 
       try {
-        await guardarEstadoServidor(folio, itemId);
+        const medir = window.solicitudFinanciamientoMedir ?? ((etapa, mensaje, operacion) => operacion());
+        await medir('Estado recuperable JSON', 'Guardando información de recuperación...',
+          () => guardarEstadoServidor(folio, itemId));
         guardarBorradorActivoLocal(folio, itemId);
       } catch (error) {
         console.error('No fue posible preparar la reanudación del borrador:', error);
         if (typeof window.mostrarMensaje === 'function') {
           window.mostrarMensaje(
-            `El borrador ${folio} quedó guardado, pero no fue posible habilitar su recuperación automática: ${error.message || error}`,
+            `El borrador ${folio} quedó guardado parcialmente. No se pudo confirmar su recuperación automática.`,
             'error'
           );
         }
-        if (esCorreccion()) return false;
+        return false;
       }
 
       return resultado;
@@ -232,6 +242,9 @@
   }
 
   async function guardarEstadoServidor(folio, itemId) {
+    if (window.__sdvRecuperacionPendiente) throw new Error('Verificación financiera pendiente.');
+    const paseFin = borradorActual.paseFin;
+    delete borradorActual.paseFin;
     const token = await window.solicitudVentaAuth.getBackendAccessToken();
     if (!token) throw new Error('No fue posible obtener autorización para guardar el estado del borrador.');
 
@@ -242,7 +255,9 @@
         'Authorization': `Bearer ${token}`
       },
       body: JSON.stringify({
-        accion: 'guardar',
+        accion: 'guardar', paseFin,
+        revision2D:window.__revision2D?.permiso,
+        resolver2D:!!window.__revision2D?.pdf,
         folio,
         itemId,
         estado: capturarEstado()
@@ -250,6 +265,11 @@
     });
 
     const data = await response.json().catch(() => null);
+    if (data?.error === 'FINANCE_INTEGRITY_PENDING') protegerFinanzas({folio,itemId});
+    if (data?.ok && window.__revision2D && !window.__revision2D.pdf) {
+      if (!data.permiso2D) throw new Error('No se confirmó la revisión pendiente.');
+      window.__revision2D.permiso=data.permiso2D;
+    }
     if (!response.ok || !data?.ok) {
       throw new Error(data?.message || data?.error || `HTTP ${response.status}`);
     }
@@ -299,17 +319,105 @@
     };
   }
 
+  function protegerFinanzas(ref, diagnostico, continuar) {
+    clearTimeout(temporizador);
+    window.__sdvRecuperacionPendiente = true;
+    window.__sdvEstadoRestauracion = 'RECUPERACION_PENDIENTE';
+    window.__sdvReferenciaProtegida = {folio:ref.folio, itemId:String(ref.itemId || '')};
+    const form = document.getElementById('solicitudForm');
+    if (form) form.inert = true;
+    if (document.getElementById('qaIntegridad')) return;
+    const panel = document.createElement('dialog');
+    panel.id = 'qaIntegridad';
+    panel.setAttribute('aria-labelledby','qaTitulo');
+    panel.style.cssText = 'border:1px solid #e8bb79;border-top:5px solid #c06511;border-radius:14px;padding:22px;width:min(90vw,570px);max-height:85vh;overflow:auto;box-sizing:border-box;color:#38251e;background:white;box-shadow:0 12px 48px #0003';
+    function crear(padre, etiqueta, texto) {
+      const el = document.createElement(etiqueta);
+      if (texto != null) el.textContent = texto;
+      padre.append(el);
+      return el;
+    }
+    const diferencias=[];
+    const vistos=new Set();
+    for (const d of diagnostico?.diferencias || []) {
+      const campo=d.campo.replaceAll(' (base)','').replaceAll(' (copia)','');
+      const key=JSON.stringify([campo,d.borrador,d.lista]);
+      if (vistos.has(key)) continue;
+      vistos.add(key);
+      const formato=v=>{
+        if (v==null || v==='') return 'Sin dato';
+        if (campo==='Primer pago') return String(v).split('-').reverse().join('/');
+        if (!Number.isFinite(Number(v))) return v;
+        if (campo.startsWith('Tasa')) return Number(v).toFixed(2)+'%';
+        if (/Precio|Enganche|Mensualidad|Bonificación|Monto|Total/.test(campo))
+          return Number(v).toLocaleString('es-MX',{style:'currency',currency:'MXN'});
+        return v;
+      };
+      diferencias.push({campo,borrador:formato(d.borrador),lista:formato(d.lista)});
+    }
+    const titulo = crear(panel,'h2',continuar ? 'Financiamiento pendiente de revisión' : diferencias.length ? 'Diferencias en el guardado financiero' : 'Verificación financiera pendiente');
+    titulo.id = 'qaTitulo';
+    titulo.style.cssText = 'margin:0 0 10px;font-size:20px';
+    crear(panel,'strong',ref.folio);
+    crear(panel,'p',diferencias.length ?
+      'Los datos del borrador y de la lista de SharePoint no coinciden.' :
+      'No se pudo confirmar el estado del borrador. No repitas la operación.');
+    if (diferencias.length) {
+      const tabla = crear(panel,'table');
+      tabla.style.cssText = 'width:100%;font-size:14px;border-collapse:collapse;overflow-wrap:anywhere';
+      const fila = (valores,etiqueta) => {
+        const tr = crear(tabla,'tr');
+        for (const v of valores) crear(tr,etiqueta,v == null || v === '' ? 'Sin dato' : String(v)).style.cssText = 'padding:7px 4px;border-bottom:1px solid #e3ddd7;text-align:left';
+      };
+      fila(['Concepto','Borrador','SharePoint'],'th');
+      for (const d of diferencias) fila([d.campo,d.borrador,d.lista],'td');
+    }
+    if (continuar) {
+      crear(panel,'p','Puedes editar y guardar el borrador. Antes de enviarlo, revisa y aplica de nuevo el financiamiento.');
+      const seguir=crear(panel,'button','Continuar con la solicitud');
+      seguir.type='button';
+      seguir.style.cssText='background:#225b8a;color:white;padding:11px 16px;border:0;border-radius:7px;display:block;cursor:pointer;margin-bottom:8px';
+      seguir.onclick=()=>{ seguir.disabled=true; panel.close?.();panel.remove();continuar(); };
+    } else crear(panel,'p','Guardado y envío bloqueados. Si el problema persiste, comparte el folio con Sistemas.');
+    const revisar = crear(panel,'button','Verificar nuevamente');
+    revisar.type='button';
+    if (!continuar) revisar.style.cssText='background:#225b8a;color:white;border:0;padding:10px 14px;border-radius:7px;margin:5px 16px 5px 0;cursor:pointer';
+    if (continuar) revisar.style.cssText='margin-right:16px;padding:8px';
+    revisar.onclick=()=>{
+      if (pendiente() && !window.confirm('Volver a consultar recargará la página y descartará los cambios locales sin guardar. ¿Continuar?')) return;
+      const url = new URL(location.href);
+      url.searchParams.set('folio',ref.folio);
+      if (ref.itemId) url.searchParams.set('itemId',ref.itemId);
+      location.replace(url.href);
+    };
+    const volver=crear(panel,'a','Volver a Mis solicitudes');
+    volver.href='/solicitud-venta/inicio/';
+    volver.onclick=()=>limpiarBorradorActivoLocal();
+    document.body.append(panel);
+    panel.addEventListener('cancel',e=>e.preventDefault());
+    if (panel.showModal) panel.showModal();
+    else {panel.setAttribute('open','');panel.style.cssText+=';position:fixed;inset:0;z-index:2147483647;margin:auto;height:fit-content';}
+  }
+  window.qaProtegerFinanzas = protegerFinanzas;
+  document.addEventListener('submit',e=>{
+    if ((window.__sdvRecuperacionPendiente || window.__revision2D) && e.target.id==='solicitudForm') {
+      window.mostrarMensaje?.('Revisa y aplica el financiamiento antes de enviar.','error');
+      e.preventDefault();e.stopImmediatePropagation();
+    }
+  },true);
+
   async function restaurarBorradorActivo() {
     if (restaurando) return;
 
     const referencia = referenciaSolicitada();
-    if (!referencia?.folio) return;
+    if (!referencia?.folio) { window.__sdvEstadoRestauracion = 'LISTO'; return; }
 
     // Si ya existe un borrador distinto cargado en memoria no lo sobreescribimos.
     const folioMemoria = obtenerFolioActual();
-    if (folioMemoria && folioMemoria !== referencia.folio) return;
+    if (folioMemoria && folioMemoria !== referencia.folio) { window.__sdvEstadoRestauracion = 'ERROR'; return; }
 
     restaurando = true;
+    window.__sdvEstadoRestauracion = 'RESTAURANDO';
     const form = document.getElementById('solicitudForm');
     const inertAntes = form?.inert;
     if (form) form.inert = true;
@@ -340,6 +448,16 @@
         throw new Error(data?.message || data?.error || `HTTP ${response.status}`);
       }
 
+      const d = data.integridadFinanciera;
+      if (d?.estado==='INCONSISTENTE' && d.permiso && d.condiciones && data.estado?.controles && data.revision) {
+        await new Promise(resolve=>protegerFinanzas({folio:data.folio,itemId:data.itemId},d,resolve));
+        window.__sdvRecuperacionPendiente=false;
+        window.__sdvEstadoRestauracion='RESTAURANDO';
+        window.__revision2D={folio:data.folio,permiso:d.permiso,datos:d.condiciones};
+      } else if (!['NO_APLICA','COINCIDE'].includes(d?.estado)) {
+        protegerFinanzas({folio:data.folio,itemId:data.itemId},d);
+        return;
+      }
       const estado = data.estado || {};
       aplicarControles(estado.controles || {});
       await restaurarComponentesUI(estado.componentes || [], estado.distribucion || {});
@@ -354,6 +472,19 @@
 
       guardarBorradorActivoLocal(data.folio || referencia.folio, data.itemId || referencia.itemId);
       recalcularDespuesDeRestaurar();
+      if (window.__revision2D) {
+        const forma=document.getElementById('formaPago');
+        forma.value='CREDITO'; forma.disabled=true; forma.dataset.revision2D='1';
+        for (const k of ['precioTotal','enganche']) document.getElementById(k).value=estado.controles[k].valor;
+        document.getElementById('financiamientoIntegrado').value='PENDIENTE';
+        if (typeof recalcularImportes==='function') recalcularImportes();
+      }
+      window.solicitudFinanciamientoIntegracion?.actualizarEstado?.();
+      window.__sdvEstadoRestauracion = 'LISTO';
+      if (window.__revision2D) {
+        window.mostrarMensaje?.('Revisión pendiente. Puedes guardar tus cambios. Aplica una corrida para confirmar los importes.','warn');
+        return;
+      }
       if (typeof window.mostrarMensaje === 'function') {
         const advertencia = data.warning ? ` ${data.warning}` : '';
         window.mostrarMensaje(
@@ -362,13 +493,16 @@
         );
       }
     } catch (error) {
+      window.__sdvEstadoRestauracion = 'ERROR';
       console.error('No fue posible recuperar el borrador activo:', error);
       if (typeof window.mostrarMensaje === 'function') {
         window.mostrarMensaje(`No fue posible recuperar el borrador anterior: ${error.message || error}`, 'error');
       }
     } finally {
       restaurando = false;
-      if (form) form.inert = Boolean(inertAntes);
+      if (window.__sdvEstadoRestauracion === 'RESTAURANDO') window.__sdvEstadoRestauracion = 'ERROR';
+      if (window.__sdvEstadoRestauracion === 'ERROR') protegerFinanzas(referencia);
+      if (form) form.inert = !!window.__sdvRecuperacionPendiente || Boolean(inertAntes);
     }
   }
 
@@ -662,6 +796,7 @@
     const estado=data.estadoOriginal;
     if (!estado.controles || !estado.expediente || !Array.isArray(estado.componentes) || !estado.componentes.length) throw new Error('Respaldo incompleto.');
     restaurando=true;
+    window.__sdvEstadoRestauracion = 'RESTAURANDO';
     try {
       aplicarControles(estado.controles,true);
       await restaurarComponentes();
@@ -694,8 +829,12 @@
       window.actualizarFolio?.(data.folio);
       guardarBorradorActivoLocal(data.folio,data.itemId);
       document.body.dataset.solicitudEstatus='BORRADOR';
+      window.__sdvEstadoRestauracion = 'LISTO';
       return true;
-    } finally { restaurando=false; }
+    } finally {
+      restaurando=false;
+      if (window.__sdvEstadoRestauracion === 'RESTAURANDO') window.__sdvEstadoRestauracion = 'ERROR';
+    }
   }
 
   window.solicitudVentaPersistencia = {

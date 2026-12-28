@@ -7,6 +7,8 @@ header('Cache-Control: no-store');
 header('X-Content-Type-Options: nosniff');
 
 require_once __DIR__ . '/_common.php';
+define('SV_COMPARAR',true);
+require_once __DIR__ . '/_integridad-financiera.php';
 require_once __DIR__ . '/folio.php';
 require_once __DIR__ . '/evidencias-venta.php';
 
@@ -110,6 +112,14 @@ try {
         responderError(409, 'DRAFT_CONFLICT', 'El borrador cambio en otra sesion. Reabre la solicitud antes de cargar documentos.');
     }
     $driveId = obtenerDriveExpedientes($graphToken, $siteId);
+    $doc2D=null;
+    if ($tipoDocumento==='CORRIDA_FINANCIERA') {
+        if (isset($_POST['revision2D'])) {
+            $doc2D=qaLeer($graphToken,$driveId,$folio);
+            qa2Validar($clientSecret,$doc2D,$folio,$itemId,$correoUsuario,$_POST['revision2D']);
+            if (!$revisionEsperada || !qa2Apto($principal['fields'],$doc2D)) qaDenegar();
+        } else qaVerificarAntes($graphToken,$siteId,$principal['fields'],$folio,$itemId,$correoUsuario,$driveId);
+    }
     asegurarCarpetaFolio($graphToken, $driveId, $folio);
 
     $extension = $mimePermitidos[$mime];
@@ -151,6 +161,7 @@ echo json_encode([
     'folio' => $folio,
     'tipoDocumento' => $tipoDocumento,
     'revision' => $revisionNueva,
+        'pdf2D'=>$doc2D ? qa2Firma($clientSecret,'pdf',$doc2D,$revisionNueva) : null,
     'archivo' => [
         'name' => (string) ($driveItem['name'] ?? $nombreFinal),
         'id' => (string) ($driveItem['id'] ?? ''),

@@ -67,7 +67,7 @@
         return { ok: false, message: 'Captura el nombre de la promoción para una distribución manual.' };
       }
 
-      return { ok: true };
+      return window.svReglasPagoUI?.validar() || { ok: true };
     };
   }
 
@@ -82,7 +82,9 @@
 
     window.guardarBorrador = async function (...args) {
       window.__solicitudComponentesUltimaSincronizacionOk = false;
-      const guardadoBase = await guardarOriginal.apply(this, args);
+      const medir = window.solicitudFinanciamientoMedir ?? ((etapa, mensaje, operacion) => operacion());
+      const guardadoBase = await medir('Registro principal', 'Guardando condiciones financieras...',
+        () => guardarOriginal.apply(this, args));
       if (guardadoBase !== true) return false;
 
       const folio = obtenerFolioActual();
@@ -97,8 +99,10 @@
 
       try {
         mostrarMensaje(`Sincronizando componentes de ${folio} en SharePoint...`);
-        const resultado = await sincronizarComponentes(folio);
-        await sincronizarClavesServicio(folio, resultado.registros || []);
+        const resultado = await medir('Componentes', 'Sincronizando componentes...',
+          () => sincronizarComponentes(folio));
+        await medir('Servicios', 'Sincronizando servicios...',
+          () => sincronizarClavesServicio(folio, resultado.registros || []));
         mostrarMensaje(
           `Borrador ${folio} guardado correctamente con ${resultado.componenteTotal} componente(s) en SharePoint.`,
           'ok'
