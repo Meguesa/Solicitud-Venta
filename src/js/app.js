@@ -64,6 +64,9 @@ document.addEventListener("DOMContentLoaded", async () => {
   saveButton.addEventListener("click", guardarBorrador);
 
   document.getElementById("btnReset").addEventListener("click", () => {
+    window.__revision2D=null;
+    const forma2D=document.getElementById('formaPago');
+    if (forma2D?.dataset.revision2D) { forma2D.disabled=false;delete forma2D.dataset.revision2D; }
     form.reset();
     borradorActual = { itemId: "", folio: "", revision: "" };
     inicializarFecha();
@@ -599,6 +602,7 @@ function construirPayloadBorrador() {
 
 let guardadoBorradorEnCurso = false;
 async function guardarBorrador() {
+  if (window.__sdvRecuperacionPendiente || ['RESTAURANDO','ERROR'].includes(window.__sdvEstadoRestauracion)) return false;
   if (new URLSearchParams(location.search).get('correccion')==='1' && window.__svCorreccionLista !== true) {
     mostrarMensaje('Recuperación incompleta: no se puede guardar hasta recuperar la solicitud original.','error'); return false;
   }
@@ -609,6 +613,12 @@ async function guardarBorrador() {
   }
   const saveButton = document.getElementById("btnSaveDraft");
   const payload = construirPayloadBorrador();
+  const rev=window.__revision2D;
+  if (rev) {
+    if (rev.folio!==borradorActual.folio || payload.formaPago!=='CREDITO') return false;
+    payload.revision2D=rev.permiso;
+    if (rev.pdf) payload.pdf2D=rev.pdf;
+  }
 
   if (!payload.tipoSolicitud || !payload.tipoOperacion || !payload.tipoVentaProcap || !payload.fechaSolicitud) {
     mostrarMensaje("Para crear el borrador selecciona Tipo de solicitud, Tipo de operación y Fecha.", "error");
@@ -629,11 +639,15 @@ async function guardarBorrador() {
     });
 
     const resultado = await response.json().catch(() => null);
+    if (resultado?.error === 'FINANCE_INTEGRITY_PENDING') {
+      window.qaProtegerFinanzas?.({folio:borradorActual.folio,itemId:borradorActual.itemId});
+    }
     if (!response.ok || !resultado?.ok) throw new Error(resultado?.message || resultado?.error || `HTTP ${response.status}`);
 
     borradorActual.itemId = String(resultado.itemId || borradorActual.itemId || "");
     borradorActual.folio = String(resultado.folio || borradorActual.folio || "");
     borradorActual.revision = String(resultado.revision || "");
+    borradorActual.paseFin = resultado.paseFin || null;
     actualizarFolio(borradorActual.folio);
     mostrarMensaje(`Borrador ${borradorActual.folio} guardado correctamente en SharePoint.`, "ok");
     return true;

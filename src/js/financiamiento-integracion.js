@@ -1,18 +1,121 @@
 (() => {
   'use strict';
+  function idLocal() {
+    return Array.from(crypto.getRandomValues(new Uint8Array(16)),
+      x => x.toString(16).padStart(2, '0')).join('');
+  }
 
   if (window.__solicitudFinanciamientoIntegracionActiva) return;
   window.__solicitudFinanciamientoIntegracionActiva = true;
 
+  if (!window.location.pathname.startsWith('/solicitud-venta/')) return;
   const ORIGIN = window.location.origin;
   const MSG_APPLY = 'JDJP_FINANCIAMIENTO_APPLY';
   const MSG_ACK = 'JDJP_FINANCIAMIENTO_ACK';
+  const MSG_PROGRESS = 'JDJP_FINANCIAMIENTO_PROGRESS';
+  let medicionActiva = null;
+
+  function notificarProgreso(ctx, datos) {
+    try {
+      const destino = ctx.target;
+      if (!destino || destino.closed || !destino.location.pathname.startsWith('/financiamiento/')) return;
+      destino.postMessage({ type: MSG_PROGRESS, operationId: ctx.operationId, ...datos }, ORIGIN);
+    } catch { console.warn('[SdV] No se pudo comunicar el progreso.'); }
+  }
+
+  async function medirEtapa(etapa, mensaje, operacion) {
+    const ctx = medicionActiva;
+    if (!ctx) return operacion();
+    notificarProgreso(ctx, { message: mensaje });
+    const inicio = performance.now();
+    try {
+      return await operacion();
+    } finally {
+      notificarProgreso(ctx, { etapa, ms: performance.now() - inicio });
+    }
+  }
+  window.solicitudFinanciamientoMedir = medirEtapa;
 
   let ventanaFinanciamiento = null;
   let aplicando = false;
   let contextoEnviado = null;
   const nombreVentana = 'jdjpFinanciamientoSolicitud-' + Date.now() + '-' + Math.random().toString(36).slice(2);
   const coincideMoneda = (a,b) => a != null && b != null && Number.isFinite(Number(a)) && Number.isFinite(Number(b)) && Math.round(Number(a)*100) === Math.round(Number(b)*100);
+  // El vínculo solo se recupera desde la pestaña que abrió SdV.
+  const PING = 'JDJP_FINANCIAMIENTO_PING';
+  const PONG = 'JDJP_FINANCIAMIENTO_PONG';
+  const CLAVE = 'JDJP_FINANCIAMIENTO_CONEXION';
+  const VIGENCIA = 8 * 60 * 60 * 1000;
+
+  function vincular(ctx, popup) {
+    const usuario = window.solicitudVentaAuth?.getUser?.()?.homeAccountId;
+    const itemId = String(borradorActual?.itemId || '');
+    if (!usuario || !itemId || window.__sdvEstadoRestauracion !== 'LISTO')
+      throw new Error('Espera a que termine de cargarse el borrador.');
+    const ref = {
+      id: idLocal(), usuario, itemId, folio: ctx.folio,
+      total: ctx.total, enganche: ctx.enganche, ventana: nombreVentana,
+      creada: Date.now()
+    };
+    // La ventana aún es about:blank y pertenece al mismo origen.
+    popup.sessionStorage.setItem(CLAVE + ':hija', ref.id);
+    sessionStorage.setItem(CLAVE, JSON.stringify(ref));
+  }
+
+  function comprobar(event) {
+    try {
+      const m = event.data, w = event.source;
+      if (!w || w.closed || w.opener !== window || w.location.origin !== ORIGIN ||
+          !w.location.pathname.startsWith('/financiamiento/')) return 'rechazada';
+      const ref = JSON.parse(sessionStorage.getItem(CLAVE) || 'null');
+      if (!ref?.id || m.connectionId !== ref.id || m.folio !== ref.folio ||
+          w.name !== ref.ventana || Date.now() - ref.creada >= VIGENCIA ||
+          Date.now() < ref.creada || (ventanaAbierta() && w !== ventanaFinanciamiento))
+        return 'rechazada';
+      const fase = window.__sdvEstadoRestauracion;
+      if (fase === 'RECUPERACION_PENDIENTE') {
+        const r = window.__sdvReferenciaProtegida;
+        return r?.folio === ref.folio && r.itemId === ref.itemId &&
+          ref.usuario === window.solicitudVentaAuth?.getUser?.()?.homeAccountId ?
+          'recuperacion_pendiente' : 'rechazada';
+      }
+      if (fase === 'ERROR') return 'rechazada';
+      if (fase !== 'LISTO') return 'espera';
+      if (ref.usuario !== window.solicitudVentaAuth?.getUser?.()?.homeAccountId ||
+          ref.folio !== folioActual() || ref.itemId !== String(borradorActual?.itemId || '') ||
+          valor('formaPago') !== 'CREDITO' || !coincideMoneda(ref.total, m.baseTotal) || !coincideMoneda(ref.enganche, m.baseEnganche))
+        return 'rechazada';
+      const precio = !coincideMoneda(ref.total, numero('precioTotal'));
+      const inicial = !coincideMoneda(ref.enganche, numero('enganche'));
+      if (precio || inicial) return 'comercial';
+      return 'ok';
+    } catch { return 'rechazada'; }
+  }
+
+  function contestarPing(event) {
+    const m = event.data;
+    if (typeof m.probe !== 'string' || !m.probe) return;
+    let resultado = comprobar(event);
+    if (resultado === 'ok' && !ventanaAbierta()) {
+      if (aplicando || window.__solicitudGuardadoCompletoEnCurso) resultado = 'espera';
+      else {
+        contextoEnviado = construirContexto(folioActual());
+        ventanaFinanciamiento = event.source;
+      }
+    }
+    try {
+      event.source.postMessage({ type: PONG, probe: m.probe, folio: m.folio,
+        connectionId: m.connectionId, resultado,
+        ...(resultado==='ok' && window.__revision2D?.folio===m.folio ?
+            {condiciones2D:window.__revision2D.datos}:{}),
+        ...(resultado === 'comercial' ? {
+          totalActual: numero('precioTotal'), engancheActual: numero('enganche')
+        } : {}) }, ORIGIN);
+    } catch { /* La otra ventana ya no está disponible. */ }
+  }
+  document.getElementById('btnReset')?.addEventListener('click', () => {
+    try { sessionStorage.removeItem(CLAVE); } catch {}
+  });
 
   // Solo los datos comerciales de la venta pueden invalidar una corrida.
   // Las condiciones financieras de la parte inferior son salida de Financiamiento,
@@ -71,6 +174,7 @@
       actualizarEstadoUI();
     });
 
+    let baseInvalidada = null;
     idsQueInvalidan.forEach((id) => {
       const control = document.getElementById(id);
       if (!control) return;
@@ -78,9 +182,15 @@
       control.addEventListener(evento, (ev) => {
         if (!ev.isTrusted) return;
         if (estadoMarcador() === 'CALCULADO') {
-          invalidar('El precio total o el enganche cambiaron. Vuelve a calcular la corrida financiera.');
+          baseInvalidada = [numero('financiamientoTotalBase'),numero('financiamientoEngancheBase')];
+          invalidar((id === 'enganche' ? 'El enganche' : 'El precio total') + ' cambió en Solicitud de Venta. Vuelve a calcular la corrida financiera.');
         } else if (valor('formaPago') === 'CREDITO') {
           limpiarCamposFinanciamiento();
+          if (baseInvalidada && coincideMoneda(baseInvalidada[0],numero('precioTotal')) &&
+              coincideMoneda(baseInvalidada[1],numero('enganche'))) {
+            actualizarEstadoUI('Los importes se restablecieron. Aplica una corrida vigente desde Financiamiento.');
+            baseInvalidada = null;
+          } else actualizarEstadoUI();
         }
       });
     });
@@ -262,11 +372,14 @@
   }
 
   async function abrirFinanciamiento() {
+    if (window.__sdvRecuperacionPendiente) return;
     if (valor('formaPago') !== 'CREDITO') {
       mostrarMensajeLocal('Selecciona CREDITO como forma de pago antes de calcular financiamiento.', 'error');
       return;
     }
 
+    const regla = window.svReglasPagoUI?.validar();
+    if (regla && !regla.ok) { mostrarMensajeLocal(regla.message, 'error'); return; }
     const total = numero('precioTotal');
     if (!(total > 0)) {
       mostrarMensajeLocal('Captura primero el Precio total de la venta.', 'error');
@@ -317,6 +430,7 @@
       const url = construirUrlFinanciamiento(contexto);
       ventanaFinanciamiento = popup;
       contextoEnviado = contexto;
+      vincular(contexto, popup);
       popup.location.replace(url);
       estadoTexto(`Abriendo Financiamiento para ${folio}. Captura ahí las condiciones de crédito y anualidades.`, 'warn');
     } catch (error) {
@@ -331,22 +445,43 @@
 
   function recibirMensaje(event) {
     if (event.origin !== ORIGIN || !event.data || typeof event.data !== 'object') return;
+    if (event.data.type === PING) { contestarPing(event); return; }
     if (!ventanaFinanciamiento || event.source !== ventanaFinanciamiento) return;
 
+    try {
+      if (!event.source.location.pathname.startsWith('/financiamiento/')) return;
+    } catch { return; }
     if (event.data.type === MSG_APPLY) {
+      if (comprobar(event) !== 'ok') {
+        responderAck(event.source, event.data.operationId, false,
+          'No se pudo validar el enlace. Revisa la solicitud y vuelve a abrir Financiamiento.');
+        return;
+      }
       aplicarDesdeFinanciamiento(event).catch((error) => {
         console.error('[Solicitud Venta] Error al aplicar financiamiento:', error);
-        mostrarMensajeLocal(`No fue posible aplicar la corrida: ${error.message || error}`, 'error');
-        estadoTexto('La corrida no quedó aplicada. Puedes volver a intentarlo.', 'warn');
-        responderAck(event.source, false, String(error.message || error));
+        const parcial = error.codigo === 'GUARDADO_PARCIAL' || !!window.__revision2D?.pdf;
+        if (parcial) window.qaProtegerFinanzas?.({folio:folioActual(),itemId:borradorActual.itemId});
+        const mensaje = String(error.message || error);
+        mostrarMensajeLocal(mensaje, 'error');
+        estadoTexto(parcial ? mensaje : 'La corrida no quedó aplicada. Revisa los datos antes de continuar.', 'warn');
+        responderAck(event.source, event.data.operationId, false, mensaje, parcial);
       });
     }
+  }
+
+  function crearErrorGuardadoParcial() {
+    const error = new Error(
+      'El PDF de la corrida fue recibido, pero no se pudo confirmar el guardado completo de la solicitud. ' +
+      'Conserva esta ventana abierta y evita repetir la operación.'
+    );
+    error.codigo = 'GUARDADO_PARCIAL';
+    return error;
   }
 
   async function aplicarDesdeFinanciamiento(event) {
     if (aplicando) return;
     if (window.__solicitudGuardandoExpediente || window.__solicitudGuardadoCompletoEnCurso) {
-      responderAck(event.source, false, 'Hay un guardado en curso. Reintenta al terminar.'); return;
+      responderAck(event.source, event.data.operationId, false, 'Hay un guardado en curso. Reintenta al terminar.'); return;
     }
     aplicando = true;
     window.__solicitudFinanciamientoEnCurso = true;
@@ -373,9 +508,11 @@
       if (!(Number(data.total) > 0) || !(Number(data.meses) > 0) || !(Number(data.mensualidad) > 0)) throw new Error('La herramienta de Financiamiento no devolvió una corrida válida.');
       if (!(msg.pdfBuffer instanceof ArrayBuffer) || msg.pdfBuffer.byteLength < 100) throw new Error('La corrida no incluyó un PDF válido.');
 
+      medicionActiva = { target: event.source, operationId: msg.operationId };
       estadoTexto('Aplicando condiciones y guardando la corrida en SharePoint...', 'warn');
       const nombrePdf = `CORRIDA_FINANCIERA_${folio}.pdf`;
-      await subirPdfCorrida(folio, msg.pdfBuffer, nombrePdf);
+      await medirEtapa('Subida del PDF', 'Guardando PDF en el expediente...',
+        () => subirPdfCorrida(folio, msg.pdfBuffer, nombrePdf));
       aplicarCampos(data);
       setValor('financiamientoPdfNombre', nombrePdf);
       setValor('financiamientoAplicadoUtc', new Date().toISOString());
@@ -384,23 +521,46 @@
       if (typeof window.guardarBorrador !== 'function') throw new Error('No fue posible guardar los datos financieros en el borrador.');
       let guardadoFinal = false;
       try { guardadoFinal = await window.guardarBorrador(); }
-      catch (error) { setValor('financiamientoIntegrado', 'PENDIENTE'); throw error; }
+      catch (error) {
+        console.error('[Financiamiento] Error durante el guardado:', error);
+        setValor('financiamientoIntegrado', 'PENDIENTE');
+        throw crearErrorGuardadoParcial();
+      }
       if (guardadoFinal !== true || window.__solicitudComponentesUltimaSincronizacionOk !== true) {
         setValor('financiamientoIntegrado', 'PENDIENTE');
-        throw new Error('El PDF fue recibido, pero no se guardaron completamente las condiciones financieras del borrador. Revisa el error y reintenta.');
+        throw crearErrorGuardadoParcial();
       }
       restaurarValoresExactos();
       bloquearCamposFinanciamiento();
 
       if (!estaVigente()) throw new Error('Los datos se guardaron, pero la corrida no quedó marcada como vigente.');
 
+      const revisionResuelta=!!window.__revision2D;
+      if (revisionResuelta) {
+        try {
+          const token=await window.solicitudVentaAuth.getBackendAccessToken();
+          const resp=await fetch('/api/solicitud-venta/estado-borrador.php',{
+            method:'POST',headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},
+            body:JSON.stringify({accion:'cargar',folio,itemId:borradorActual.itemId})
+          });
+          const ver=await resp.json();
+          if (!resp.ok || !ver.ok || ver.folio!==folio || String(ver.itemId)!==String(borradorActual.itemId) ||
+              ver.integridadFinanciera?.estado!=='COINCIDE' ||
+              ver.estado?.controles?.financiamientoAplicadoUtc?.valor!==valor('financiamientoAplicadoUtc'))
+            throw crearErrorGuardadoParcial();
+        } catch {throw crearErrorGuardadoParcial();}
+        window.__revision2D=null;
+        const forma=document.getElementById('formaPago');
+        forma.disabled=false; delete forma.dataset.revision2D;
+      }
       actualizarEstadoUI();
-      mostrarMensajeLocal(`Corrida financiera aplicada y guardada en el expediente ${folio}.`, 'ok');
-      responderAck(event.source, true, 'Corrida aplicada correctamente. Ya puedes regresar a Solicitud de Venta.');
+      mostrarMensajeLocal(revisionResuelta ? 'Financiamiento actualizado y verificado. Puedes continuar.' : `Corrida financiera aplicada y guardada en el expediente ${folio}.`, 'ok');
+      responderAck(event.source, msg.operationId, true, 'Corrida aplicada correctamente. Ya puedes regresar a Solicitud de Venta.');
     } finally {
+      medicionActiva = null;
       aplicando = false;
       window.__solicitudFinanciamientoEnCurso = false;
-      if (form) form.inert = Boolean(inertAnterior);
+      if (form) form.inert = !!window.__sdvRecuperacionPendiente || Boolean(inertAnterior);
       if (boton) boton.disabled = false;
     }
   }
@@ -479,6 +639,7 @@
     formData.append('archivo', new Blob([buffer], { type: 'application/pdf' }), nombrePdf);
     const revision = window.solicitudVentaRevisionParaArchivo(folio);
     formData.append('revision', revision);
+    if (window.__revision2D) formData.append('revision2D',window.__revision2D.permiso);
 
     const response = await fetch('/api/solicitud-venta/archivos.php', {
       method: 'POST',
@@ -487,14 +648,20 @@
     });
 
     const data = await response.json().catch(() => null);
+    if (data?.error === 'FINANCE_INTEGRITY_PENDING') window.qaProtegerFinanzas?.({folio,itemId:borradorActual.itemId});
     if (!response.ok || !data?.ok) throw new Error(data?.message || data?.error || `HTTP ${response.status}`);
     window.solicitudVentaAceptarRevisionArchivo(folio, revision, data);
+    if (window.__revision2D) {
+      if (!data.pdf2D) throw crearErrorGuardadoParcial();
+      window.__revision2D.pdf=data.pdf2D;
+    }
     return data;
   }
 
-  function responderAck(target, ok, message) {
+  function responderAck(target, operationId, ok, message, parcial=false) {
     try {
-      target?.postMessage({ type: MSG_ACK, ok: Boolean(ok), message: String(message || '') }, ORIGIN);
+      if (!target || target.closed || !target.location.pathname.startsWith('/financiamiento/')) return;
+      target.postMessage({ type: MSG_ACK, operationId, parcial, ok: Boolean(ok), message: String(message || '') }, ORIGIN);
     } catch (_) {}
   }
 
@@ -519,6 +686,17 @@
     const status = document.getElementById('financiamientoIntegracionStatus');
     const summary = document.getElementById('financiamientoIntegracionSummary');
     if (!status || !summary) return;
+    const abrir=document.getElementById('btnAbrirFinanciamiento');
+    if (abrir) abrir.textContent=window.__revision2D?'Revisar financiamiento →':'Calcular financiamiento →';
+    if (window.__revision2D) {
+      status.className='fin-integracion-status warn';
+      const d=window.__revision2D.datos;
+      status.textContent='Financiamiento pendiente de revisión. SharePoint registra '+d.mensualidades+
+        ' meses, tasa de '+d.interesFinanciamiento+'% y '+d.pagosAnuales+
+        ' anualidades. Revisa los importes y aplica nuevamente la corrida antes de enviar.';
+      summary.hidden=true;
+      return;
+    }
 
     if (valor('formaPago') !== 'CREDITO') {
       status.className = 'fin-integracion-status';
