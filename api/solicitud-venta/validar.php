@@ -9,7 +9,6 @@ header('X-Content-Type-Options: nosniff');
 require_once __DIR__ . '/_common.php';
 define('SV_COMPARAR',true);
 require_once __DIR__ . '/_integridad-financiera.php';
-require_once __DIR__ . '/reglas-pago-ui.php';
 require_once __DIR__ . '/folio.php';
 require_once __DIR__ . '/evidencias-venta.php';
 require_once __DIR__ . '/notificaciones-flujo.php';
@@ -149,7 +148,6 @@ try {
         return ((int) ($fa['Componente_Numero'] ?? 0)) <=> ((int) ($fb['Componente_Numero'] ?? 0));
     });
 
-    svUiPagoExigir($principalFields, $items);
 
     // field_2 conserva la fecha/hora efectiva en la que el vendedor envia la
     // solicitud al flujo de Vo.Bo. Antes solo recibia la fecha del formulario,
@@ -350,7 +348,7 @@ function obtenerItemsGrupo(
     string $grupo,
     array $principal
 ): array {
-    $campos = 'Title,field_1,Vendedor_Correo,Solicitud_Grupo,Componente_Numero,Componente_Total,Tipo_Componente,Tipo_Solicitud,field_47,Monto_Componente';
+    $campos = 'Title,field_1,Vendedor_Correo,Solicitud_Grupo,Componente_Numero,Componente_Total';
 
     // Lectura determinista. La consulta anterior intentaba primero un filtro
     // sobre Solicitud_Grupo con HonorNonIndexedQueriesWarningMayFailRandomly.
