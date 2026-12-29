@@ -174,7 +174,9 @@
       for (const file of files) {
         const key = `${file.name}:${file.size}:${file.lastModified}`;
         if (uploaded.has(key)) continue;
-        await subirArchivo(folio, tipo, file);
+        const preparar = window.solicitudVentaExtras?.prepararAdjunto;
+        const adjunto = preparar ? await preparar(file,tipo) : file;
+        await subirArchivo(folio, tipo, adjunto);
         uploaded.add(key);
         card.dataset.uploadedKeys = Array.from(uploaded).join("|");
         card.dataset.archivoCargado = "1";

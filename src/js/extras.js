@@ -438,13 +438,14 @@
       const uploaded = new Set((card.dataset.uploadedKeys || "").split("|").filter(Boolean));
 
       for (const file of archivos) {
-        validarArchivo(file);
+        if (!candidatoFoto(file,tipo)) validarArchivo(file);
         const key = `${file.name}:${file.size}:${file.lastModified}`;
         if (uploaded.has(key)) continue;
         const estado = card.querySelector(".file-status");
         if (estado) estado.textContent = "Cargando " + file.name + "…";
         try {
-          await subirArchivo(folio, tipo, file);
+          const adjunto = await prepararAdjunto(file,tipo);
+          await subirArchivo(folio, tipo, adjunto);
           uploaded.add(key);
           card.dataset.uploadedKeys = Array.from(uploaded).join("|");
           card.dataset.archivoCargado = "1";
@@ -478,6 +479,105 @@
       if (!firmaDisponible(state)) throw new Error("Falta una firma obligatoria.");
       if (state.tieneFirma && state.uploadedVersion !== state.version) await subirFirma(folio, state);
     }
+  }
+
+  // Patch 03. Solo se transforma la copia que se envía.
+  const preparados = new WeakMap();
+  const tiposFoto = new Set(["image/jpeg", "image/png", "image/webp"]);
+  const destinosFoto = new Set(["ID_TITULAR", "ID_SUSTITUTO", "COMPROBANTE_PAGO", "COMPROBANTE_DOMICILIO", "OTRO"]);
+
+  function candidatoFoto(file, tipo) {
+    return destinosFoto.has(tipo) && tiposFoto.has(file.type) &&
+      file.size >= 200000 && file.size <= 25 * 1024 * 1024;
+  }
+
+  // Inspección acotada antes de asignar memoria para decodificar.
+  function dimensionesFoto(d, tipo) {
+    const byte = i => d.getUint8(i);
+    const tag = i => String.fromCharCode(byte(i), byte(i+1), byte(i+2), byte(i+3));
+    if (tipo === "image/jpeg" && d.getUint16(0) === 0xffd8) {
+      let i = 2;
+      while (i < d.byteLength && byte(i++) === 255) {
+        while (byte(i) === 255) i++;
+        const marker = byte(i++);
+        const len = d.getUint16(i);
+        if (len < 2 || i + len > d.byteLength) return null;
+        if ([192,193,194].includes(marker) && len >= 8) return [d.getUint16(i+5), d.getUint16(i+3)];
+        if (marker === 218 || marker === 217) return null;
+        i += len;
+      }
+    }
+    if (tipo === "image/png" && d.getUint32(0) === 0x89504e47 && d.getUint32(4) === 0x0d0a1a0a && tag(12) === "IHDR") {
+      if (![0,2,3,4,6].includes(byte(25))) return null;
+      for (let i=33; i+8 <= d.byteLength; i+=12+d.getUint32(i)) {
+        const t = tag(i+4);
+        if (t === "acTL" || t === "tRNS") return null;
+        if (t === "IDAT") return [d.getUint32(16),d.getUint32(20)];
+      }
+    }
+    if (tipo === "image/webp" && tag(0) === "RIFF" && tag(8) === "WEBP") {
+      const t = tag(12);
+      if (t === "VP8X" && !(byte(20) & 2)) {
+        const size = i => 1 + d.getUint16(i,true) + 65536 * byte(i+2);
+        return [size(24),size(27)];
+      }
+      if (t === "VP8 ") return [d.getUint16(26,true)&16383,d.getUint16(28,true)&16383];
+      if (t === "VP8L" && byte(20) === 47) {
+        const bits = d.getUint32(21,true);
+        return [(bits&16383)+1, ((bits>>>14)&16383)+1];
+      }
+    }
+    return null;
+  }
+
+  async function comprimirFoto(file) {
+    const header = new DataView(await file.slice(0,524288).arrayBuffer());
+    const dim = dimensionesFoto(header,file.type);
+    if (!dim || !dim[0] || !dim[1] || dim[0]*dim[1] > 48000000) return file;
+    const img = new Image();
+    const canvas = document.createElement("canvas");
+    const url = URL.createObjectURL(file);
+    try {
+      img.src = url;
+      await img.decode();
+      const w = img.naturalWidth, h = img.naturalHeight;
+      if (w*h !== dim[0]*dim[1]) return file;
+      const ctx = canvas.getContext("2d", {willReadFrequently:file.type !== "image/jpeg"});
+      if (!ctx) return file;
+      if (file.type !== "image/jpeg") {
+        canvas.width = w;
+        canvas.height = Math.min(128,h);
+        for (let y=0; y<h; y+=128) {
+          const rows = Math.min(128,h-y);
+          ctx.clearRect(0,0,w,rows);
+          ctx.drawImage(img,0,y,w,rows,0,0,w,rows);
+          const data = ctx.getImageData(0,0,w,rows).data;
+          for (let i=3; i<data.length; i+=4) if (data[i] !== 255) return file;
+        }
+      }
+      const ratio = Math.min(1,1920/Math.max(w,h));
+      canvas.width = Math.max(1,Math.round(w*ratio));
+      canvas.height = Math.max(1,Math.round(h*ratio));
+      ctx.imageSmoothingQuality = "high";
+      ctx.drawImage(img,0,0,canvas.width,canvas.height);
+      const result = await new Promise(resolve => canvas.toBlob(resolve,"image/jpeg",0.75));
+      if (!result || result.type !== "image/jpeg" || !result.size || result.size >= file.size) return file;
+      return new File([result],file.name.replace(/\.[^.]+$/,"")+".jpg",
+        {type:result.type,lastModified:file.lastModified});
+    } finally {
+      URL.revokeObjectURL(url);
+      canvas.width = 0;
+      img.removeAttribute("src");
+    }
+  }
+
+  async function prepararAdjunto(file,tipo) {
+    if (candidatoFoto(file,tipo)) {
+      if (!preparados.has(file)) preparados.set(file,comprimirFoto(file).catch(() => file));
+      file = await preparados.get(file);
+    }
+    validarArchivo(file);
+    return file;
   }
 
   function validarArchivo(file) {
@@ -706,6 +806,7 @@
 
   window.solicitudVentaExtras = {
     capturarEstadoExpediente,
-    restaurarEstadoExpediente
+    restaurarEstadoExpediente,
+    prepararAdjunto
   };
 })();
