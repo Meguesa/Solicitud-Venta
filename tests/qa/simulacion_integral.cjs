@@ -401,6 +401,36 @@ async function main(){
  const assets=await page.locator('script[src],link[rel="stylesheet"][href]').evaluateAll(nodes=>nodes.map(n=>n.getAttribute('src')||n.getAttribute('href')).filter(s=>/^(?:[a-zA-Z0-9_-]+)\.(js|css)\?/.test(s)));
  assert(assets.length>10,'Faltan recursos versionados');
  assert(assets.every(s=>/\?v=[0-9a-f]{20}$/.test(s)),'Recursos propios sin hash de contenido');
+ // Patch 03. Probar con un JPEG real sin alterar los campos del formulario.
+ const foto03 = await page.evaluate(async () => {
+   const preparar = window.solicitudVentaExtras.prepararAdjunto;
+   const canvas = document.createElement('canvas');
+   canvas.width = 2560;
+   canvas.height = 1440;
+   const ctx = canvas.getContext('2d');
+   ctx.fillStyle = '#236485';
+   ctx.fillRect(0, 0, canvas.width, canvas.height);
+   const blob = await new Promise(resolve => canvas.toBlob(resolve, 'image/jpeg', 0.98));
+   const foto = new File([blob, new Uint8Array(220000)], 'ID_TITULAR_FRENTE.jpeg', {type:'image/jpeg'});
+   const salida = await preparar(foto, 'ID_TITULAR');
+   const vista = await createImageBitmap(salida);
+   const medidas = [vista.width, vista.height];
+   vista.close();
+   const pdf = new File([new Uint8Array(220000)], 'prueba.pdf', {type:'application/pdf'});
+   const pequena = new File([blob], 'mini.jpg', {type:'image/jpeg'});
+   return {
+     medidas, nombre: salida.name, tipo: salida.type,
+     ahorro: salida.size > 0 && salida.size < foto.size,
+     repetida: await preparar(foto, 'ID_TITULAR') === salida,
+     pdf: await preparar(pdf, 'COMPROBANTE_PAGO') === pdf,
+     firma: await preparar(foto, 'FIRMA_CLIENTE') === foto,
+     pequena: pequena.size < 200000 && await preparar(pequena, 'OTRO') === pequena
+   };
+ });
+ assert.deepEqual(foto03, {
+   medidas: [1920,1080], nombre:'ID_TITULAR_FRENTE.jpg', tipo:'image/jpeg',
+   ahorro:true, repetida:true, pdf:true, firma:true, pequena:true
+ });
  await page.locator('#docTitularFrenteArchivo').setInputFiles({name:'ficticio.png',mimeType:'image/png',buffer:Buffer.from('solo prueba; no es una identificación real')});
  const card=page.locator('[data-document-key="ID_TITULAR_FRENTE"]');
  assert.match(await card.locator('.file-status').textContent(),/pendiente de guardar/i);
