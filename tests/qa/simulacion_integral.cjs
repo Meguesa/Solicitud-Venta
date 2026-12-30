@@ -25,7 +25,11 @@ function fixture(tipo,operacion,pago,opts={}){
   // Reproducir SharePoint: los IDs no guardan relación con el consecutivo anual.
   const items={'73':{id:'73',fields:main}};
   if(opts.multi)items['74']={id:'74',fields:{...main,Title:folio+'-02',Componente_Numero:2,Es_Principal:false,Tipo_Componente:'NICHO',Tipo_Solicitud:'NICHO',Precio_Base_Componente:40000,Monto_Componente:40000}};
-  save({items,files:{}});
+  // Metadatos de expedientes anteriores al índice. Se mantienen separados de los archivos generados durante cada caso.
+  const docs04 = ['ID_TITULAR','ID_SUSTITUTO'].flatMap(tipo =>
+    ['FRENTE','REVERSO'].map(lado => tipo+'_20261201_120000_aabbcc_'+tipo+'_'+lado+'.jpg'));
+  docs04.push('COMPROBANTE_DOMICILIO_20261201_120000_aabbcc_doc.jpg','COMPROBANTE_PAGO_20261201_120000_aabbcc_doc.jpg');
+  save({items,files:{},docs04});
 }
 async function post(endpoint,body,actor='vendedor'){
   const res=await fetch(base+'/api/solicitud-venta-qa/'+endpoint,{method:'POST',headers:{'Content-Type':'application/json','X-QA-Actor':actor},body:JSON.stringify(body)});
@@ -98,6 +102,25 @@ async function main(){
  fs.cpSync('_deploy_qa',doc,{recursive:true});
  // Solo modificar una copia temporal, fuera del directorio publicable.
  fs.copyFileSync('tests/qa/graph_simulado.php',path.join(api,'_common.php'));
+ // El transporte documental también debe permanecer dentro de la simulación.
+ const docsPath=path.join(api,'_documentos-expediente.php');
+ const docsCode=fs.readFileSync(docsPath,'utf8');
+ const transport=/function p04Raw\([^)]*\): array\s*\{/;
+ assert(transport.test(docsCode),'Transporte documental ausente');
+ fs.writeFileSync(docsPath,docsCode.replace(transport,m=>m+`
+    if ($method!=='GET') throw new RuntimeException('Escritura documental no simulada.');
+    $path04=rawurldecode((string)parse_url($url,PHP_URL_PATH));
+    if ($path04==='/v1.0/drives/drive-fixture/root:/${folio}') {
+        $reply=['id'=>'folder-fixture','folder'=>[]];
+    } elseif ($path04==='/v1.0/drives/drive-fixture/items/folder-fixture/children') {
+        $reply=['value'=>[]];
+        foreach (fixtureRead()['docs04'] as $name)
+            $reply['value'][]=['id'=>'qa-'.$name,'name'=>$name,'file'=>[],'size'=>10,'eTag'=>'v1'];
+    } else {
+        $reply=svCurlJson($url,$method,$headers,$body);
+    }
+    return [200,json_encode($reply,JSON_THROW_ON_ERROR)];
+ `));
  const hist=path.join(api,'historial-correcciones.php');let histCode=fs.readFileSync(hist,'utf8');
  const histSig='function svHistBytes(string $token,string $drive,string $id,int $max): string {';
  assert(histCode.includes(histSig));histCode=histCode.replace(histSig,histSig+' return qaHistBytes($token,$drive,$id,$max);');fs.writeFileSync(hist,histCode);
@@ -585,6 +608,15 @@ async function main(){
      await ok('servicios.php',{folio,componentes:[componente],registros:synced.registros});
      assert.equal(read().items['73'].fields.field_4,'VI-ATMADLX-9001');
    }
+ });
+ await runCase('04: impedir firma remota si falta reverso del titular',async()=>{
+   fixture('SERVICIO','PREVISION','CONTADO');
+   const missing=read();
+   missing.docs04=missing.docs04.filter(n=>!n.endsWith('ID_TITULAR_REVERSO.jpg'));
+   save(missing);
+   const result=await no('preparar-firma-remota.php',{folio},'QA04_REQUIRED');
+   assert.match(result.message,/ID_TITULAR_REVERSO/);
+   assert.deepEqual(read(),missing);
  });
  // 3 tipos x 2 operaciones x 2 pagos: endpoint real de inicio y pantalla real de firma.
  for(const tipo of ['SERVICIO','LOTE','NICHO'])for(const operacion of ['PREVISION','USO INMEDIATO'])for(const pago of ['CONTADO','CREDITO']){

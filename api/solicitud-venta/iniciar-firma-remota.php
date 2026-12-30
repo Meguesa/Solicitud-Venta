@@ -7,6 +7,7 @@ header('Cache-Control: no-store');
 header('X-Content-Type-Options: nosniff');
 
 require_once __DIR__ . '/_common.php';
+require_once __DIR__ . '/_documentos-expediente.php';
 require_once __DIR__ . '/folio.php';
 require_once __DIR__ . '/evidencias-venta.php';
 require_once __DIR__ . '/importes-venta.php';
@@ -85,6 +86,7 @@ try {
     ];
 
     $driveId = frObtenerDriveExpedientes($token, $config['siteId']);
+    p04Exigir($token,$driveId,$folio,$principalFields);
     frAsegurarCarpeta($token, $driveId, $folio);
     svAutorizacionVendedorRegistrar($token, $config, $driveId, $folio, $itemIdPrincipal, $items, $claims, 'ENVIO_A_FIRMA', $snapshot);
     frGuardarJson($token, $driveId, $folio, '_FIRMA_REMOTA.json', $estadoFirma);

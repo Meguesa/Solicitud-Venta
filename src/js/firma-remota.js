@@ -100,8 +100,9 @@
     if (document.getElementById("modalidadFirma")?.value !== "REMOTA") return;
     event.preventDefault();
     event.stopImmediatePropagation();
-    if (enviando || window.__solicitudGuardandoExpediente || window.__solicitudGuardadoCompletoEnCurso) return;
+    if (window.sdv04.busy || enviando || window.__solicitudGuardandoExpediente || window.__solicitudGuardadoCompletoEnCurso) return;
     enviando = true;
+    window.sdv04.start("Guardando la solicitud antes de la firma…");
 
     const btnValidate = document.getElementById("btnValidate");
     if (btnValidate) btnValidate.disabled = true;
@@ -117,20 +118,24 @@
       const folio = obtenerFolioActual();
       if (!folio) throw new Error("No fue posible obtener el folio de la solicitud.");
 
-      await subirDocumentosSeleccionados(folio);
+      window.sdv04.step("Verificando los documentos pendientes…");
+      await window.solicitudVentaExtras.subirDocumentosPendientes(folio);
 
       if (window.solicitudVentaPersistencia?.guardarEstadoActual) {
         await window.solicitudVentaPersistencia.guardarEstadoActual();
       }
 
       mostrarMensaje("Generando enlace seguro para firma del cliente...");
+      window.sdv04.step("Comprobando el expediente para firma remota…");
       const resultado = await iniciarFirmaRemota(folio, capturarDetalleSolicitud());
       finalizarEnvioRemoto(resultado);
+      window.sdv04.end("Enlace de firma generado.");
     } catch (error) {
       console.error("Error al iniciar firma remota:", error);
+      window.sdv04.end(window.sdv04.friendly(error),true);
       if (btnValidate) btnValidate.disabled = false;
       actualizarModalidad();
-      mostrarMensaje(`No fue posible enviar a firma: ${error.message || error}`, "error");
+      mostrarMensaje(`No fue posible enviar a firma: ${window.sdv04.friendly(error)}`, "error");
     } finally {
       enviando = false;
     }
@@ -161,53 +166,6 @@
 
   }
 
-  async function subirDocumentosSeleccionados(folio) {
-    const cards = Array.from(document.querySelectorAll("#documentosSection .upload-card:not([hidden])"));
-    for (const card of cards) {
-      const tipo = card.dataset.documentType || "OTRO";
-      const uploaded = new Set((card.dataset.uploadedKeys || "").split("|").filter(Boolean));
-      const files = [];
-      card.querySelectorAll('input[type="file"]').forEach((input) => {
-        if (input.files) files.push(...Array.from(input.files));
-      });
-
-      for (const file of files) {
-        const key = `${file.name}:${file.size}:${file.lastModified}`;
-        if (uploaded.has(key)) continue;
-        const preparar = window.solicitudVentaExtras?.prepararAdjunto;
-        const adjunto = preparar ? await preparar(file,tipo) : file;
-        await subirArchivo(folio, tipo, adjunto);
-        uploaded.add(key);
-        card.dataset.uploadedKeys = Array.from(uploaded).join("|");
-        card.dataset.archivoCargado = "1";
-      }
-      card.dataset.uploadedKeys = Array.from(uploaded).join("|");
-    }
-  }
-
-  async function subirArchivo(folio, tipoDocumento, file) {
-    const token = await window.solicitudVentaAuth.getBackendAccessToken();
-    if (!token) throw new Error("No fue posible obtener autorización para cargar el expediente.");
-
-    const formData = new FormData();
-    formData.append("folio", folio);
-    formData.append("itemId", typeof borradorActual !== 'undefined' ? String(borradorActual.itemId || '') : '');
-    formData.append("tipoDocumento", tipoDocumento);
-    formData.append("archivo", file, file.name);
-    const revision = window.solicitudVentaRevisionParaArchivo(folio);
-    formData.append("revision", revision);
-
-    const response = await fetch("/api/solicitud-venta/archivos.php", {
-      method: "POST",
-      headers: { Authorization: `Bearer ${token}` },
-      body: formData
-    });
-    const data = await response.json().catch(() => null);
-    if (!response.ok || !data?.ok) throw new Error(data?.message || data?.error || `HTTP ${response.status}`);
-    window.solicitudVentaAceptarRevisionArchivo(folio, revision, data);
-    return data;
-  }
-
   async function iniciarFirmaRemota(folio, detalleSolicitud) {
     const token = await window.solicitudVentaAuth.getBackendAccessToken();
     if (!token) throw new Error("No fue posible obtener autorización para generar el enlace de firma.");
@@ -218,7 +176,7 @@
       body: JSON.stringify({ folio, itemId: typeof borradorActual !== 'undefined' ? String(borradorActual.itemId || '') : '', detalleSolicitud })
     });
     const data = await response.json().catch(() => null);
-    if (!response.ok || !data?.ok) throw new Error(data?.message || data?.error || `HTTP ${response.status}`);
+    if (!response.ok || !data?.ok) throw window.sdv04.error(data,response.status);
     return data;
   }
 

@@ -8,6 +8,7 @@ header('X-Content-Type-Options: nosniff');
 
 require_once __DIR__ . '/_common.php';
 require_once __DIR__ . '/folio.php';
+require_once __DIR__.'/_adjuntos04.php';
 
 if (($_SERVER['REQUEST_METHOD'] ?? '') !== 'POST') {
     svResponderError(405, 'METHOD_NOT_ALLOWED', 'Metodo no permitido.');
@@ -42,6 +43,7 @@ try {
     $itemIdReal = trim((string) ($principal['id'] ?? $itemId));
     $fields = is_array($principal['fields'] ?? null) ? $principal['fields'] : [];
     pfrValidarPrincipal($fields, $folio, $correoUsuario);
+    p04Exigir($token,p04cDrive($token,$config['siteId']),$folio,$fields);
 
     // La autorización del vendedor se registra en iniciar-firma-remota.php, después de validar el grupo completo.
     $url = 'https://graph.microsoft.com/v1.0/sites/' . rawurlencode($config['siteId'])

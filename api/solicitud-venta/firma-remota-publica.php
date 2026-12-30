@@ -8,6 +8,7 @@ header('X-Content-Type-Options: nosniff');
 header('X-Robots-Tag: noindex, nofollow, noarchive');
 
 require_once __DIR__ . '/_common.php';
+require_once __DIR__ . '/_documentos-expediente.php';
 require_once __DIR__ . '/folio.php';
 require_once __DIR__ . '/evidencias-venta.php';
 require_once __DIR__ . '/notificaciones-flujo.php';
@@ -82,6 +83,7 @@ try {
         svResponderError(409, 'ENGANCHE_CONSENT_REQUIRED', 'Debes leer y aceptar las condiciones del enganche antes de firmar.');
     }
     $firmaDataUrl = trim((string) ($payload['firmaDataUrl'] ?? ''));
+    p04Exigir($graphToken,$driveId,$folio,$principalFields);
     if (!preg_match('/^data:image\/png;base64,(.+)$/s', $firmaDataUrl, $firmaMatch)) {
         svResponderError(400, 'INVALID_SIGNATURE', 'La firma no tiene un formato valido.');
     }

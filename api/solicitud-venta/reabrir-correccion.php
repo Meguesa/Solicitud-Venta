@@ -7,6 +7,7 @@ header('Cache-Control: no-store');
 header('X-Content-Type-Options: nosniff');
 
 require_once __DIR__ . '/_common.php';
+require_once __DIR__ . '/_documentos-expediente.php';
 require_once __DIR__ . '/correccion-estado.php';
 
 if (($_SERVER['REQUEST_METHOD'] ?? '') !== 'POST') {
@@ -118,6 +119,7 @@ try {
         svResponderError(409,'CORRECTION_SNAPSHOT_UNAVAILABLE','No fue posible verificar la recuperación completa. No se modificó la información; solicita revisión de Sistemas y no captures otro folio.');
     }
 
+    $estadoOriginal=p04Restaurar($estadoOriginal,$graphToken,$driveId,$folio,true);
     $actualizados=0;
     foreach($items as $item) {
         $fields=$item['fields']??[];

@@ -7,6 +7,7 @@ header('Cache-Control: no-store');
 header('X-Content-Type-Options: nosniff');
 
 require_once __DIR__ . '/_common.php';
+require_once __DIR__ . '/_documentos-expediente.php';
 define('SV_COMPARAR',true);
 require_once __DIR__ . '/_integridad-financiera.php';
 require_once __DIR__ . '/folio.php';
@@ -136,6 +137,7 @@ try {
         if ($usuarioEstado === '' || !hash_equals($usuarioEstado, $correoUsuario)) throw new RuntimeException('El estado guardado pertenece a otro usuario.');
         if (!is_array($estado)) throw new RuntimeException('El estado guardado no contiene datos validos.');
 
+        $estado=p04Restaurar($estado,$graphToken,$driveId,$folio,true);
         $integridad=qaComparar($fields,$estado);
         if (qaBloqueado($integridad)) {
             if (qa2Apto($fields,$documento) && !empty($registro['eTag']??$registro['@odata.etag']??'')) {
@@ -163,6 +165,7 @@ try {
     $etapa = 'RECONSTRUIR_SHAREPOINT';
     $integridad=qaActiva($fields)?qaIncierto():['estado'=>'NO_APLICA','diferencias'=>[]];
     $estado = qaBloqueado($integridad)?[]:reconstruirEstadoDesdeFields($fields);
+    $estado=p04Restaurar($estado,$graphToken,$driveId??'',$folio,true);
 
     http_response_code(200);
     echo json_encode([

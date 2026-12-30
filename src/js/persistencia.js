@@ -6,7 +6,9 @@
   let estadoOriginalCorreccion = null;
   const esCorreccion = () => new URLSearchParams(location.search).get('correccion') === '1';
   let cambios = 0, confirmado = 0, firmaPendiente = false, temporizador;
-  const esperaAutoguardado = 25000;
+  const esperaAutoguardado = 5000;
+  const esperaArchivos04 = 250;
+  let seleccion04 = 0;
 
   function editable() {
     if (window.__sdvRecuperacionPendiente) return false;
@@ -15,7 +17,7 @@
     return !params.has('resumen') && (!esCorreccion() || window.__svCorreccionLista === true) && estatus === 'BORRADOR';
   }
   function ocupado() {
-    return restaurando || window.__solicitudGuardandoExpediente || window.__solicitudGuardadoCompletoEnCurso ||
+    return restaurando || window.sdv04?.busy || window.__solicitudGuardandoExpediente || window.__solicitudGuardadoCompletoEnCurso ||
       window.__solicitudFinanciamientoEnCurso || document.getElementById('btnSaveDraft')?.disabled;
   }
   function pendiente() { return cambios !== confirmado || firmaPendiente; }
@@ -27,20 +29,21 @@
       nodo.hidden = !texto;
     }
   }
-  function programarGuardado(ms = esperaAutoguardado) {
+  function programarGuardado(ms = seleccion04 > confirmado ? esperaArchivos04 : esperaAutoguardado) {
     clearTimeout(temporizador);
     temporizador = setTimeout(autoguardar, ms);
   }
   function registrarCambio(event) {
     if (restaurando || !editable() || !event.isTrusted || event.target.closest?.('#wizardSummary')) return;
     cambios++;
+    if (event.target.type === 'file' && event.target.closest?.('#documentosSection')) seleccion04 = cambios;
     if (event.type === 'pointerdown' || event.target.closest?.('[data-clear-signature]')) firmaPendiente = true;
     estadoCaptura('Cambios sin guardar.');
     programarGuardado();
   }
   async function autoguardar() {
     if (!editable() || cambios === confirmado) return;
-    if (ocupado() || corridaAbierta()) { programarGuardado(5000); return; }
+    if (ocupado() || corridaAbierta()) { programarGuardado(seleccion04 > confirmado ? 450 : 5000); return; }
     const componentes = window.solicitudVentaComponentesObtener?.() || [];
     const faltanComponentes = !componentes.length || componentes.some(c =>
       !c.tipoSolicitud || !c.tipoOperacion || !c.tipoVentaProcap ||
@@ -319,7 +322,7 @@
     };
   }
 
-  function protegerFinanzas(ref, diagnostico, continuar) {
+  function protegerFinanzas(ref, diagnostico, continuar, falloCarga=false) {
     clearTimeout(temporizador);
     window.__sdvRecuperacionPendiente = true;
     window.__sdvEstadoRestauracion = 'RECUPERACION_PENDIENTE';
@@ -355,11 +358,11 @@
       };
       diferencias.push({campo,borrador:formato(d.borrador),lista:formato(d.lista)});
     }
-    const titulo = crear(panel,'h2',continuar ? 'Financiamiento pendiente de revisión' : diferencias.length ? 'Diferencias en el guardado financiero' : 'Verificación financiera pendiente');
+    const titulo = crear(panel,'h2',falloCarga?'No se pudo abrir el borrador':continuar ? 'Financiamiento pendiente de revisión' : diferencias.length ? 'Diferencias en el guardado financiero' : 'Verificación financiera pendiente');
     titulo.id = 'qaTitulo';
     titulo.style.cssText = 'margin:0 0 10px;font-size:20px';
     crear(panel,'strong',ref.folio);
-    crear(panel,'p',diferencias.length ?
+    crear(panel,'p',falloCarga?'Verifica tu conexión y pulsa Verificar nuevamente. Si el problema persiste, contacta a Sistemas.':diferencias.length ?
       'Los datos del borrador y de la lista de SharePoint no coinciden.' :
       'No se pudo confirmar el estado del borrador. No repitas la operación.');
     if (diferencias.length) {
@@ -417,6 +420,8 @@
     if (folioMemoria && folioMemoria !== referencia.folio) { window.__sdvEstadoRestauracion = 'ERROR'; return; }
 
     restaurando = true;
+    const inicio04=()=>window.sdv04?.start('Cargando borrador '+referencia.folio+'…');
+    inicio04();
     window.__sdvEstadoRestauracion = 'RESTAURANDO';
     const form = document.getElementById('solicitudForm');
     const inertAntes = form?.inert;
@@ -427,7 +432,8 @@
       }
 
       const token = await window.solicitudVentaAuth.getBackendAccessToken();
-      if (!token) return;
+      if (!token) throw new Error('Vuelve a iniciar sesión.');
+      window.sdv04?.step('Recuperando datos y documentos de SharePoint…');
 
       const response = await fetch('/api/solicitud-venta/estado-borrador.php', {
         method: 'POST',
@@ -450,7 +456,9 @@
 
       const d = data.integridadFinanciera;
       if (d?.estado==='INCONSISTENTE' && d.permiso && d.condiciones && data.estado?.controles && data.revision) {
+        window.sdv04?.end('');
         await new Promise(resolve=>protegerFinanzas({folio:data.folio,itemId:data.itemId},d,resolve));
+        inicio04();
         window.__sdvRecuperacionPendiente=false;
         window.__sdvEstadoRestauracion='RESTAURANDO';
         window.__revision2D={folio:data.folio,permiso:d.permiso,datos:d.condiciones};
@@ -458,10 +466,11 @@
         protegerFinanzas({folio:data.folio,itemId:data.itemId},d);
         return;
       }
+      window.sdv04?.step('Restaurando la solicitud…');
       const estado = data.estado || {};
       aplicarControles(estado.controles || {});
       await restaurarComponentesUI(estado.componentes || [], estado.distribucion || {});
-      window.solicitudVentaExtras?.restaurarEstadoExpediente?.(estado.expediente || { documentos: {}, firmas: {} });
+      await window.solicitudVentaExtras?.restaurarEstadoExpediente?.(estado.expediente || { documentos: {}, firmas: {} });
 
       if (typeof borradorActual !== 'undefined') {
         borradorActual.itemId = String(data.itemId || referencia.itemId || '');
@@ -496,12 +505,14 @@
       window.__sdvEstadoRestauracion = 'ERROR';
       console.error('No fue posible recuperar el borrador activo:', error);
       if (typeof window.mostrarMensaje === 'function') {
-        window.mostrarMensaje(`No fue posible recuperar el borrador anterior: ${error.message || error}`, 'error');
+        window.mostrarMensaje(`No fue posible recuperar el borrador anterior: ${window.sdv04?.friendly(error) || error.message || error}`, 'error');
       }
     } finally {
       restaurando = false;
       if (window.__sdvEstadoRestauracion === 'RESTAURANDO') window.__sdvEstadoRestauracion = 'ERROR';
-      if (window.__sdvEstadoRestauracion === 'ERROR') protegerFinanzas(referencia);
+      const fallo04=window.__sdvEstadoRestauracion==='ERROR';
+      window.sdv04?.end(fallo04?'No se pudo abrir el borrador. Verifica nuevamente.':'',fallo04);
+      if (fallo04) protegerFinanzas(referencia,null,null,true);
       if (form) form.inert = !!window.__sdvRecuperacionPendiente || Boolean(inertAntes);
     }
   }
