@@ -100,7 +100,22 @@
     const solicitudUrl = `/solicitud-venta/?${params.toString()}`;
 
     const abrirSolicitud = () => {
-      if (!item.cancelacionIncompleta && !cancelando) window.location.href = solicitudUrl;
+      if (item.cancelacionIncompleta || cancelando || document.getElementById('sdvAbriendo')) return;
+      if (estatusBase==='BORRADOR' && !esCorreccion && !esRevisionCompleta) {
+        const box=document.createElement('aside');
+        box.id='sdvAbriendo';
+        box.setAttribute('role','status');
+        box.style.cssText='position:fixed;z-index:10000;bottom:16vh;left:50%;transform:translateX(-50%);width:min(430px,88vw);box-sizing:border-box;background:white;color:#163e58;padding:14px 18px;border-radius:12px;box-shadow:0 5px 28px #17374b38;border-left:5px solid #246588;font:600 15px/1.4 system-ui';
+        box.textContent='Cargando borrador '+folio+'…';
+        const bar=document.createElement('progress');
+        bar.setAttribute('aria-label','Cargando borrador');
+        bar.style.cssText='width:100%;height:9px;accent-color:#196086;margin-top:8px';
+        box.append(bar); document.body.append(box);
+        const clear=()=>box.remove();
+        window.addEventListener('pageshow',clear,{once:true});
+        setTimeout(clear,30000);
+      }
+      window.location.href = solicitudUrl;
     };
 
     card.addEventListener('click', (event) => {

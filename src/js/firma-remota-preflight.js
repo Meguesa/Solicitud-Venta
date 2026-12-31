@@ -230,7 +230,7 @@
       mostrarMensaje(`Nuevo enlace generado para ${folio}. Ya puedes copiarlo y compartirlo con el cliente.`, "ok");
     } catch (error) {
       console.error("Recuperar enlace de firma remota:", error);
-      mostrarMensaje(`No fue posible generar el enlace: ${error.message || error}`, "error");
+      mostrarMensaje(`No fue posible generar el enlace: ${window.sdv04.friendly(error)}`, "error");
     } finally {
       recuperando = false;
       if (button) button.disabled = false;
@@ -282,7 +282,7 @@
       habilitarEdicionCorreccion(String(data?.motivo || ""));
     } catch (error) {
       console.error("Preparar correccion del vendedor:", error);
-      mostrarMensaje(`No fue posible habilitar la correccion: ${error.message || error}`, "error");
+      mostrarMensaje(`No fue posible habilitar la correccion: ${window.sdv04.friendly(error)}`, "error");
     } finally {
       preparandoCorreccion = false;
     }
@@ -406,9 +406,10 @@
 
       const resultado = await response.json().catch(() => null);
       if (!response.ok || !resultado?.ok) {
-        throw new Error(resultado?.message || resultado?.error || `No fue posible preparar la firma remota (HTTP ${response.status}).`);
+        throw window.sdv04.error(resultado,response.status);
       }
 
+      window.sdv04.step("Solicitando el enlace de firma…");
       const finalResponse = await fetchAnterior(input, init);
       try {
         const copia = finalResponse.clone();

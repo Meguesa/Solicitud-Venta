@@ -7,6 +7,7 @@ header('Cache-Control: no-store');
 header('X-Content-Type-Options: nosniff');
 
 require_once __DIR__ . '/_common.php';
+require_once __DIR__ . '/_documentos-expediente.php';
 define('SV_COMPARAR',true);
 require_once __DIR__ . '/_integridad-financiera.php';
 require_once __DIR__ . '/folio.php';
@@ -53,6 +54,7 @@ try {
     if (!empty($payload['revision2D']) || !empty($payload['resolver2D'])) qaDenegar();
     qaVerificarAntes($graphToken,$config['siteId'],$principalFields,$folio,$itemIdPrincipal,$correoUsuario);
     svValidarIdentificacionPrincipal($principalFields);
+    p04Exigir($graphToken,svPdfDriveExpedientes($graphToken,$config['siteId']),$folio,$principalFields);
 
     $solicitudGrupo = strtoupper(trim((string) ($principalFields['Solicitud_Grupo'] ?? '')));
     if ($solicitudGrupo === '') $solicitudGrupo = $folio;

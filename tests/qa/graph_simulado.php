@@ -146,3 +146,77 @@ function qaHistBytes(string $token,string $drive,string $id,int $max): string {
     $bytes=base64_decode($b64,true);if($bytes===false||strlen($bytes)>$max)throw new RuntimeException('Size limit');
     return $bytes;
 }
+
+// Transporte documental de la prueba integral. No se realizan llamadas de red.
+function qaDocumentosRaw(string $url,string $method,array $headers,?string $body): array {
+    // La preparacion de firma busca primero la biblioteca por nombre.
+    if ($method==='GET' && explode('?', $url, 2)[0]==='https://graph.microsoft.com/v1.0/sites/site-fixture/drives') {
+        return [200,json_encode(svCurlJson($url,$method,$headers,$body),JSON_THROW_ON_ERROR)];
+    }
+    $base='https://graph.microsoft.com/v1.0/drives/drive-fixture/';
+    if (!str_starts_with($url,$base)) throw new RuntimeException('Unidad fuera del escenario');
+    $path=rawurldecode(explode('?',substr($url,strlen($base)),2)[0]);
+    $json=static fn(array $data,int $status=200)=>[$status,json_encode($data,JSON_THROW_ON_ERROR)];
+    $root='folder-fixture';
+    if ($method==='GET' && $path==='root:/SV-2026-000001') return $json(['id'=>$root,'folder'=>[]]);
+
+    $s=fixtureRead();
+    $items=$s['drive04']??[];
+    if (!isset($s['drive04'])) {
+        foreach ($s['docs04'] as $name) {
+            $id='qa-'.$name;
+            $items[$id]=['id'=>$id,'name'=>$name,'parentReference'=>['id'=>$root],
+                'file'=>[],'size'=>strlen($name),'eTag'=>'v1'];
+            $s['bytes04'][$id]=base64_encode($name);
+        }
+    }
+    if (!preg_match('~^items/([^/:]+)(/children|/content|:/([^/]+):/content)?$~D',$path,$m))
+        throw new RuntimeException('Ruta documental desconocida: '.$path);
+    $id=$m[1];
+    $suffix=$m[2]??'';
+    $item=$items[$id]??null;
+    if ($id!==$root && !$item) return [404,''];
+    if ($method==='GET' && $suffix==='/children') {
+        $children=array_filter($items,static fn($f)=>$f['parentReference']['id']===$id);
+        return $json(['value'=>array_values($children)]);
+    }
+    if ($method==='GET' && $suffix==='/content' && isset($s['bytes04'][$id]))
+        return [200,base64_decode($s['bytes04'][$id],true)];
+
+    $create=false;
+    if ($method==='POST' && $suffix==='/children') {
+        $data=json_decode($body,true,512,JSON_THROW_ON_ERROR);
+        if (!isset($data['folder'])) return [400,''];
+        $item=['name'=>$data['name'],'folder'=>[],'parentReference'=>['id'=>$id]];
+        $create=true;
+    } elseif ($method==='PUT' && isset($m[3])) {
+        $item=['name'=>$m[3],'file'=>[],'parentReference'=>['id'=>$id]];
+        $create=true;
+    } elseif ($item && (($method==='PUT' && $suffix==='/content') || ($method==='PATCH' && $suffix===''))) {
+        if (!in_array('If-Match: '.$item['eTag'],$headers,true)) return [412,''];
+        if ($method==='PATCH') {
+            $data=json_decode($body,true,512,JSON_THROW_ON_ERROR);
+            $item['name']=$data['name'];
+            $item['parentReference']=$data['parentReference'];
+        }
+    } else {
+        throw new RuntimeException('Operacion documental desconocida: '.$method.' '.$path);
+    }
+    if ($create) $id='doc-'.bin2hex(random_bytes(8));
+    $parent=$item['parentReference']['id'];
+    if ($parent!==$root && !isset($items[$parent]['folder'])) return [404,''];
+    foreach ($items as $other) {
+        if ($other['id']!==$id && $other['parentReference']['id']===$parent &&
+            strcasecmp($other['name'],$item['name'])===0) return [409,''];
+    }
+    if ($method==='PUT') {
+        $s['bytes04'][$id]=base64_encode($body);
+        $item['size']=strlen($body);
+    }
+    $item['id']=$id;
+    $item['eTag']=bin2hex(random_bytes(8));
+    $items[$id]=$item;
+    $s['drive04']=$items;
+    fixtureWrite($s);
+    return $json($item,$create?201:200);
+}

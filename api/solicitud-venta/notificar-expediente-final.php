@@ -17,6 +17,7 @@ require_once __DIR__ . '/pdf-final-layout.php';
 require_once __DIR__ . '/pdf-final-layout-v2.php';
 require_once __DIR__ . '/pdf-final-layout-v3.php';
 require_once __DIR__ . '/identificaciones-pdf.php';
+require_once __DIR__ . '/_adjuntos04.php';
 require_once __DIR__ . '/contratos-procap.php';
 
 function nefError(int $status, string $code, string $message): void
@@ -104,7 +105,7 @@ try {
     $sender = $mailConfig['sender'];
 
     // Volver a listar despues de generar el PDF para incorporar la version final guardada.
-    $archivos = nefListarArchivosExpediente($graphToken, $driveId, $folio);
+    $archivos = p04cElegir($graphToken,p04Datos($graphToken,$driveId,$folio),$principal,$folio);
     $adjuntos = [];
     foreach ($archivos as $archivo) {
         $nombre = trim((string) ($archivo['name'] ?? ''));

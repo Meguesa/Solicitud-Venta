@@ -19,12 +19,12 @@ function nefConsolidarIdentificacionesAdjuntos(
 ): array {
     $tipos = [
         'TITULAR' => [
-            'match' => static fn(string $upper): bool => str_contains($upper, 'ID_TITULAR'),
+            'match' => static fn(string $upper): bool => str_starts_with($upper, 'ID_TITULAR'),
             'archivo' => 'ID_TITULAR_' . $folio . '.pdf',
             'titulo' => 'IDENTIFICACION OFICIAL - TITULAR',
         ],
         'SUBSTITUTO' => [
-            'match' => static fn(string $upper): bool => str_contains($upper, 'ID_SUSTITUTO') || str_contains($upper, 'ID_SUBSTITUTO'),
+            'match' => static fn(string $upper): bool => str_starts_with($upper, 'ID_SUSTITUTO') || str_starts_with($upper, 'ID_SUBSTITUTO'),
             'archivo' => 'ID_SUBSTITUTO_' . $folio . '.pdf',
             'titulo' => 'IDENTIFICACION OFICIAL - SUBSTITUTO',
         ],

@@ -7,6 +7,7 @@ header('Cache-Control: no-store');
 header('X-Content-Type-Options: nosniff');
 
 require_once __DIR__ . '/_common.php';
+require_once __DIR__ . '/_documentos-expediente.php';
 define('SV_COMPARAR',true);
 require_once __DIR__ . '/_integridad-financiera.php';
 require_once __DIR__ . '/folio.php';
@@ -65,6 +66,32 @@ if (!in_array($tipoDocumento, $tiposPermitidos, true)) {
     responderError(400, 'INVALID_DOCUMENT_TYPE', 'El tipo de documento no esta permitido.');
 }
 
+$op04=(string)($_POST['operacion04']??'');
+if ($op04!=='' && !preg_match('/^[a-f0-9]{32}$/D',$op04)) responderError(400,'QA04_ID','Operación inválida.');
+if (isset($_POST['consultar04'])) {
+    if (!$op04 || !$revisionEsperada) responderError(400,'QA04_ID','Faltan datos de la operación.');
+    try {
+        $t=obtenerGraphAppToken($tenantId,$clientId,$clientSecret);
+        $row=svResolverPrincipalPorFolio($t,$siteId,$listId,$folio,trim((string)($_POST['itemId']??'')));
+        $id=(string)$row['id'];
+        $rev=verificarBorradorUsuario($t,$siteId,$listId,$id,$folio,$correoUsuario);
+        $guard=d04Lock($folio);
+        if (!$guard) responderError(409,'QA04_BUSY','Carga todavía en curso.');
+        $ctx=p04Datos($t,obtenerDriveExpedientes($t,$siteId),$folio);
+        $m=$ctx['recibo']??null;
+        if (!$m) throw new RuntimeException();
+        $r=d04Read($t,$ctx['base'],$m,$folio);
+        $f=$ctx['files'][strtoupper($r['nombre'])]??null;
+        if ($r['id']!==$op04 || $r['antes']!==$revisionEsperada || $r['revision']!==$rev ||
+            $r['tipo']!==$tipoDocumento || $r['campo']!==($_POST['campoDocumento']??'') ||
+            !$f || $r['archivo']!==$f['id'] || !hash_equals($r['sha256'],p04Hash($t,$ctx,$f)) ||
+            verificarBorradorUsuario($t,$siteId,$listId,$id,$folio,$correoUsuario)!==$rev) throw new RuntimeException();
+        echo json_encode(['ok'=>true,'folio'=>$folio,'tipoDocumento'=>$tipoDocumento,'revision'=>$rev,
+            'operacion04'=>$op04,'estadoCarga'=>'RECONCILIADO','pdf2D'=>null,
+            'archivo'=>['id'=>$f['id'],'name'=>$f['name'],'webUrl'=>$f['webUrl']??'']],JSON_THROW_ON_ERROR);
+        exit;
+    } catch (Throwable $e) { responderError(409,'QA04_UNCONFIRMED','No se confirmó la carga. Reabre el borrador para verificarla.'); }
+}
 if (!isset($_FILES['archivo']) || !is_array($_FILES['archivo'])) {
     responderError(400, 'FILE_REQUIRED', 'No se recibio ningun archivo.');
 }
@@ -107,6 +134,8 @@ try {
     $graphToken = obtenerGraphAppToken($tenantId, $clientId, $clientSecret);
     $principal = svResolverPrincipalPorFolio($graphToken, $siteId, $listId, $folio, trim((string) ($_POST['itemId'] ?? '')));
     $itemId = (string) $principal['id'];
+    $lock04=d04Lock($folio);
+    if (!$lock04) responderError(409,'QA04_BUSY','Otra carga está en curso. Reintenta en unos segundos.');
     $revisionAnterior = verificarBorradorUsuario($graphToken, $siteId, $listId, $itemId, $folio, $correoUsuario);
     if ($revisionEsperada !== '' && !hash_equals($revisionAnterior, $revisionEsperada)) {
         responderError(409, 'DRAFT_CONFLICT', 'El borrador cambio en otra sesion. Reabre la solicitud antes de cargar documentos.');
@@ -133,19 +162,50 @@ try {
         // Nombre determinista: una nueva corrida sustituye la anterior del mismo folio.
         $nombreFinal = 'CORRIDA_FINANCIERA_' . $folio . '.pdf';
     } else {
-        $nombreFinal = $tipoDocumento . '_' . gmdate('Ymd_His') . '_' . substr(bin2hex(random_bytes(3)), 0, 6) . '_' . $baseOriginal . '.' . $extension;
+        $campo = trim((string) ($_POST['campoDocumento'] ?? ''));
+        if ($campo === '') responderError(400,'QA04_FIELD','Actualiza la página antes de cargar.');
+        $nombreFinal = '';
     }
 
     $contenido = file_get_contents($tmpName);
     if (!is_string($contenido)) throw new RuntimeException('No fue posible leer el archivo recibido.');
 
-    $driveItem = subirArchivoGraph($graphToken, $driveId, $folio, $nombreFinal, $mime, $contenido);
+    $estadoCarga = 'GUARDADO';
+    if ($nombreFinal === '') {
+        if (!$revisionEsperada) responderError(409,'DRAFT_CONFLICT','Reabre el borrador para actualizar la revisión.');
+        try {
+            $ahora04 = verificarBorradorUsuario($graphToken,$siteId,$listId,$itemId,$folio,$correoUsuario);
+            if ($revisionAnterior === '' || !hash_equals($revisionAnterior,$ahora04)) {
+                responderError(409,'DRAFT_CONFLICT','Cambio el borrador. Reabre antes de cargar.');
+            }
+            [$driveItem, $estadoCarga, $ctx04] = p04Registrar($graphToken, $driveId, $folio,
+                $tipoDocumento, $campo, $extension, $mime, $contenido);
+        } catch (DomainException | InvalidArgumentException $e) {
+            responderError(409,'QA04_REVIEW',$e->getMessage());
+        } catch (Throwable $e) {
+            error_log('Documentos 04: '.$e->getMessage());
+            responderError(502,'QA04_VERIFY','No se pudo confirmar el documento. Revisa el expediente y reintenta.');
+        }
+    } else {
+        $driveItem = subirArchivoGraph($graphToken, $driveId, $folio, $nombreFinal, $mime, $contenido);
+        if ($mime==='application/pdf') {
+            $base='https://graph.microsoft.com/v1.0/drives/'.rawurlencode($driveId);
+            if (!hash_equals(hash('sha256',$contenido),p04Hash($graphToken,['base'=>$base],$driveItem)))
+                responderError(409,'QA04_PDF','No se confirmó la integridad del PDF. Solicita revisión a Sistemas.');
+        }
+    }
     if ($tipoDocumento === 'FIRMA_CLIENTE') {
         svGuardarCondicionesEnganche($graphToken, $driveId, $folio, svCondicionesEnganche(), $contenido, 'PRESENCIAL');
     }
     $revisionNueva = actualizarIndicadoresDocumento($graphToken, $siteId, $listId, $itemId, $tipoDocumento, $revisionEsperada);
     if ($revisionEsperada !== '' && $revisionNueva === '') {
         throw new RuntimeException('No fue posible recuperar la version despues de cargar el documento.');
+    }
+    if ($nombreFinal==='' && $op04!=='') {
+        $receipt=['folio'=>$folio,'id'=>$op04,'tipo'=>$tipoDocumento,'campo'=>$campo,'antes'=>$revisionEsperada,
+            'revision'=>$revisionNueva,'nombre'=>$driveItem['name'],'archivo'=>$driveItem['id'],
+            'sha256'=>hash('sha256',$contenido),'fecha'=>gmdate('c')];
+        d04Receipt($graphToken,$ctx04,$receipt);
     }
 } catch (Throwable $error) {
     error_log('Solicitud Venta archivo: ' . $error->getMessage());
@@ -160,7 +220,9 @@ echo json_encode([
     'ok' => true,
     'folio' => $folio,
     'tipoDocumento' => $tipoDocumento,
+    'operacion04'=>$op04,
     'revision' => $revisionNueva,
+    'estadoCarga' => $estadoCarga,
         'pdf2D'=>$doc2D ? qa2Firma($clientSecret,'pdf',$doc2D,$revisionNueva) : null,
     'archivo' => [
         'name' => (string) ($driveItem['name'] ?? $nombreFinal),

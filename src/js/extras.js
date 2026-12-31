@@ -1,3 +1,71 @@
+// PATCH 04C. La operación visible tiene prioridad sobre los avisos de autoguardado.
+window.sdv04 = (() => {
+  let busy=false, box, label, bar, timer, epoch=0, manual=false, sticky=false;
+  const external="Documento modificado fuera del portal. No es posible verificar su integridad. Contacta al departamento de Sistemas para solicitar una revisión.";
+  const names={ID_TITULAR_FRENTE:"frente de la identificación del titular",ID_TITULAR_REVERSO:"reverso de la identificación del titular",
+    ID_SUSTITUTO_FRENTE:"frente de la identificación del sustituto",ID_SUSTITUTO_REVERSO:"reverso de la identificación del sustituto",
+    COMPROBANTE_DOMICILIO:"comprobante de domicilio",COMPROBANTE_PAGO:"comprobante de pago"};
+  function friendly(value) {
+    const text=String(value?.message || value || "");
+    if (!/(failed to fetch|networkerror when attempting to fetch resource|load failed)\.?$/i.test(text)) return text;
+    return "No se pudo conectar con el servidor. Verifica tu conexión y vuelve a intentarlo.";
+  }
+  function error(data,status) {
+    let message=data?.message || data?.error || ("HTTP "+status);
+    if (data?.error==="QA04_REQUIRED") {
+      const keys=Object.keys(names).filter(k=>message.includes(k));
+      if(keys.length) message="Revisa en Documentación el "+keys.map(k=>names[k]).join(", el ")+".";
+      document.querySelectorAll("#documentosSection .upload-card, .wizard-summary-section .upload-card").forEach(card=>{
+        if (!keys.includes(card.dataset.documentKey || card.dataset.documentType)) return;
+        card.dataset.archivoCargado="0";
+        card.dataset.uploadedKeys="";
+        const node=card.querySelector(".file-status");
+        if(node) node.textContent="Documento pendiente de verificación. Revisa el archivo en SharePoint.";
+      });
+    }
+    if(data?.error==="QA04_REVIEW" && /fuera del portal/i.test(message)) message=external;
+    if(data?.error==="QA04_REVIEW" && /^Documento ambiguo/i.test(message))
+      message="Hay varias versiones del documento. Solicita a Sistemas que confirme cuál es la vigente.";
+    return Object.assign(new Error(message),{code:data?.error});
+  }
+  function init() {
+    if(box) return;
+    box=document.createElement("aside");
+    box.setAttribute("role","status");box.setAttribute("aria-live","polite");
+    box.style.cssText="position:fixed;z-index:10000;bottom:clamp(94px,16vh,160px);left:50%;transform:translateX(-50%);width:min(430px,88vw);box-sizing:border-box;background:white;color:#163e58;padding:14px 42px 14px 18px;border-radius:12px;box-shadow:0 5px 28px #17374b38;border-left:5px solid #246588;font:600 15px/1.4 system-ui;overflow:auto;max-height:36vh";
+    box.innerHTML='<span></span><progress aria-label="En proceso" style="width:100%;height:9px;accent-color:#196086;margin-top:8px"></progress><button type="button" aria-label="Cerrar aviso" style="position:absolute;right:8px;top:6px;background:white;border:0;color:#24465b;cursor:pointer;font-size:22px">×</button>';
+    label=box.querySelector("span");bar=box.querySelector("progress");
+    box.querySelector("button").onclick=()=>{box.hidden=true;sticky=false;};
+    document.body.append(box);
+  }
+  function step(text) {
+    if(!busy || (!manual && sticky)) return;
+    init(); box.hidden=false; bar.hidden=false; box.querySelector("button").hidden=true;
+    box.style.borderLeftColor="#246588";label.textContent=text;
+  }
+  function start(text,auto=false) {
+    busy=true; manual=!auto; epoch++; clearTimeout(timer);
+    if(manual) sticky=false;
+    step(text);
+  }
+  function end(text,fail=false) {
+    if(!busy) return;
+    busy=false;
+    if(!manual && sticky) return;
+    init();bar.hidden=true;box.querySelector("button").hidden=false;
+    box.style.borderLeftColor=fail?"#a13125":"#187455";
+    label.textContent=text;box.hidden=!text;sticky=fail;
+    const id=epoch;
+    if(!fail) timer=setTimeout(()=>{if(epoch===id)box.hidden=true;},3200);
+  }
+  document.addEventListener("click",e=>{
+    if(busy && e.target.closest?.("#btnSaveDraft,#btnValidate")) {
+      e.preventDefault();e.stopImmediatePropagation();
+    }
+  },true);
+  return {start,step,end,error,friendly,external,get busy(){return busy;}};
+})();
+
 (() => {
   const MAX_FILE_BYTES = 12 * 1024 * 1024;
   const ALLOWED_TYPES = new Set(["image/jpeg", "image/png", "image/webp", "application/pdf"]);
@@ -310,8 +378,9 @@
   }
 
   async function guardarConArchivos({ automatico = false } = {}) {
-    if (window.__solicitudGuardandoExpediente || window.__solicitudGuardadoCompletoEnCurso) return false;
+    if (window.sdv04.busy || window.__solicitudGuardandoExpediente || window.__solicitudGuardadoCompletoEnCurso) return false;
     window.__solicitudGuardandoExpediente = true;
+    window.sdv04.start(automatico?"Guardando cambios automáticamente…":"Guardando borrador…",automatico);
     const edicion = window.solicitudVentaPersistencia?.versionEdicion?.();
     const guardar = document.getElementById("btnSaveDraft");
     const validar = document.getElementById("btnValidate");
@@ -320,18 +389,27 @@
     if (validar) validar.disabled = true;
     try {
       const ok = await window.guardarBorrador();
-      if (ok !== true || window.__solicitudComponentesUltimaSincronizacionOk !== true) return false;
+      if (ok !== true || window.__solicitudComponentesUltimaSincronizacionOk !== true) {
+        const notice=document.querySelector("#formMessage.error");
+        if (notice && window.sdv04.friendly(notice.textContent)!==notice.textContent)
+          notice.textContent="No se confirmó el guardado. "+window.sdv04.friendly(notice.textContent)+" Pulsa Guardar borrador al recuperar la conexión.";
+        window.sdv04.end(notice?.textContent || "No se confirmó el guardado. Revisa los datos.",true);
+        return false;
+      }
       const folio = obtenerFolioActual();
       if (!folio) throw new Error("No se obtuvo el folio.");
       if (guardar) guardar.disabled = true;
       await subirPendientes(folio, false, automatico);
+      window.sdv04.step("Guardando el estado del expediente…");
       await refrescarEstadoPersistente();
       window.solicitudVentaPersistencia?.confirmarGuardado?.(edicion, automatico);
+      window.sdv04.end(window.solicitudVentaPersistencia?.versionEdicion?.()===edicion?"Borrador guardado.":"Guardado parcial. Hay cambios nuevos pendientes.");
       mostrarMensajeExtra(`Borrador ${folio} y archivos guardados correctamente.`, "ok");
       return true;
     } catch (error) {
       console.error("Error al guardar archivos del expediente:", error);
-      mostrarMensajeExtra(`No fue posible completar el guardado: ${error.message || error}`, "error");
+      window.sdv04.end(window.sdv04.friendly(error),true);
+      mostrarMensajeExtra(`No fue posible completar el guardado: ${window.sdv04.friendly(error)}`, "error");
       return false;
     } finally {
       window.__solicitudGuardandoExpediente = false;
@@ -349,7 +427,7 @@
     form.addEventListener("submit", async (event) => {
       event.preventDefault();
       event.stopImmediatePropagation();
-      if (envioEnCurso || window.__solicitudGuardandoExpediente || window.__solicitudGuardadoCompletoEnCurso) return;
+      if (window.sdv04.busy || envioEnCurso || window.__solicitudGuardandoExpediente || window.__solicitudGuardadoCompletoEnCurso) return;
 
       if (typeof window.actualizarRequiredVisibles === "function") window.actualizarRequiredVisibles();
       if (typeof window.validarIdentificacionCliente === "function") window.validarIdentificacionCliente();
@@ -382,6 +460,7 @@
       }
 
       envioEnCurso = true;
+      window.sdv04.start("Guardando y verificando los componentes…");
       const validarButton = document.getElementById("btnValidate");
       if (validarButton) validarButton.disabled = true;
       let enviado = false;
@@ -405,16 +484,20 @@
         }
 
         mostrarMensajeExtra("Guardando documentación y firmas...");
+        window.sdv04.step("Guardando documentos y firmas…");
         await subirPendientes(folio, true);
         await refrescarEstadoPersistente();
 
         mostrarMensajeExtra("Enviando solicitud al flujo de Vo.Bo...");
+        window.sdv04.step("Verificando documentos y solicitando Vo.Bo.…");
         const resultado = await enviarSolicitudVoBo(folio);
         finalizarEnvioVoBo(resultado);
         enviado = true;
+        window.sdv04.end("Solicitud enviada a Vo.Bo.");
       } catch (error) {
         console.error("Error al preparar la solicitud:", error);
-        mostrarMensajeExtra(`No fue posible completar la validación: ${error.message || error}`, "error");
+        window.sdv04.end(window.sdv04.friendly(error),true);
+        mostrarMensajeExtra(`No fue posible completar la validación: ${window.sdv04.friendly(error)}`, "error");
       } finally {
         envioEnCurso = false;
         if (validarButton && !enviado) validarButton.disabled = false;
@@ -428,7 +511,21 @@
     return folio;
   }
 
-  async function subirPendientes(folio, incluirFirmas, soloDocumentos = false) {
+  const selecciones04 = new WeakMap();
+  let cola04 = Promise.resolve();
+
+  function subirPendientes(folio, incluirFirmas, soloDocumentos = false) {
+    const tarea = cola04.then(() => {
+      if (typeof borradorActual !== "undefined" && borradorActual?.folio && borradorActual.folio !== folio) {
+        throw new Error("Cambio el folio activo. Vuelve a abrir el expediente.");
+      }
+      return ejecutarPendientes04(folio, incluirFirmas, soloDocumentos);
+    });
+    cola04 = tarea.catch(() => {});
+    return tarea;
+  }
+
+  async function ejecutarPendientes04(folio, incluirFirmas, soloDocumentos) {
     const section = document.getElementById("documentosSection");
     const cards = section ? Array.from(section.querySelectorAll(".upload-card:not([hidden])")) : [];
 
@@ -439,24 +536,33 @@
 
       for (const file of archivos) {
         if (!candidatoFoto(file,tipo)) validarArchivo(file);
-        const key = `${file.name}:${file.size}:${file.lastModified}`;
+        const campo = card.dataset.documentKey || tipo;
+        if (!selecciones04.has(file)) selecciones04.set(file, crypto.randomUUID());
+        const key = [folio, campo, selecciones04.get(file)].join(":");
         if (uploaded.has(key)) continue;
+        window.sdv04.step("Procesando "+campo.replaceAll("_"," ").toLowerCase()+"…");
         const estado = card.querySelector(".file-status");
         if (estado) estado.textContent = "Cargando " + file.name + "…";
         try {
           const adjunto = await prepararAdjunto(file,tipo);
-          await subirArchivo(folio, tipo, adjunto);
+          await subirArchivo(folio, tipo, adjunto, campo);
           uploaded.add(key);
           card.dataset.uploadedKeys = Array.from(uploaded).join("|");
           card.dataset.archivoCargado = "1";
         } catch (error) {
-          if (estado) estado.textContent = "No se pudo guardar " + file.name + ". Sigue seleccionado; reintenta Guardar borrador.";
+          if (error.cancelada04 && obtenerArchivosCard(card).includes(file)) {
+            card.querySelectorAll("input[type=file]").forEach(input => { input.value = ""; });
+            card.dataset.archivoCargado = "1";
+            if (estado) estado.textContent = error.message;
+            throw error;
+          }
+          if (estado) estado.textContent = error.code === "QA04_REVIEW" ? error.message : "No se pudo guardar " + file.name + ". Revisa el aviso.";
           throw error;
         }
       }
 
       card.dataset.uploadedKeys = Array.from(uploaded).join("|");
-      if (archivos.length && uploaded.size) {
+      if (archivos.length && uploaded.size && obtenerArchivosCard(card).every(f=>archivos.includes(f))) {
         const estado = card.querySelector(".file-status");
         if (estado) estado.textContent = `${archivos.length} archivo(s) cargado(s) en el expediente`;
       } else if (card.dataset.archivoCargado === "1") {
@@ -601,7 +707,7 @@
     actualizarEstadoFirmaVisual(state);
   }
 
-  async function subirArchivo(folio, tipoDocumento, file) {
+  async function subirArchivo(folio, tipoDocumento, file, campo = "", confirmar04 = "", operacion04 = "") {
     const token = await window.solicitudVentaAuth.getBackendAccessToken();
     if (!token) throw new Error("No fue posible obtener autorización para cargar el archivo.");
 
@@ -609,6 +715,12 @@
     formData.append("folio", folio);
     formData.append("itemId", typeof borradorActual !== 'undefined' ? String(borradorActual.itemId || '') : '');
     formData.append("tipoDocumento", tipoDocumento);
+    if (campo) {
+      operacion04 ||= Array.from(crypto.getRandomValues(new Uint8Array(16)),x=>x.toString(16).padStart(2,"0")).join("");
+      formData.append("operacion04",operacion04);
+      formData.append("campoDocumento",campo);
+    }
+    if (confirmar04) formData.append("confirmar04", confirmar04);
     formData.append("archivo", file, file.name);
     const revision = window.solicitudVentaRevisionParaArchivo(folio);
     formData.append("revision", revision);
@@ -617,15 +729,37 @@
       formData.append("condicionesEngancheVersion", CONDICIONES_ENGANCHE_VERSION);
     }
 
-    const response = await fetch("/api/solicitud-venta/archivos.php", {
-      method: "POST",
-      headers: { "Authorization": `Bearer ${token}` },
-      body: formData
+    const post04=body=>fetch("/api/solicitud-venta/archivos.php", {
+      method:"POST",headers:{"Authorization":"Bearer "+token},body
     });
-
-    const resultado = await response.json().catch(() => null);
+    let response, resultado;
+    try {
+      response=await post04(formData);
+      resultado=await response.json();
+    } catch(error) {
+      if (!operacion04 || navigator.onLine===false || error.name==="AbortError") throw error;
+      window.sdv04.step("Verificando si SharePoint recibió el archivo…");
+      const consulta=new FormData();
+      for(const key of ["folio","itemId","tipoDocumento","campoDocumento","revision","operacion04"])
+        consulta.append(key,formData.get(key));
+      consulta.append("consultar04","1");
+      for (const ms of [800,1800,3200]) {
+        await new Promise(resolve=>setTimeout(resolve,ms));
+        response=await post04(consulta);
+        resultado=await response.json();
+        if (resultado?.error!=="QA04_BUSY") break;
+      }
+      if (!response.ok || resultado?.operacion04!==operacion04 || resultado?.estadoCarga!=="RECONCILIADO")
+        throw new Error("No se pudo confirmar la carga. Reabre el borrador para verificar el documento.");
+    }
+    if (response.status === 409 && resultado?.error === "QA04_CONFIRM" && !confirmar04 && resultado.confirmar04) {
+      if (!window.confirm("¿Sustituir " + campo.replaceAll("_", " ") + " en " + folio + "? El anterior pasará al historial.")) {
+        throw Object.assign(new Error("Sustitución cancelada. Se conserva el archivo anterior."), {cancelada04:true});
+      }
+      return subirArchivo(folio, tipoDocumento, file, campo, resultado.confirmar04, operacion04);
+    }
     if (!response.ok || !resultado?.ok) {
-      throw new Error(resultado?.message || resultado?.error || `HTTP ${response.status}`);
+      throw window.sdv04.error(resultado,response.status);
     }
     window.solicitudVentaAceptarRevisionArchivo(folio, revision, resultado);
     return resultado;
@@ -649,7 +783,7 @@
 
       const resultado = await response.json().catch(() => null);
       if (!response.ok || !resultado?.ok) {
-        throw new Error(resultado?.message || resultado?.error || `HTTP ${response.status}`);
+        throw window.sdv04.error(resultado,response.status);
       }
       return resultado;
     };
@@ -771,6 +905,23 @@
       if (status) status.textContent = cargado ? "Documento ya cargado en el expediente" : "Sin archivo seleccionado";
     });
 
+    const avisos = estado?.avisos04 || {};
+    queueMicrotask(() => {
+      document.querySelectorAll("#documentosSection .upload-card").forEach(card => {
+        const key = card.dataset.documentKey || card.dataset.documentType;
+        const aviso = avisos.general || avisos[key];
+        if (!aviso || obtenerArchivosCard(card).length) return;
+        const nodo = card.querySelector(".file-status");
+        const mensajes = {
+          EXTERNO: window.sdv04.external,
+          FALTANTE: "Documento ausente en SharePoint. Vuelve a cargarlo.",
+          PENDIENTE: "Pendiente de carga.",
+          SIN_VERIFICAR: "No se pudo verificar SharePoint. Reabre el borrador para reintentar."
+        };
+        if (nodo) nodo.textContent = mensajes[aviso] || "Documento ambiguo o modificado. Solicita revisión.";
+      });
+    });
+
     const firmasGuardadas = estado?.firmas && typeof estado.firmas === "object" ? estado.firmas : {};
     const vendedor = document.querySelector('[data-signature-status="FIRMA_VENDEDOR"]');
     if (vendedor) {
@@ -807,6 +958,7 @@
   window.solicitudVentaExtras = {
     capturarEstadoExpediente,
     restaurarEstadoExpediente,
-    prepararAdjunto
+    prepararAdjunto,
+    subirDocumentosPendientes: folio => subirPendientes(folio, false, true)
   };
 })();
