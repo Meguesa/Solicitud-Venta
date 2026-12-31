@@ -149,6 +149,10 @@ function qaHistBytes(string $token,string $drive,string $id,int $max): string {
 
 // Transporte documental de la prueba integral. No se realizan llamadas de red.
 function qaDocumentosRaw(string $url,string $method,array $headers,?string $body): array {
+    // La preparacion de firma busca primero la biblioteca por nombre.
+    if ($method==='GET' && explode('?', $url, 2)[0]==='https://graph.microsoft.com/v1.0/sites/site-fixture/drives') {
+        return [200,json_encode(svCurlJson($url,$method,$headers,$body),JSON_THROW_ON_ERROR)];
+    }
     $base='https://graph.microsoft.com/v1.0/drives/drive-fixture/';
     if (!str_starts_with($url,$base)) throw new RuntimeException('Unidad fuera del escenario');
     $path=rawurldecode(explode('?',substr($url,strlen($base)),2)[0]);
