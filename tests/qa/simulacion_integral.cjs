@@ -39,9 +39,14 @@ async function post(endpoint,body,actor='vendedor'){
 }
 async function ok(endpoint,body,actor){let r=await post(endpoint,body,actor);assert.equal(r.ok,true,endpoint+' '+JSON.stringify(r));return r}
 async function no(endpoint,body,code,actor){let r=await post(endpoint,body,actor);assert.equal(r.error,code,endpoint+' '+JSON.stringify(r));assert.equal(r.ok,false);return r}
-async function upload(tipo,signature,{acepta=true,versionEnvio=version,actor='vendedor',mime='image/png'}={}) {
+async function upload(tipo,signature,{acepta=true,versionEnvio=version,actor='vendedor',mime='image/png',campoDocumento='',revision='',operacion04=''}={}) {
   const fd=new FormData();fd.append('folio',folio);fd.append('tipoDocumento',tipo);
-  fd.append('aceptaCondicionesEnganche',String(acepta));fd.append('condicionesEngancheVersion',versionEnvio);
+  if(campoDocumento){
+   fd.append('campoDocumento',campoDocumento);
+   fd.append('revision',revision);
+   fd.append('operacion04',operacion04);
+ }
+ fd.append('aceptaCondicionesEnganche',String(acepta));fd.append('condicionesEngancheVersion',versionEnvio);
   fd.append('archivo',new Blob([Buffer.from(signature.split(',')[1],'base64')],{type:mime}),'firma-qa.png');
   const res=await fetch(base+'/api/solicitud-venta-qa/archivos.php',{method:'POST',headers:{'X-QA-Actor':actor},body:fd});
   const raw=await res.text();let result;try{result=JSON.parse(raw)}catch{throw Error('archivos.php HTTP '+res.status+' '+raw.slice(0,800))}
@@ -107,20 +112,8 @@ async function main(){
  const docsCode=fs.readFileSync(docsPath,'utf8');
  const transport=/function p04Raw\([^)]*\): array\s*\{/;
  assert(transport.test(docsCode),'Transporte documental ausente');
- fs.writeFileSync(docsPath,docsCode.replace(transport,m=>m+`
-    if ($method!=='GET') throw new RuntimeException('Escritura documental no simulada.');
-    $path04=rawurldecode((string)parse_url($url,PHP_URL_PATH));
-    if ($path04==='/v1.0/drives/drive-fixture/root:/${folio}') {
-        $reply=['id'=>'folder-fixture','folder'=>[]];
-    } elseif ($path04==='/v1.0/drives/drive-fixture/items/folder-fixture/children') {
-        $reply=['value'=>[]];
-        foreach (fixtureRead()['docs04'] as $name)
-            $reply['value'][]=['id'=>'qa-'.$name,'name'=>$name,'file'=>[],'size'=>10,'eTag'=>'v1'];
-    } else {
-        $reply=svCurlJson($url,$method,$headers,$body);
-    }
-    return [200,json_encode($reply,JSON_THROW_ON_ERROR)];
- `));
+ fs.writeFileSync(docsPath,docsCode.replace(transport,m=>m+
+    ' return qaDocumentosRaw($url,$method,$headers,$body);'));
  const hist=path.join(api,'historial-correcciones.php');let histCode=fs.readFileSync(hist,'utf8');
  const histSig='function svHistBytes(string $token,string $drive,string $id,int $max): string {';
  assert(histCode.includes(histSig));histCode=histCode.replace(histSig,histSig+' return qaHistBytes($token,$drive,$id,$max);');fs.writeFileSync(hist,histCode);
@@ -572,7 +565,21 @@ async function main(){
    assert.equal(synced.registros[0].itemId,'73');
    await ok('servicios.php',{folio,componentes:[componente],registros:synced.registros});
    await ok('sucursales-componentes.php',{accion:'guardar',folio,componentes:[componente]});
-   const cargada=await upload('ID_TITULAR',firma);assert.equal(cargada.ok,true,JSON.stringify(cargada));
+   // Primera carga del frente. El ID del registro se debe resolver por folio.
+   const before=read();
+   before.docs04=before.docs04.filter(n=>!n.endsWith('ID_TITULAR_FRENTE.jpg'));
+   save(before);
+   const revision=before.items['73'].eTag ?? 'fixture-revision-73';
+   const operacion04=require('node:crypto').randomBytes(16).toString('hex');
+   const cargada=await upload('ID_TITULAR',firma,{campoDocumento:'ID_TITULAR_FRENTE',revision,operacion04});
+   assert.equal(cargada.ok,true,JSON.stringify(cargada));
+   assert.equal(cargada.estadoCarga,'GUARDADO');
+   assert.equal(cargada.operacion04,operacion04);
+   const after=read();
+   assert.equal(after.drive04[cargada.archivo.id].parentReference.id,'folder-fixture');
+   assert.equal(after.bytes04[cargada.archivo.id],firma.split(',')[1]);
+   assert.equal(cargada.revision,after.items['73'].eTag);
+   assert.notEqual(cargada.revision,revision);
    assert.equal(read().items['73'].fields.field_49,'CHURUBUSCO');
    assert.equal(JSON.stringify(read().items['1']),original,'No tocar el item que coincide con el sufijo del folio');
    const ajeno=await post('componentes.php',{folio,componentes:[componente]},'otro');assert.equal(ajeno.ok,false);

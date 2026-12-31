@@ -82,7 +82,6 @@ window.sdv04 = (() => {
 
     inicializado = true;
     configurarDocumentos();
-    window.sdv04.install();
     configurarFirmas();
     configurarReinicioFlujo();
     interceptarGuardado();
